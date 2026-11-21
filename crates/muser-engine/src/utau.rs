@@ -178,12 +178,18 @@ impl Voicebank {
                 let num = |i: usize| f[i].trim().parse::<f64>().unwrap_or(0.0);
                 let alias = if f[0].trim().is_empty() { file.trim().trim_end_matches(".wav").to_string() } else { f[0].trim().to_string() };
                 let (mut base, mut pitch) = split_pitch(&alias);
-                if let Some((b, p)) = affixes
+                // prefix.map 列的是"唱这个音高时用哪一套后缀"，好几个音高共用一套：后缀里写着录的音名（_A3）时用那个，
+                // 没写时取用这一套的那些音高的中间
+                if let Some((pre, suf)) = affixes
                     .iter()
-                    .find_map(|(pre, suf, p)| alias.strip_prefix(pre.as_str()).and_then(|a| a.strip_suffix(suf.as_str())).map(|b| (b.to_string(), *p)))
+                    .find(|(pre, suf, _)| (!pre.is_empty() || !suf.is_empty()) && alias.starts_with(pre.as_str()) && alias.ends_with(suf.as_str()))
+                    .map(|(pre, suf, _)| (pre.clone(), suf.clone()))
                 {
-                    base = b;
-                    pitch = Some(p);
+                    base = alias[pre.len()..alias.len() - suf.len()].trim().to_string();
+                    if pitch.is_none() {
+                        let set: Vec<f64> = affixes.iter().filter(|a| a.0 == pre && a.1 == suf).map(|a| a.2).collect();
+                        pitch = Some(set.iter().sum::<f64>() / set.len() as f64);
+                    }
                 }
                 entries.push(Entry {
                     wav: dir.join(file.trim()),
@@ -212,7 +218,9 @@ impl Voicebank {
         }
         let name = std::fs::read(root.join("character.txt"))
             .ok()
-            .and_then(|b| decode(&b).0.lines().find_map(|l| l.strip_prefix("name=").map(|s| s.trim().to_string())))
+            .map(|b| decode(&b))
+            .filter(|(_, utf8)| *utf8) // Shift-JIS 的名字读不出来：用目录名
+            .and_then(|(t, _)| t.lines().find_map(|l| l.strip_prefix("name=").map(|s| s.trim().to_string())))
             .unwrap_or_else(|| root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
         Ok(Voicebank { root: root.to_path_buf(), name, entries, by_alias, samples: Mutex::new(HashMap::new()) })
     }
@@ -225,8 +233,21 @@ impl Voicebank {
     /// 一个字（拼音，可带声调数字）在 `key` 上唱哪一段：先找原样的别名，再试 `- 字`（CVVC 的词首）、去掉声调数字。
     pub fn find(&self, lyric: &str, key: f64) -> Option<&Entry> {
         let l = lyric.trim();
+        // `- ba`（一句开头）在只录了单独音的音源里没有：退回 `ba`
+        let core = l.trim_start_matches('-').trim();
         let plain: String = l.chars().filter(|c| !c.is_ascii_digit()).collect();
-        let tries = [l.to_string(), format!("- {l}"), format!("-{l}"), plain.clone(), format!("- {plain}"), format!("-{plain}"), l.to_lowercase()];
+        let core_plain: String = core.chars().filter(|c| !c.is_ascii_digit()).collect();
+        let tries = [
+            l.to_string(),
+            format!("- {l}"),
+            format!("-{l}"),
+            plain.clone(),
+            format!("- {plain}"),
+            format!("-{plain}"),
+            core.to_string(),
+            core_plain,
+            l.to_lowercase(),
+        ];
         let idx = tries.iter().find_map(|a| self.by_alias.get(a))?;
         idx.iter().map(|&i| &self.entries[i]).min_by(|a, b| {
             let d = |e: &Entry| e.pitch.map_or(100.0, |p| (p - key).abs());
@@ -307,13 +328,14 @@ fn pitch_marks(x: &[f32], sr: f64) -> Vec<(usize, usize, bool)> {
             Some(p) => {
                 let end = (t + p).min(x.len());
                 let peak = (t..end).max_by(|&a, &b| x[a].abs().total_cmp(&x[b].abs())).unwrap_or(t);
-                // 和上一个标记太近（峰跳到了周期开头）就按周期往后排
+                // 浊音段里一个接一个按周期排，只有一段浊音的第一个标记对到峰上：每个周期都重新找峰的话，
+                // 一个周期里有两个差不多高的峰时会来回跳，粒和粒对不齐，合出来带次谐波
                 let m = match marks.last() {
-                    Some(&(l, _, true)) if peak < l + p / 2 => l + p,
+                    Some(&(l, _, true)) if t <= l + p => l + p,
                     _ => peak,
                 };
                 marks.push((m, p, true));
-                t = m + p / 2 + 1;
+                t = m + 1;
             }
             None => {
                 marks.push((t, unv, false));
@@ -464,25 +486,37 @@ impl UtauVoice {
                     s.done = true;
                     break;
                 }
-                // 离源里这个位置最近的分析标记
+                // 源里这个位置前后的两个分析标记，按离得远近混合两粒：只取最近的一粒的话，
+                // 拉长时一会儿重复、一会儿跳到下一粒，这种交替本身带出低八度的次谐波
                 let m = &s.sample.marks;
-                let i = m.partition_point(|x| (x.0 as f64) < src).min(m.len() - 1);
-                let k = if i > 0 && (src - m[i - 1].0 as f64) < (m[i].0 as f64 - src) { i - 1 } else { i };
-                let (mark, half, voiced) = m[k];
+                let i = m.partition_point(|x| (x.0 as f64) <= src).clamp(1, m.len() - 1);
+                let (m0, m1) = (m[i - 1], m[i]);
+                let w1 = ((src - m0.0 as f64) / (m1.0 - m0.0).max(1) as f64).clamp(0.0, 1.0) as f32;
+                let voiced = if w1 < 0.5 { m0.2 } else { m1.2 };
                 let fade = (tm / s.fade_in.max(1.0)).clamp(0.0, 1.0);
                 let release = s.release.map_or(1.0, |r0| (1.0 - (tm - r0) / rel).clamp(0.0, 1.0));
                 let env = (fade * release) as f32 * s.gain;
                 let data = &s.sample.data;
-                let at = (tm - base).round() as isize;
-                for j in 0..2 * half {
-                    let src_i = mark as isize - half as isize + j as isize;
-                    let o = at - half as isize + j as isize;
-                    if src_i < 0 || src_i as usize >= data.len() || o < 0 || o as usize >= self.acc.len() {
+                for (mark, half, weight) in [(m0.0, m0.1, 1.0 - w1), (m1.0, m1.1, w1)] {
+                    if weight <= 0.001 {
                         continue;
                     }
-                    let w = 0.5 - 0.5 * (std::f64::consts::TAU * j as f64 / (2 * half) as f64).cos();
-                    self.acc[o as usize] += data[src_i as usize] * w as f32 * env;
+                    // 粒放在小数位置上（两个样本之间按比例分）：取整的话目标周期不是整数时，粒距一长一短交替，也带次谐波
+                    let pos = tm - base - half as f64;
+                    let (at, frac) = (pos.floor() as isize, (pos - pos.floor()) as f32);
+                    for j in 0..2 * half {
+                        let src_i = mark as isize - half as isize + j as isize;
+                        let o = at + j as isize;
+                        if src_i < 0 || src_i as usize >= data.len() || o < 0 || o as usize + 1 >= self.acc.len() {
+                            continue;
+                        }
+                        let w = 0.5 - 0.5 * (std::f64::consts::TAU * j as f64 / (2 * half) as f64).cos();
+                        let v = data[src_i as usize] * w as f32 * env * weight;
+                        self.acc[o as usize] += v * (1.0 - frac);
+                        self.acc[o as usize + 1] += v * frac;
+                    }
                 }
+                let half = if w1 < 0.5 { m0.1 } else { m1.1 };
                 // 下一粒：浊音按目标周期排，清音按原来的间距
                 s.next_mark += if voiced { period_out } else { half as f64 }.max(1.0);
             }

@@ -360,7 +360,16 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
                 acts.push((on - lead, Act::Sing { syl, text: crate::lyric::Text::new(text), lead: lead as u32, len: (off - on) as u32, velocity }));
             }
             if singer {
-                if let Some(text) = note.lyric.as_deref() {
+                // UTAU 音源（CVVC）：一句开头的字用词首的那一段（`- ba`，从静音起唱），句中的用接着唱的那一段
+                let initial;
+                let lyric = match note.lyric.as_deref() {
+                    Some(t) if utau && !notes.iter().any(|m| m.start.0 < note.start.0 - 1e-9 && note.start.0 - (m.start.0 + m.length.0) <= 0.25 + 1e-9) => {
+                        initial = format!("- {t}");
+                        Some(initial.as_str())
+                    }
+                    other => other,
+                };
+                if let Some(text) = lyric {
                     // 辅音提前：元音落在拍上，辅音（成阻、爆破、摩擦、送气）在它之前。
                     // 开头来不及提前时，辅音照样唱完（元音晚一点）。
                     let lead = (lead_of(text, note.pitch) * sr) as usize;
