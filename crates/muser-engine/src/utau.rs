@@ -46,6 +46,9 @@ pub struct Voicebank {
     /// 去掉音高标记后的别名 → 条目下标。
     by_alias: HashMap<String, Vec<usize>>,
     samples: Mutex<HashMap<PathBuf, Arc<Sample>>>,
+    /// presamp.ini（CVVC 音源的拼接表）：字 → 韵母类（`guang` → `ang`）、字 → 声母类（`guang` → `g`）
+    vowel_of: HashMap<String, String>,
+    consonant_of: HashMap<String, String>,
 }
 
 /// 读入的一个 wav（单声道），连同基音分析。
@@ -222,7 +225,47 @@ impl Voicebank {
             .filter(|(_, utf8)| *utf8) // Shift-JIS 的名字读不出来：用目录名
             .and_then(|(t, _)| t.lines().find_map(|l| l.strip_prefix("name=").map(|s| s.trim().to_string())))
             .unwrap_or_else(|| root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
-        Ok(Voicebank { root: root.to_path_buf(), name, entries, by_alias, samples: Mutex::new(HashMap::new()) })
+        let (mut vowel_of, mut consonant_of) = (HashMap::new(), HashMap::new());
+        if let Ok(b) = std::fs::read(root.join("presamp.ini")) {
+            let mut section = String::new();
+            for line in decode(&b).0.lines() {
+                let line = line.trim();
+                if line.starts_with('[') {
+                    section = line.to_string();
+                    continue;
+                }
+                let f: Vec<&str> = line.split('=').collect();
+                match (section.as_str(), f.as_slice()) {
+                    ("[VOWEL]", [class, _, list, ..]) => {
+                        for w in list.split(',') {
+                            vowel_of.entry(w.trim().to_string()).or_insert_with(|| class.to_string());
+                        }
+                    }
+                    ("[CONSONANT]", [class, list, ..]) if *class != "R" => {
+                        for w in list.split(',') {
+                            consonant_of.entry(w.trim().to_string()).or_insert_with(|| class.to_string());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(Voicebank { root: root.to_path_buf(), name, entries, by_alias, samples: Mutex::new(HashMap::new()), vowel_of, consonant_of })
+    }
+
+    /// 一个字（拼音）接到下一个字时的过渡（CVVC 的 VC 段）：这个字的韵母类 + 下一个字的声母类（`guang` 接 `zai`：`ang z`），
+    /// 下一个字没有声母时接它的韵母（`ang ai`）；`next` 为 None 时是收尾（`ang R`）。音源里没有这一段时为 None。
+    pub fn transition(&self, lyric: &str, next: Option<&str>) -> Option<String> {
+        let syl = |l: &str| l.trim().trim_start_matches('-').trim().chars().filter(|c| !c.is_ascii_digit()).collect::<String>();
+        let v = self.vowel_of.get(&syl(lyric))?;
+        let alias = match next {
+            Some(n) => {
+                let n = syl(n);
+                format!("{v} {}", self.consonant_of.get(&n).or_else(|| self.vowel_of.get(&n))?)
+            }
+            None => format!("{v} R"),
+        };
+        self.by_alias.contains_key(&alias).then_some(alias)
     }
 
     /// 有几个不同的字（去掉音高标记）。
@@ -253,6 +296,18 @@ impl Voicebank {
             let d = |e: &Entry| e.pitch.map_or(100.0, |p| (p - key).abs());
             d(a).total_cmp(&d(b))
         })
+    }
+
+    /// 同 [`find`](Self::find)，再看音符要唱多长（毫秒）：音源给同一个字录了长短两段时（CVVC 的 `ba` 与 `ba+`），
+    /// 音符比短的那段的元音长一倍以上就用长的那段，免得一小段元音被拉得太长、听起来发直发怪。
+    pub fn find_for(&self, lyric: &str, key: f64, need_ms: f64) -> Option<&Entry> {
+        let e = self.find(lyric, key)?;
+        let avail = |e: &Entry| if e.cutoff < 0.0 { -e.cutoff - e.consonant } else { 300.0 };
+        let core = lyric.trim().trim_start_matches('-').trim();
+        match self.find(&format!("{core}+"), key) {
+            Some(long) if need_ms - e.consonant > 2.0 * avail(e) && avail(long) > avail(e) => Some(long),
+            _ => Some(e),
+        }
     }
 
     /// 一个 wav，读入并做基音分析（缓存），重采样到 `sr`。
@@ -359,26 +414,115 @@ struct Segment {
     t: f64,
     next_mark: f64,
     key: f64,
+    /// 尾段（韵尾、收音）在源里从哪里开始：原速唱在音符的最后，只拉长它前面的元音
+    tail_start: f64,
+    /// 从哪个音高滑进来（上一个字的音高），滑多久（样本）
+    from_key: Option<f64>,
+    glide: f64,
     gain: f32,
     /// 淡入长度、松开的时刻（样本，相对于这一段）。
     fade_in: f64,
     release: Option<f64>,
+    /// 松开后淡出多久（样本）：被下一个字接上时和下一个字的淡入一样长（交叉淡化），自己收尾时 60 ms
+    release_len: f64,
     done: bool,
 }
 
 const RELEASE_S: f64 = 0.06;
 
 impl Segment {
-    /// 输出时刻 `t`（这一段内）对应源里的哪里。
+    /// 输出时刻 `t`（这一段内）对应源里的哪里：辅音段原速；元音拉长（或稍微压缩）到音符的长度；
+    /// 尾段（韵尾 -n / -ng、复韵母的后一半）原速唱在最后。整个元音一起拉长的话，"光""风""乡"的 ng 也被拉长，
+    /// 听起来鼻音拖成一大片；音符短时只截断的话，又唱不到韵尾（"光"成了"瓜"）。
     fn source_at(&self, t: f64) -> f64 {
         let fixed = self.fixed_end - self.start;
         if t < fixed {
             return self.start + t;
         }
-        let avail = (self.end - self.fixed_end).max(1.0);
-        // 元音比录音长：拉长；比录音短：原速播放、到时截断（不压缩，免得元音被挤快）
-        let rate = (avail / self.stretch_to.max(1.0)).min(1.0);
-        (self.fixed_end + (t - fixed) * rate).min(self.end - 1.0)
+        let steady_src = (self.tail_start - self.fixed_end).max(1.0);
+        let tail_src = self.end - self.tail_start;
+        let steady_out = self.stretch_to - tail_src;
+        let u = t - fixed;
+        if steady_out <= 1.0 {
+            // 音符比尾段还短：从元音开头原速唱，到时截断
+            return (self.fixed_end + u).min(self.end - 1.0);
+        }
+        if u < steady_out {
+            // 至多压缩到两倍快；再短就让尾段晚一点开始
+            let rate = (steady_src / steady_out).min(2.0);
+            return (self.fixed_end + u * rate).min(self.tail_start);
+        }
+        (self.tail_start + (u - steady_out)).min(self.end - 1.0)
+    }
+
+    /// 输出时刻 `t` 的音高（MIDI，带小数）：滑进来、颤音。
+    fn pitch_at(&self, t: f64, p: &UtauParams, sr: f64) -> f64 {
+        let mut k = self.key;
+        if let Some(from) = self.from_key {
+            if t < self.glide {
+                let x = t / self.glide;
+                let s = x * x * (3.0 - 2.0 * x);
+                k = from + (self.key - from) * s;
+            } else if t < self.glide * 2.5 {
+                // 到了以后稍微冲过一点再回来（往上滑冲高、往下滑冲低），约八分之一的音程，最多 30 音分
+                let x = (t - self.glide) / (self.glide * 1.5);
+                let over = ((self.key - from) * 0.12).clamp(-0.3, 0.3);
+                k += over * (std::f64::consts::PI * x).sin();
+            }
+        }
+        let delay = p.vibrato_delay * sr;
+        if p.vibrato_depth > 0.0 && t > delay {
+            let fade = ((t - delay) / (0.3 * sr)).min(1.0);
+            let phase = std::f64::consts::TAU * p.vibrato_rate * (t - delay) / sr;
+            k += p.vibrato_depth / 100.0 * fade * phase.sin();
+        }
+        k
+    }
+}
+
+/// UTAU 声部的唱法参数（`instrument_params`）。
+#[derive(Clone, Copy, Debug)]
+pub struct UtauParams {
+    /// 相邻两个字之间滑音的时间（秒）；0 不滑。
+    pub glide: f64,
+    /// 颤音深度（音分，单边）、速度（Hz）、长音从开始多久之后才颤（秒）。
+    pub vibrato_depth: f64,
+    pub vibrato_rate: f64,
+    pub vibrato_delay: f64,
+}
+
+impl Default for UtauParams {
+    fn default() -> Self {
+        Self { glide: 0.07, vibrato_depth: 28.0, vibrato_rate: 5.6, vibrato_delay: 0.35 }
+    }
+}
+
+/// 参数说明（`muser instruments` 和校验用）。
+pub const PARAMS: &[(&str, f64, f64, &str)] = &[
+    ("glide", 0.0, 0.4, "Seconds the pitch takes to slide from the previous syllable into this one (a small overshoot follows); 0 jumps"),
+    ("vibrato_depth", 0.0, 150.0, "Vibrato depth in cents either way on held notes; 0 none"),
+    ("vibrato_rate", 2.0, 9.0, "Vibrato rate in Hz"),
+    ("vibrato_delay", 0.0, 3.0, "Seconds a note is held straight before the vibrato fades in"),
+];
+
+impl UtauParams {
+    pub fn apply(&mut self, params: &muser_core::InstrumentParams) -> Result<(), String> {
+        for (k, v) in params {
+            let Some(&(_, lo, hi, _)) = PARAMS.iter().find(|p| p.0 == k.as_str()) else {
+                return Err(format!("'{k}' is not a parameter of UTAU voicebanks (they have: {})", PARAMS.iter().map(|p| p.0).collect::<Vec<_>>().join(", ")));
+            };
+            let x = v.as_f64().ok_or_else(|| format!("{k}: expected a number"))?;
+            if !(lo..=hi).contains(&x) {
+                return Err(format!("{k}: {x} is out of range {lo} – {hi}"));
+            }
+            match k.as_str() {
+                "glide" => self.glide = x,
+                "vibrato_depth" => self.vibrato_depth = x,
+                "vibrato_rate" => self.vibrato_rate = x,
+                _ => self.vibrato_delay = x,
+            }
+        }
+        Ok(())
     }
 }
 
@@ -393,17 +537,29 @@ pub struct UtauVoice {
     tuning: Option<manguebyte::dsp::Tuning>,
     /// 叠加用的缓冲：一粒会跨到下一块，先叠在这里，送出一块就往前挪一块。
     acc: Vec<f32>,
+    params: UtauParams,
+    /// 上一个字的音高和它停在哪一刻（样本，绝对）：紧接着的下一个字从这里滑进来。
+    last: Option<(f64, f64)>,
+    clock: f64,
+    /// 按下还没松开的键（按先后）
+    downs: Vec<u8>,
 }
 
 impl UtauVoice {
     pub fn new(bank: Arc<Voicebank>) -> Self {
-        Self { bank, sr: 48_000.0, pending: None, segments: Vec::new(), key: None, bend: 0.0, tuning: None, acc: Vec::new() }
-    }
-
-    fn hz(&self, key: f64) -> f64 {
-        match &self.tuning {
-            Some(t) => t.frequency(key),
-            None => 440.0 * 2f64.powf((key - 69.0) / 12.0),
+        Self {
+            bank,
+            sr: 48_000.0,
+            pending: None,
+            segments: Vec::new(),
+            key: None,
+            bend: 0.0,
+            tuning: None,
+            acc: Vec::new(),
+            params: UtauParams::default(),
+            last: None,
+            clock: 0.0,
+            downs: Vec::new(),
         }
     }
 
@@ -414,10 +570,12 @@ impl UtauVoice {
     pub(crate) fn note_on(&mut self, note: NoteRef, velocity: f32) {
         let Some((text, frames, lead)) = self.pending.take() else { return };
         let key = f64::from(note.key);
-        let Some(e) = self.bank.find(&text, key).cloned() else {
+        let need_ms = (lead + frames) as f64 / self.sr * 1000.0;
+        let Some(e) = self.bank.find_for(&text, key, need_ms).cloned() else {
             crate::trace(|| format!("utau: '{text}' is not in the voicebank"));
             return;
         };
+        crate::trace(|| format!("utau: '{text}' on {key} for {need_ms:.0} ms -> {} ({})", e.alias, e.wav.display()));
         let sample = match self.bank.sample(&e.wav, self.sr) {
             Ok(s) => s,
             Err(err) => {
@@ -431,10 +589,17 @@ impl UtauVoice {
         let end = if e.cutoff < 0.0 { start - e.cutoff * ms } else { len - e.cutoff * ms };
         let end = end.clamp(start + 1.0, len);
         let fixed_end = (start + e.consonant * ms).min(end);
+        // 尾段：元音段的最后三成，至多 0.15 秒
+        let tail_start = end - ((end - fixed_end) * 0.3).min(0.15 * self.sr);
         let total = (lead + frames) as f64;
+        // 紧接着上一个字（中间空不到 0.15 秒）：从上一个字的音高滑进来
+        let from_key = self.last.filter(|&(_, at)| self.clock - at < 0.15 * self.sr).map(|(k, _)| k).filter(|&k| (k - key).abs() > 0.01);
         let fade = (e.overlap.max(10.0) * ms).min(total * 0.5);
         for s in &mut self.segments {
-            s.release.get_or_insert(s.t);
+            if s.release.is_none() {
+                s.release = Some(s.t);
+                s.release_len = fade;
+            }
         }
         self.segments.push(Segment {
             stretch_to: (total - (fixed_end - start)).max(1.0),
@@ -445,16 +610,28 @@ impl UtauVoice {
             t: 0.0,
             next_mark: 0.0,
             key,
+            tail_start,
+            from_key,
+            glide: (self.params.glide * self.sr).max(1.0),
             gain: velocity.clamp(0.0, 1.0).powf(0.8),
             fade_in: fade,
             release: None,
+            release_len: RELEASE_S * self.sr,
             done: false,
         });
         self.key = Some(note.key);
+        self.downs.push(note.key);
+        self.last = Some((key, f64::MAX));
     }
 
     pub(crate) fn note_off(&mut self, note: NoteRef) {
-        if self.key == Some(note.key) {
+        // 辅音提前时，同一个音高的下一个字会在上一个字松开之前开始：上一个字的松开不能把下一个字关掉。
+        // 按下的键按顺序记着，松开一个就划掉最早的那个；这个键还有没松开的（下一个字），就不关
+        if let Some(i) = self.downs.iter().position(|&k| k == note.key) {
+            self.downs.remove(i);
+        }
+        if self.key == Some(note.key) && !self.downs.contains(&note.key) {
+            self.last = Some((f64::from(note.key), self.clock));
             if let Some(s) = self.segments.last_mut() {
                 s.release.get_or_insert(s.t);
             }
@@ -471,15 +648,20 @@ impl UtauVoice {
         if self.acc.len() < keep {
             self.acc.resize(keep, 0.0);
         }
-        let rel = RELEASE_S * self.sr;
         let bend = self.bend;
         let sr = self.sr;
         for si in 0..self.segments.len() {
-            let period_out = sr / self.hz(self.segments[si].key + bend);
+            let params = self.params;
+            let tuning = self.tuning.clone();
+            let hz = move |k: f64| match &tuning {
+                Some(t) => t.frequency(k),
+                None => 440.0 * 2f64.powf((k - 69.0) / 12.0),
+            };
             let s = &mut self.segments[si];
             let base = s.t;
             while s.next_mark < base + n as f64 + look && !s.done {
                 let tm = s.next_mark;
+                let rel = s.release_len.max(1.0);
                 if s.release.is_some_and(|r0| tm - r0 > rel) {
                     s.done = true;
                     break;
@@ -520,7 +702,8 @@ impl UtauVoice {
                     }
                 }
                 let half = if w1 < 0.5 { m0.1 } else { m1.1 };
-                // 下一粒：浊音按目标周期排，清音按原来的间距
+                // 下一粒：浊音按这一刻的目标周期排（滑音、颤音），清音按原来的间距
+                let period_out = sr / hz(s.pitch_at(tm, &params, sr) + bend);
                 s.next_mark += if voiced { period_out } else { half as f64 }.max(1.0);
             }
             s.t += n as f64;
@@ -529,6 +712,7 @@ impl UtauVoice {
         self.acc.drain(..n);
         self.acc.resize(keep, 0.0);
         self.segments.retain(|s| !s.done);
+        self.clock += n as f64;
     }
 }
 
@@ -539,8 +723,10 @@ pub(crate) struct Utau {
 }
 
 impl Utau {
-    pub fn new(bank: Arc<Voicebank>) -> Self {
-        Self { voice: UtauVoice::new(bank), mono: Vec::new() }
+    pub fn new(bank: Arc<Voicebank>, params: UtauParams) -> Self {
+        let mut voice = UtauVoice::new(bank);
+        voice.params = params;
+        Self { voice, mono: Vec::new() }
     }
 }
 
@@ -578,6 +764,56 @@ impl crate::instrument::Playable for Utau {
 /// 音轨的乐器是不是 UTAU 音源。
 pub fn is_utau(instrument: &str) -> bool {
     instrument.trim().starts_with("utau:")
+}
+
+/// CVVC：在相邻两个字之间插进过渡段（前一个字的韵母滑到后一个字的声母，`ang z`），
+/// 一句的最后一个字后面接收尾段（`ang R`，气息自然收掉）。过渡段占前一个字最后的 0.1 秒，收尾段接在字后 0.2 秒。
+/// `spb` 给出某一拍上每拍多少秒。音源没有 presamp.ini（或没有这些段）时什么也不加。
+pub fn add_transitions(instrument: &str, notes: &mut Vec<muser_core::Note>, spb: impl Fn(f64) -> f64) {
+    let Some(vb) = instrument.trim().strip_prefix("utau:").and_then(|p| load(&resolve(p)).ok()) else { return };
+    if vb.vowel_of.is_empty() {
+        return;
+    }
+    notes.sort_by(|a, b| a.start.0.total_cmp(&b.start.0));
+    let mut extra = Vec::new();
+    for i in 0..notes.len() {
+        let Some(lyric) = notes[i].lyric.clone() else { continue };
+        let end = notes[i].start.0 + notes[i].length.0;
+        let next = notes[i + 1..].iter().find(|m| m.start.0 > notes[i].start.0 + 1e-9);
+        let tied = next.filter(|m| m.start.0 - end <= 0.25 + 1e-9 && m.lyric.is_some());
+        match tied {
+            Some(m) => {
+                let Some(alias) = vb.transition(&lyric, m.lyric.as_deref()) else { continue };
+                let s = spb(m.start.0);
+                let g = 0.1 / s;
+                let at = m.start.0 - g;
+                // 过渡段从它的先行发声之前就开始（录的是前一个字的韵母滑到下一个字的声母）：
+                // 前一个字要放得下它，再留 0.12 秒给自己的声母和元音；字太短就不加（快的句子里直接接）
+                let pre = vb.find(&alias, f64::from(notes[i].pitch)).map_or(0.0, |e| e.preutter / 1000.0);
+                if at - pre / s < notes[i].start.0 + 0.12 / s + vb.find(&lyric, f64::from(notes[i].pitch)).map_or(0.0, |e| e.preutter / 1000.0) / s {
+                    continue;
+                }
+                let mut vc = notes[i].clone();
+                vc.start.0 = at;
+                vc.length.0 = g;
+                vc.lyric = Some(alias);
+                vc.velocity *= 0.9;
+                notes[i].length.0 = at - notes[i].start.0;
+                extra.push(vc);
+            }
+            None => {
+                let Some(alias) = vb.transition(&lyric, None) else { continue };
+                let mut r = notes[i].clone();
+                r.start.0 = end;
+                r.length.0 = 0.2 / spb(end);
+                r.lyric = Some(alias);
+                r.velocity *= 0.8;
+                extra.push(r);
+            }
+        }
+    }
+    notes.extend(extra);
+    notes.sort_by(|a, b| a.start.0.total_cmp(&b.start.0));
 }
 
 /// 唱 `lyric` 时辅音提前多久（秒）：那一段的先行发声。找不到音源或这个字时为 0。
@@ -702,6 +938,35 @@ mod tests {
         let diff = a.iter().zip(&b).map(|(x, y)| (x - y).abs()).fold(0.0f32, f32::max);
         let peak = a.iter().map(|x| x.abs()).fold(0.0f32, f32::max);
         assert!(peak > 0.01 && diff < peak * 1e-3, "block size changes the output: diff {diff}, peak {peak}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn same_pitch_next_syllable_survives_the_previous_release() {
+        // 下一个字因辅音提前在上一个字松开前开始、音高又相同：上一个字的松开不能把它关掉
+        let dir = std::env::temp_dir().join(format!("muser-utau-same-{}", std::process::id()));
+        let root = bank(&dir);
+        let sr = 48_000.0;
+        let mut v = UtauVoice::new(Arc::new(Voicebank::read(&root).unwrap()));
+        v.sr = sr;
+        v.params.vibrato_depth = 0.0;
+        let k = NoteRef::new(0, 60);
+        v.lyric("ba", (0.3 * sr) as u64, 0);
+        v.note_on(k, 0.8);
+        let mut out = vec![0f32; (1.2 * sr) as usize];
+        for (i, c) in out.chunks_mut(480).enumerate() {
+            match i {
+                25 => {
+                    v.lyric("ba", (0.8 * sr) as u64, (0.04 * sr) as u64);
+                    v.note_on(k, 0.8); // 0.25 s：第二个字开始
+                }
+                30 => v.note_off(k), // 0.30 s：第一个字松开
+                _ => {}
+            }
+            v.render(c);
+        }
+        let mid: f32 = out[(0.7 * sr) as usize..(0.8 * sr) as usize].iter().map(|x| x * x).sum();
+        assert!(mid > 1e-4, "the second syllable is still sounding ({mid})");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

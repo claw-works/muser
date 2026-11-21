@@ -224,6 +224,10 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
             };
             all = crate::english::spread(&all, english);
         }
+        // UTAU（CVVC 音源）：字和字之间的过渡段、句尾的收尾段
+        if utau {
+            crate::utau::add_transitions(&track.instrument, &mut all, |b| 60.0 / tm.bpm_at(clip.start.0 + b));
+        }
         // 换气（`yinse.voice.*` 的 `breath`）：前一个音提早收住，空出一口气的时间（约 0.22 秒，在这个字的辅音之前）。
         let mut inhales: Vec<(f64, f64)> = Vec::new();
         if singer && all.iter().any(|n| n.breath) {

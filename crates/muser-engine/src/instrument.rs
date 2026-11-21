@@ -471,7 +471,7 @@ enum Patch {
     Choir(ChoirParams, usize),
     Sfz(std::path::PathBuf, crate::sfz::Options),
     /// UTAU 音源（`utau:<目录>`，见 [`crate::utau`]）：按歌词拼接录音。
-    Utau(std::path::PathBuf),
+    Utau(std::path::PathBuf, crate::utau::UtauParams),
 }
 
 impl Patch {
@@ -523,7 +523,7 @@ impl Patch {
                 *cc = crate::sfz::parse_params(params)?;
                 Ok(())
             }
-            Patch::Utau(_) => Err(format!("UTAU voicebanks have no parameters yet (got {})", params.keys().cloned().collect::<Vec<_>>().join(", "))),
+            Patch::Utau(_, p) => p.apply(params),
         }
     }
 
@@ -620,7 +620,10 @@ impl Patch {
                 ),
             ),
             Patch::Sfz(path, _) => (Vec::new(), sfz_controls_note(path)),
-            Patch::Utau(_) => (Vec::new(), String::new()),
+            Patch::Utau(..) => (
+                Vec::new(),
+                crate::utau::PARAMS.iter().map(|(k, lo, hi, d)| format!("{k} ({lo} – {hi}): {d}")).collect::<Vec<_>>().join("; "),
+            ),
         }
     }
 
@@ -665,7 +668,7 @@ impl Patch {
             }
             Patch::Choir(p, n) => tunable(Synth::with_voices(n, move || ChoirVoice::new(p)), p, params::CHOIR, |v, p| v.set_params(p)),
             Patch::Sfz(path, cc) => sfz_instrument(&path, &cc)?,
-            Patch::Utau(path) => TrackInstrument::new(crate::utau::Utau::new(crate::utau::load(&path)?), 0),
+            Patch::Utau(path, p) => TrackInstrument::new(crate::utau::Utau::new(crate::utau::load(&path)?, p), 0),
         })
     }
 }
@@ -967,7 +970,7 @@ fn lookup(name: &str) -> Option<(InstrumentInfo, Patch)> {
                 params: Vec::new(),
                 params_note: String::new(),
             },
-            Patch::Utau(path),
+            Patch::Utau(path, Default::default()),
         ));
     }
     if let Some(path) = trimmed.strip_prefix("yinse:").filter(|p| crate::kit::is_kit(p)) {
@@ -1239,7 +1242,7 @@ pub(crate) fn automation_param(
             find(params::PIECE, p, field, params::NEXT_PIECE)
         }
         Patch::Sfz(..) => Err("parameter automation for sfz instruments is not supported yet".into()),
-        Patch::Utau(_) => Err("UTAU voicebanks have no automatable parameters".into()),
+        Patch::Utau(..) => Err("UTAU voicebank parameters cannot be automated yet".into()),
     }
 }
 
