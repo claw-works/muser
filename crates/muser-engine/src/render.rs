@@ -193,7 +193,10 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
     let mut acts: Vec<(usize, Act)> = Vec::new();
     let mut bent = 0usize;
     let sings = track.instrument.trim().to_lowercase().starts_with("choir.");
-    let singer = track.instrument.trim().to_lowercase().starts_with("yinse.voice.");
+    let utau = crate::utau::is_utau(&track.instrument);
+    let singer = utau || track.instrument.trim().to_lowercase().starts_with("yinse.voice.");
+    // 辅音提前多久：UTAU 音源按那一段的先行发声，muser 的歌声按辅音的模拟
+    let lead_of = |text: &str, key: u8| if utau { crate::utau::lead_seconds(&track.instrument, text, key) } else { crate::singer::lead_seconds(text) };
     // 0.4 只唱元音（哼唱）：辅音的模拟听起来像另一个声音，默认关；`"@consonants"` 给正数时打开（实验）。
     let consonants = track.instrument_params.get("@consonants").and_then(serde_json::Value::as_f64).unwrap_or(0.0) > 0.0;
     let held = track.instrument.strip_prefix("yinse:").is_some_and(crate::held::is_held);
@@ -226,7 +229,7 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
         if singer && all.iter().any(|n| n.breath) {
             let bps = tm.bpm_at(clip.start.0) / 60.0;
             let starts: Vec<(f64, f64)> =
-                all.iter().filter(|n| n.breath).map(|n| (n.start.0, n.lyric.as_deref().map_or(0.0, crate::singer::lead_seconds) * bps)).collect();
+                all.iter().filter(|n| n.breath).map(|n| (n.start.0, n.lyric.as_deref().map_or(0.0, |t| lead_of(t, n.pitch)) * bps)).collect();
             for (at, lead) in starts {
                 let gap = 0.22 * bps;
                 let mut end = None;
@@ -360,7 +363,7 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
                 if let Some(text) = note.lyric.as_deref() {
                     // 辅音提前：元音落在拍上，辅音（成阻、爆破、摩擦、送气）在它之前。
                     // 开头来不及提前时，辅音照样唱完（元音晚一点）。
-                    let lead = (crate::singer::lead_seconds(text) * sr) as usize;
+                    let lead = (lead_of(text, note.pitch) * sr) as usize;
                     on_at = on_at.saturating_sub(lead);
                     // 这个字到下一个字的辅音开始为止（下一个字的辅音提前，会占掉这个音的末尾）：韵尾要在那之前收完。
                     let next = notes
@@ -368,7 +371,7 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
                         .filter(|m| m.start.0 > note.start.0 + 1e-9)
                         .map(|m| {
                             ((clip_start + rel(m.start.0) * sr) as usize)
-                                .saturating_sub((m.lyric.as_deref().map_or(0.0, crate::singer::lead_seconds) * sr) as usize)
+                                .saturating_sub((m.lyric.as_deref().map_or(0.0, |t| lead_of(t, m.pitch)) * sr) as usize)
                         })
                         .min();
                     let len = next.map_or(off - on, |n| off.min(n).saturating_sub(on).max((0.05 * sr) as usize));

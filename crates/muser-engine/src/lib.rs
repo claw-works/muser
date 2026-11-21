@@ -174,6 +174,7 @@ mod electric;
 pub mod modal;
 pub mod presets;
 pub mod sfz;
+pub mod utau;
 mod zither;
 #[rustfmt::skip]
 pub mod held;
@@ -340,17 +341,40 @@ pub fn warnings(project: &muser_core::Project) -> Vec<String> {
             }
         }
     }
+    // UTAU 音源里没有的字：唱不出来（这个音没有声音）。
+    for (ti, t) in project.tracks.iter().enumerate().filter(|(_, t)| utau::is_utau(&t.instrument)) {
+        let Some(vb) = t.instrument.trim().strip_prefix("utau:").and_then(|p| utau::load(&utau::resolve(p)).ok()) else { continue };
+        let mut missing: Vec<String> = Vec::new();
+        for ci in 0..t.clips.len() {
+            for n in clip_notes(project, ti, ci).unwrap_or_default() {
+                if let Some(l) = n.lyric.as_deref().filter(|l| vb.find(l, f64::from(n.pitch)).is_none()) {
+                    if !missing.iter().any(|m| m == l) {
+                        missing.push(l.to_string());
+                    }
+                }
+            }
+        }
+        if !missing.is_empty() {
+            out.push(format!(
+                "tracks[{ti}] '{}': the voicebank '{}' has no recording for {} (those notes are silent): {}",
+                t.name,
+                vb.name,
+                if missing.len() == 1 { "this syllable" } else { "these syllables" },
+                missing.join(", ")
+            ));
+        }
+    }
     // 歌词只有 choir.* 与 yinse.voice.* 会唱。
     if let Ok(arranged) = arrange::arranged(project) {
         for (ti, t) in arranged.tracks.iter().enumerate() {
             let inst = t.instrument.trim().to_lowercase();
-            if inst.starts_with("choir.") || inst.starts_with("yinse.voice.") {
+            if inst.starts_with("choir.") || inst.starts_with("yinse.voice.") || inst.starts_with("utau:") {
                 continue;
             }
             let sung = (0..t.clips.len()).any(|ci| clip_notes(&arranged, ti, ci).unwrap_or_default().iter().any(|n| n.lyric.is_some()));
             if sung {
                 out.push(format!(
-                    "tracks[{ti}] '{}': has lyrics (lyric / ABC w: lines), but only choir.* and yinse.voice.* sing; {} ignores them",
+                    "tracks[{ti}] '{}': has lyrics (lyric / ABC w: lines), but only choir.*, yinse.voice.* and utau: voicebanks sing; {} ignores them",
                     t.name, t.instrument
                 ));
             }

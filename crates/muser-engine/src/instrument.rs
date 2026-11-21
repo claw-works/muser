@@ -470,6 +470,8 @@ enum Patch {
     Wind(WindParams, usize),
     Choir(ChoirParams, usize),
     Sfz(std::path::PathBuf, crate::sfz::Options),
+    /// UTAU 音源（`utau:<目录>`，见 [`crate::utau`]）：按歌词拼接录音。
+    Utau(std::path::PathBuf),
 }
 
 impl Patch {
@@ -521,6 +523,7 @@ impl Patch {
                 *cc = crate::sfz::parse_params(params)?;
                 Ok(())
             }
+            Patch::Utau(_) => Err(format!("UTAU voicebanks have no parameters yet (got {})", params.keys().cloned().collect::<Vec<_>>().join(", "))),
         }
     }
 
@@ -617,6 +620,7 @@ impl Patch {
                 ),
             ),
             Patch::Sfz(path, _) => (Vec::new(), sfz_controls_note(path)),
+            Patch::Utau(_) => (Vec::new(), String::new()),
         }
     }
 
@@ -661,6 +665,7 @@ impl Patch {
             }
             Patch::Choir(p, n) => tunable(Synth::with_voices(n, move || ChoirVoice::new(p)), p, params::CHOIR, |v, p| v.set_params(p)),
             Patch::Sfz(path, cc) => sfz_instrument(&path, &cc)?,
+            Patch::Utau(path) => TrackInstrument::new(crate::utau::Utau::new(crate::utau::load(&path)?), 0),
         })
     }
 }
@@ -949,6 +954,22 @@ fn lookup(name: &str) -> Option<(InstrumentInfo, Patch)> {
             Patch::Sfz(path, Default::default()),
         ));
     }
+    if let Some(path) = trimmed.strip_prefix("utau:") {
+        let path = crate::utau::resolve(path);
+        return Some((
+            InstrumentInfo {
+                name: trimmed.to_string(),
+                family: "voice".into(),
+                notes: NoteConvention::Pitched,
+                range: (36, 96),
+                polyphony: 1,
+                description: format!("UTAU voicebank: sings each note's lyric from the recordings in {}", path.display()),
+                params: Vec::new(),
+                params_note: String::new(),
+            },
+            Patch::Utau(path),
+        ));
+    }
     if let Some(path) = trimmed.strip_prefix("yinse:").filter(|p| crate::kit::is_kit(p)) {
         let kit = crate::kit::load(path).ok()?;
         let fallback = match &kit.file.fallback {
@@ -1127,6 +1148,9 @@ pub fn check(name: &str, params: &InstrumentParams) -> Result<(), InstrumentErro
             crate::modal::load(path).map_err(|detail| InstrumentError::Load { detail })?;
         }
     }
+    if let Some(path) = trimmed.strip_prefix("utau:") {
+        crate::utau::load(&crate::utau::resolve(path)).map_err(|detail| InstrumentError::Load { detail })?;
+    }
     if let Some(new) = moved_to_library(trimmed) {
         let short = new.trim_start_matches("yinse:");
         return Err(InstrumentError::Load {
@@ -1215,6 +1239,7 @@ pub(crate) fn automation_param(
             find(params::PIECE, p, field, params::NEXT_PIECE)
         }
         Patch::Sfz(..) => Err("parameter automation for sfz instruments is not supported yet".into()),
+        Patch::Utau(_) => Err("UTAU voicebanks have no automatable parameters".into()),
     }
 }
 

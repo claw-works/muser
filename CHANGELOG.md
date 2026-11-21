@@ -3,6 +3,12 @@
 Each release's notes on GitHub are the section for its tag below (the release workflow copies it).
 Write the next version's section here before tagging; the heading must be `## vX.Y.Z`.
 
+## v0.7.0
+
+### Singing
+
+- **UTAU voicebanks** (work in progress): `"instrument": "utau:<voicebank folder>"` sings each note's `lyric` from a UTAU voicebank's recordings (a folder of wav files with `oto.ini`; subfolders, pitch suffixes such as `ba_A3` and `prefix.map` pick the recording nearest the note). The consonant part plays as recorded and ahead of the beat (the entry's pre-utterance), the vowel is held to the note's length, and the pitch is moved with TD-PSOLA so the voice keeps its own formants; consecutive syllables cross-fade over the entry's overlap. Pitch bends and the project's tuning apply. Validation warns about syllables the voicebank has no recording for. Voicebanks stay on your machine; muser does not ship any.
+
 ## v0.6.1
 
 ### Sounds
