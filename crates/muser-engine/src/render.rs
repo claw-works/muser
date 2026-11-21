@@ -367,7 +367,11 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
                 // UTAU 音源（CVVC）：一句开头的字用词首的那一段（`- ba`，从静音起唱），句中的用接着唱的那一段
                 let initial;
                 let lyric = match note.lyric.as_deref() {
-                    Some(t) if utau && !notes.iter().any(|m| m.start.0 < note.start.0 - 1e-9 && note.start.0 - (m.start.0 + m.length.0) <= 0.25 + 1e-9) => {
+                    Some(t)
+                        if utau
+                            && !t.trim_start().starts_with('-')
+                            && !notes.iter().any(|m| m.start.0 < note.start.0 - 1e-9 && note.start.0 - (m.start.0 + m.length.0) <= 0.25 + 1e-9) =>
+                    {
                         initial = format!("- {t}");
                         Some(initial.as_str())
                     }

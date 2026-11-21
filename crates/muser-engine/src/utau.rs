@@ -615,11 +615,14 @@ impl UtauVoice {
         let from_key = self.last.filter(|&(_, at)| self.clock - at < 0.15 * self.sr).map(|(k, _)| k).filter(|&k| (k - key).abs() > 0.01);
         // 重叠是和上一个字交叉淡化的长度：前面没有还在响的字（一句的开头）就不淡入，免得把开头的声母（x、s、sh 这些擦音）压掉
         let crossing = self.segments.iter().any(|s| s.release.is_none() || s.release.is_some_and(|r0| s.t - r0 < s.release_len));
-        let fade = if crossing { (e.overlap.max(10.0) * ms).min(total * 0.5) } else { 0.003 * self.sr };
+        // 从静音起唱的那一遍（`- ba`）：不淡入（不然声母被压掉），前一个字在它开始时 30 ms 收掉
+        let from_silence = e.alias.starts_with('-');
+        let fade = if crossing && !from_silence { (e.overlap.max(10.0) * ms).min(total * 0.5) } else { 0.003 * self.sr };
+        let hand_over = if from_silence { 0.03 * self.sr } else { fade };
         for s in &mut self.segments {
             if s.release.is_none() {
                 s.release = Some(s.t);
-                s.release_len = fade;
+                s.release_len = hand_over;
             }
         }
         self.segments.push(Segment {
@@ -787,8 +790,8 @@ pub fn is_utau(instrument: &str) -> bool {
     instrument.trim().starts_with("utau:")
 }
 
-/// CVVC：在相邻两个字之间插进过渡段（前一个字的韵母滑到后一个字的声母，`ai z`），占前一个字最后的 0.1 秒
-/// （再往前是它的先行发声）。鼻韵母和放不下过渡段的短字不加。
+/// CVVC：相邻两个字怎么接。下一个字是零声母或 y / w 开头时，插进录好的过渡段（`ai y`、`ou w`），占前一个字最后的 0.1 秒
+/// （再往前是它的先行发声）；下一个字有声母时，它改用从静音起唱的那一遍（`- ba`），声母完整。鼻韵母后面、放不下过渡段的短字不加过渡。
 /// `spb` 给出某一拍上每拍多少秒。音源没有 presamp.ini（或没有这些段）时什么也不加。
 pub fn add_transitions(instrument: &str, notes: &mut Vec<muser_core::Note>, spb: impl Fn(f64) -> f64) {
     let Some(vb) = instrument.trim().strip_prefix("utau:").and_then(|p| load(&resolve(p)).ok()) else { return };
@@ -797,21 +800,32 @@ pub fn add_transitions(instrument: &str, notes: &mut Vec<muser_core::Note>, spb:
     }
     notes.sort_by(|a, b| a.start.0.total_cmp(&b.start.0));
     let mut extra = Vec::new();
-    for i in 0..notes.len() {
+    let count = notes.len();
+    for i in 0..count {
         let Some(lyric) = notes[i].lyric.clone() else { continue };
         let end = notes[i].start.0 + notes[i].length.0;
-        let next = notes[i + 1..].iter().find(|m| m.start.0 > notes[i].start.0 + 1e-9);
-        let tied = next.filter(|m| m.start.0 - end <= 0.25 + 1e-9 && m.lyric.is_some());
+        let j = notes[i + 1..].iter().position(|m| m.start.0 > notes[i].start.0 + 1e-9).map(|k| i + 1 + k);
+        let tied = j.map(|j| &notes[j]).filter(|m| m.start.0 - end <= 0.25 + 1e-9 && m.lyric.is_some()).cloned();
+        // 句中的 `ba` 是录音里接着唱的第二遍，声母靠前面的过渡段（`a b`）带出来，自己几乎没有声母：
+        // 前面没插过渡段时，下一个字改用从静音起唱的那一遍（`- ba`），不然"光"唱成"uang"
+        let mut bridged = false;
         // 鼻韵母（-n / -ng）不加过渡：录的过渡里韵尾被后面的声母同化（ang q 听起来像 an q，"窗前"成了"船前"），
         // 留着这个字自己的韵尾更清楚
         let nasal = vb
             .vowel_of
             .get(&lyric.trim().trim_start_matches('-').trim().chars().filter(|c| !c.is_ascii_digit()).collect::<String>())
             .is_some_and(|v| v.ends_with('n') || v.ends_with("ng"));
-        match tied {
-            Some(_) if nasal => {}
-            Some(m) => {
-                let Some(alias) = vb.transition(&lyric, m.lyric.as_deref()) else { continue };
+        // 下一个字有真正的声母（b p m f d t n l g k h j q x zh ch sh r z c s）时也不加过渡：过渡段里的声母在它的末尾，
+        // 下一个字一开始，过渡段就和它交叉淡出，声母只剩个头（"故乡"的 x 听不见）；改用下一个字从静音起唱的那一遍，声母完整。
+        // 过渡只用在零声母和 y / w 开头的字前面（元音接元音，连得最顺）
+        let consonant_next = tied.as_ref().and_then(|m| m.lyric.as_deref()).is_some_and(|l| {
+            let core: String = l.trim().trim_start_matches('-').trim().chars().filter(|c| !c.is_ascii_digit()).collect();
+            vb.consonant_of.get(&core).is_some_and(|c| c != "y" && c != "w" && c != "yu")
+        });
+        match &tied {
+            Some(_) if nasal || consonant_next => {}
+            Some(m) => 'vc: {
+                let Some(alias) = vb.transition(&lyric, m.lyric.as_deref()) else { break 'vc };
                 let s = spb(m.start.0);
                 let g = 0.1 / s;
                 let at = m.start.0 - g;
@@ -819,7 +833,7 @@ pub fn add_transitions(instrument: &str, notes: &mut Vec<muser_core::Note>, spb:
                 // 前一个字要放得下它，再留 0.12 秒给自己的声母和元音；字太短就不加（快的句子里直接接）
                 let pre = vb.find(&alias, f64::from(notes[i].pitch)).map_or(0.0, |e| e.preutter / 1000.0);
                 if at - pre / s < notes[i].start.0 + 0.12 / s + vb.find(&lyric, f64::from(notes[i].pitch)).map_or(0.0, |e| e.preutter / 1000.0) / s {
-                    continue;
+                    break 'vc;
                 }
                 let mut vc = notes[i].clone();
                 vc.start.0 = at;
@@ -828,10 +842,20 @@ pub fn add_transitions(instrument: &str, notes: &mut Vec<muser_core::Note>, spb:
                 vc.velocity *= 0.9;
                 notes[i].length.0 = at - notes[i].start.0;
                 extra.push(vc);
+                bridged = true;
             }
             // 句尾不接收尾段：录的收尾从元音重新唱起，会把这个字自己唱完的韵尾切断（"光"的 ng 断开）；
             // 这个字原速唱完韵尾、再淡出，已经是自然的收尾
             None => {}
+        }
+        if let (Some(j), Some(m)) = (j, tied.as_ref()) {
+            let next = m.lyric.as_deref().unwrap_or_default().trim();
+            let core: String = next.chars().filter(|c| !c.is_ascii_digit()).collect();
+            // 零声母的字（ai、ou…）不换：从静音起唱会多一个喉塞，连着唱更顺
+            let real = vb.consonant_of.get(&core).is_some_and(|c| c != "y" && c != "w" && c != "yu");
+            if !bridged && real && !next.starts_with('-') && vb.find(&format!("- {next}"), f64::from(m.pitch)).is_some() {
+                notes[j].lyric = Some(format!("- {next}"));
+            }
         }
     }
     notes.extend(extra);
