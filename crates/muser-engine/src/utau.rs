@@ -444,6 +444,8 @@ struct Segment {
     release: Option<f64>,
     /// 松开后淡出多久（样本）：被下一个字接上时和下一个字的淡入一样长（交叉淡化），自己收尾时 60 ms
     release_len: f64,
+    /// 颤音按这个字从哪一刻算起（长音接力的后一段从字的中间开始）
+    vib_offset: f64,
     done: bool,
 }
 
@@ -490,6 +492,7 @@ impl Segment {
             }
         }
         let delay = p.vibrato_delay * sr;
+        let t = t + self.vib_offset;
         if p.vibrato_depth > 0.0 && t > delay {
             let fade = ((t - delay) / (0.3 * sr)).min(1.0);
             let phase = std::f64::consts::TAU * p.vibrato_rate * (t - delay) / sr;
@@ -625,8 +628,24 @@ impl UtauVoice {
                 s.release_len = hand_over;
             }
         }
+        // 长音接力：从静音起唱的那一遍（`- ba`）元音很短，硬拉到几秒，介音和元音的过渡（liang 的 i→a、guang 的 u→a）
+        // 被拉得又慢又糊，字听不清。音源有同一个字的长录音（`ba+`）时：起头这一遍原速唱到它的韵尾之前，
+        // 再交叉淡化到长录音的元音里接着唱、拉长，最后唱长录音自己的韵尾
+        let relay = from_silence
+            .then(|| {
+                let core = text.trim().trim_start_matches('-').trim();
+                let natural = tail_start - start;
+                (total > natural * 1.6).then(|| self.bank.find(&format!("{core}+"), key).cloned()).flatten()
+            })
+            .flatten()
+            .and_then(|e2| self.bank.sample(&e2.wav, self.sr).ok().map(|s2| (e2, s2)));
+        let xfade = 0.06 * self.sr;
+        let (stretch_to, preset_release) = match &relay {
+            Some(_) => ((end - fixed_end).max(1.0), Some((tail_start - start - xfade).max(fixed_end - start + 1.0))),
+            None => ((total - (fixed_end - start)).max(1.0), None),
+        };
         self.segments.push(Segment {
-            stretch_to: (total - (fixed_end - start)).max(1.0),
+            stretch_to,
             sample,
             start,
             fixed_end,
@@ -639,10 +658,40 @@ impl UtauVoice {
             glide: (self.params.glide * self.sr).max(1.0),
             gain: velocity.clamp(0.0, 1.0).powf(0.8),
             fade_in: fade,
-            release: None,
-            release_len: RELEASE_S * self.sr,
+            release: preset_release,
+            release_len: if preset_release.is_some() { xfade } else { RELEASE_S * self.sr },
+            vib_offset: 0.0,
             done: false,
         });
+        if let (Some((e2, s2)), Some(t1)) = (relay, preset_release) {
+            crate::trace(|| format!("utau:   relay into {} after {:.0} ms", e2.alias, t1 / ms));
+            let len2 = s2.data.len() as f64;
+            let a2 = (e2.offset * ms).min(len2 - 1.0).max(0.0);
+            let end2 = (if e2.cutoff < 0.0 { a2 - e2.cutoff * ms } else { len2 - e2.cutoff * ms }).clamp(a2 + 1.0, len2);
+            let vowel2 = (a2 + e2.consonant * ms).min(end2 - 1.0);
+            // 从长录音元音里相当于唱到哪儿接上：起头那一遍元音已经唱了的那一段
+            let into = (t1 - (fixed_end - start)).max(0.0).min((end2 - vowel2) * 0.4);
+            let s0 = vowel2 + into;
+            self.segments.push(Segment {
+                stretch_to: (total - t1).max(1.0),
+                sample: s2,
+                start: s0,
+                fixed_end: s0,
+                end: end2,
+                t: -t1,
+                next_mark: 0.0,
+                key,
+                tail_start: end2 - ((end2 - s0) * 0.3).min(0.15 * self.sr),
+                from_key: None,
+                glide: 1.0,
+                gain: velocity.clamp(0.0, 1.0).powf(0.8),
+                fade_in: xfade,
+                release: None,
+                release_len: RELEASE_S * self.sr,
+                vib_offset: t1,
+                done: false,
+            });
+        }
         self.key = Some(note.key);
         self.downs.push(note.key);
         self.last = Some((key, f64::MAX));
