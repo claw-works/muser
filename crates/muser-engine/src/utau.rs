@@ -335,6 +335,19 @@ impl Voicebank {
         } else {
             mono
         };
+        // 去掉直流：有的音源录音带着直流偏移（筆墨クミ约 -21 dBFS）。偏移在 PSOLA 里也被一粒一粒叠起来，粒距随音高变，
+        // 就成了低频的嗡声，填满了塞音前的那一下静（g、d、b 的成阻），声母听不出来；静音段也被当成浊音
+        let mut mono = mono;
+        let r = (1.0 - std::f64::consts::TAU * 20.0 / sr) as f32; // 20 Hz 的一阶高通
+                                                                  // 从开头的偏移起步，免得高通自己在开头冲一下
+        let head = (0.05 * sr).min(mono.len() as f64).max(1.0) as usize;
+        let (mut prev_x, mut prev_y) = (mono.iter().take(head).sum::<f32>() / head as f32, 0f32);
+        for v in mono.iter_mut() {
+            let y = *v - prev_x + r * prev_y;
+            prev_x = *v;
+            prev_y = y;
+            *v = y;
+        }
         let s = Arc::new(Sample { marks: pitch_marks(&mono, sr), data: mono });
         self.samples.lock().unwrap().insert(wav.to_path_buf(), s.clone());
         Ok(s)
@@ -348,7 +361,8 @@ fn period_at(x: &[f32], at: usize, sr: f64) -> Option<usize> {
     if at + w + hi >= x.len() {
         return None;
     }
-    let seg = &x[at..at + w + hi];
+    let mean = x[at..at + w + hi].iter().sum::<f32>() / (w + hi) as f32;
+    let seg: Vec<f32> = x[at..at + w + hi].iter().map(|v| v - mean).collect();
     let e0: f32 = seg[..w].iter().map(|v| v * v).sum();
     if e0 < 1e-7 * w as f32 {
         return None;
@@ -599,7 +613,9 @@ impl UtauVoice {
         let total = (lead + frames) as f64;
         // 紧接着上一个字（中间空不到 0.15 秒）：从上一个字的音高滑进来
         let from_key = self.last.filter(|&(_, at)| self.clock - at < 0.15 * self.sr).map(|(k, _)| k).filter(|&k| (k - key).abs() > 0.01);
-        let fade = (e.overlap.max(10.0) * ms).min(total * 0.5);
+        // 重叠是和上一个字交叉淡化的长度：前面没有还在响的字（一句的开头）就不淡入，免得把开头的声母（x、s、sh 这些擦音）压掉
+        let crossing = self.segments.iter().any(|s| s.release.is_none() || s.release.is_some_and(|r0| s.t - r0 < s.release_len));
+        let fade = if crossing { (e.overlap.max(10.0) * ms).min(total * 0.5) } else { 0.003 * self.sr };
         for s in &mut self.segments {
             if s.release.is_none() {
                 s.release = Some(s.t);
