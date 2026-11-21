@@ -302,6 +302,11 @@ impl Voicebank {
     /// 音符比短的那段的元音长一倍以上就用长的那段，免得一小段元音被拉得太长、听起来发直发怪。
     pub fn find_for(&self, lyric: &str, key: f64, need_ms: f64) -> Option<&Entry> {
         let e = self.find(lyric, key)?;
+        // 一句开头的 `- ba` 是从静音起唱的那一遍，长的 `ba+` 是同一个录音里接着唱的第二遍：
+        // 换成它会丢掉起头的声母，段首还带着前一遍的余音，所以句首不换
+        if e.alias.starts_with('-') {
+            return Some(e);
+        }
         let avail = |e: &Entry| if e.cutoff < 0.0 { -e.cutoff - e.consonant } else { 300.0 };
         let core = lyric.trim().trim_start_matches('-').trim();
         match self.find(&format!("{core}+"), key) {
@@ -766,8 +771,8 @@ pub fn is_utau(instrument: &str) -> bool {
     instrument.trim().starts_with("utau:")
 }
 
-/// CVVC：在相邻两个字之间插进过渡段（前一个字的韵母滑到后一个字的声母，`ang z`），
-/// 一句的最后一个字后面接收尾段（`ang R`，气息自然收掉）。过渡段占前一个字最后的 0.1 秒，收尾段接在字后 0.2 秒。
+/// CVVC：在相邻两个字之间插进过渡段（前一个字的韵母滑到后一个字的声母，`ai z`），占前一个字最后的 0.1 秒
+/// （再往前是它的先行发声）。鼻韵母和放不下过渡段的短字不加。
 /// `spb` 给出某一拍上每拍多少秒。音源没有 presamp.ini（或没有这些段）时什么也不加。
 pub fn add_transitions(instrument: &str, notes: &mut Vec<muser_core::Note>, spb: impl Fn(f64) -> f64) {
     let Some(vb) = instrument.trim().strip_prefix("utau:").and_then(|p| load(&resolve(p)).ok()) else { return };
@@ -781,7 +786,14 @@ pub fn add_transitions(instrument: &str, notes: &mut Vec<muser_core::Note>, spb:
         let end = notes[i].start.0 + notes[i].length.0;
         let next = notes[i + 1..].iter().find(|m| m.start.0 > notes[i].start.0 + 1e-9);
         let tied = next.filter(|m| m.start.0 - end <= 0.25 + 1e-9 && m.lyric.is_some());
+        // 鼻韵母（-n / -ng）不加过渡：录的过渡里韵尾被后面的声母同化（ang q 听起来像 an q，"窗前"成了"船前"），
+        // 留着这个字自己的韵尾更清楚
+        let nasal = vb
+            .vowel_of
+            .get(&lyric.trim().trim_start_matches('-').trim().chars().filter(|c| !c.is_ascii_digit()).collect::<String>())
+            .is_some_and(|v| v.ends_with('n') || v.ends_with("ng"));
         match tied {
+            Some(_) if nasal => {}
             Some(m) => {
                 let Some(alias) = vb.transition(&lyric, m.lyric.as_deref()) else { continue };
                 let s = spb(m.start.0);
@@ -801,15 +813,9 @@ pub fn add_transitions(instrument: &str, notes: &mut Vec<muser_core::Note>, spb:
                 notes[i].length.0 = at - notes[i].start.0;
                 extra.push(vc);
             }
-            None => {
-                let Some(alias) = vb.transition(&lyric, None) else { continue };
-                let mut r = notes[i].clone();
-                r.start.0 = end;
-                r.length.0 = 0.2 / spb(end);
-                r.lyric = Some(alias);
-                r.velocity *= 0.8;
-                extra.push(r);
-            }
+            // 句尾不接收尾段：录的收尾从元音重新唱起，会把这个字自己唱完的韵尾切断（"光"的 ng 断开）；
+            // 这个字原速唱完韵尾、再淡出，已经是自然的收尾
+            None => {}
         }
     }
     notes.extend(extra);
