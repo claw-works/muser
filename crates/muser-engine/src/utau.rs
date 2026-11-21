@@ -464,7 +464,10 @@ impl UtauVoice {
 
     pub(crate) fn render(&mut self, out: &mut [f32]) {
         let n = out.len();
-        let keep = n + (0.06 * self.sr) as usize;
+        // 一粒以它的标记为中心、左右各半粒长：中心落在下一块的粒，左半边落在这一块里，所以要往前多合成一段
+        // （最长的半粒，70 Hz 的一个周期）；不然那半边被丢掉，每块的开头都是一个断点，听起来"滋啦滋啦"
+        let look = (self.sr / 70.0).ceil();
+        let keep = n + 3 * look as usize;
         if self.acc.len() < keep {
             self.acc.resize(keep, 0.0);
         }
@@ -475,7 +478,7 @@ impl UtauVoice {
             let period_out = sr / self.hz(self.segments[si].key + bend);
             let s = &mut self.segments[si];
             let base = s.t;
-            while s.next_mark < base + n as f64 && !s.done {
+            while s.next_mark < base + n as f64 + look && !s.done {
                 let tm = s.next_mark;
                 if s.release.is_some_and(|r0| tm - r0 > rel) {
                     s.done = true;
@@ -674,6 +677,31 @@ mod tests {
         assert!(late > 1e-4, "the vowel is held to the end of the note ({late})");
         let tail: f32 = out[(2.3 * sr) as usize..].iter().map(|x| x * x).sum();
         assert!(tail < 1e-8, "released ({tail})");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn output_does_not_depend_on_the_block_size() {
+        // 每块开头丢了半粒的话，块越小断点越多：小块和大块合出来的应当一样
+        let dir = std::env::temp_dir().join(format!("muser-utau-blocks-{}", std::process::id()));
+        let root = bank(&dir);
+        let sr = 48_000.0;
+        let render = |block: usize| {
+            let vb = Arc::new(Voicebank::read(&root).unwrap());
+            let mut v = UtauVoice::new(vb);
+            v.sr = sr;
+            v.lyric("ba", (1.0 * sr) as u64, (0.04 * sr) as u64);
+            v.note_on(NoteRef::new(0, 61), 0.8);
+            let mut out = vec![0f32; (1.2 * sr) as usize];
+            for c in out.chunks_mut(block) {
+                v.render(c);
+            }
+            out
+        };
+        let (a, b) = (render(64), render(4096));
+        let diff = a.iter().zip(&b).map(|(x, y)| (x - y).abs()).fold(0.0f32, f32::max);
+        let peak = a.iter().map(|x| x.abs()).fold(0.0f32, f32::max);
+        assert!(peak > 0.01 && diff < peak * 1e-3, "block size changes the output: diff {diff}, peak {peak}");
         let _ = std::fs::remove_dir_all(dir);
     }
 }
