@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>muser voice · Recorder</title>
+<link rel="icon" type="image/png" href="data:image/png;base64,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">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #070910; --panel: rgba(18,22,35,.92); --panel-2: #0c0f18; --line: #272d40; --line-hi: #394158;
+    --text: #f4f6fb; --dim: #929aae; --faint: #60687c; --accent: #72e5c2; --accent-2: #9588ff;
+    --warn: #ffc46b; --err: #ff7c8b; --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; color: var(--text); min-height: 100vh; background: var(--bg);
+    font: 14px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+    background: radial-gradient(circle at 10% -10%, rgba(149,136,255,.15), transparent 32rem), radial-gradient(circle at 90% 0, rgba(114,229,194,.09), transparent 28rem), var(--bg);
+  }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 22px; border-bottom: 1px solid var(--line); }
+  header b { letter-spacing: .08em; }
+  header .grow { flex: 1; }
+  #song { font-weight: 650; padding: 3px 12px; border-radius: 999px; background: rgba(149,136,255,.14); border: 1px solid rgba(149,136,255,.35); }
+  #song:empty { display: none; }
+  #style { display: inline-block; font-size: 20px; font-weight: 700; vertical-align: middle; margin-left: 14px; padding: 2px 14px; border-radius: 999px; color: #07130f; background: var(--warn); }
+  #style:empty { display: none; }
+  button.stop { color: #fff; border-color: var(--err); background: var(--err); font-weight: 700; }
+  main { display: grid; grid-template-columns: 300px 1fr; gap: 18px; padding: 18px 22px; max-width: 1280px; margin: 0 auto; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; }
+  h2 { font-size: 13px; margin: 0 0 10px; color: var(--dim); font-weight: 650; text-transform: uppercase; letter-spacing: .06em; }
+  button, select { font: inherit; color: var(--text); min-height: 34px; padding: 0 13px; background: #171b29; border: 1px solid var(--line-hi); border-radius: 9px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: #5b647d; background: #1d2233; }
+  button.primary { color: #07130f; border-color: var(--accent); background: var(--accent); font-weight: 700; }
+  button.big { min-height: 52px; padding: 0 28px; font-size: 17px; border-radius: 14px; }
+  button:disabled { opacity: .38; cursor: not-allowed; }
+  kbd { font: 11px ui-monospace, monospace; padding: 1px 5px; border: 1px solid var(--line-hi); border-radius: 5px; color: var(--dim); margin-left: 6px; }
+  .muted { color: var(--dim); } .small { font-size: 12px; }
+  #list { display: flex; flex-wrap: wrap; gap: 5px; max-height: calc(100vh - 330px); overflow: auto; padding-right: 4px; }
+  #list span { padding: 2px 8px; border-radius: 7px; border: 1px solid var(--line); color: var(--dim); cursor: pointer; font: 12px ui-monospace, monospace; }
+  #list span.done { color: var(--accent); border-color: rgba(114,229,194,.4); background: rgba(114,229,194,.07); }
+  #list span.cur { outline: 2px solid var(--accent-2); color: var(--text); }
+  #bar { height: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; margin: 8px 0 12px; }
+  #bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent-2), var(--accent)); transition: width .3s; }
+  #stage { text-align: center; padding: 26px 18px 20px; }
+  #phrase { min-height: 58px; font-size: 40px; letter-spacing: .12em; color: var(--faint); margin-bottom: 4px; }
+  #phrase span { padding: 0 2px; border-radius: 8px; }
+  #phrase span.cur { color: #fff; background: rgba(149,136,255,.35); }
+  #phrase span.same { color: var(--accent-2); }
+  #find { width: 100%; box-sizing: border-box; margin: 0 0 10px; font: inherit; color: var(--text); min-height: 32px; padding: 0 10px; background: #171b29; border: 1px solid var(--line-hi); border-radius: 9px; }
+  #list span.hide { display: none; }
+  #syl { font-size: 96px; font-weight: 750; line-height: 1.05; letter-spacing: .02em; }
+  #hint { min-height: 22px; color: var(--dim); }
+  #grow { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 10px 0 2px; }
+  #grow[hidden] { display: none; }
+  #grow span { padding: 3px 12px; border-radius: 999px; border: 1px solid var(--line-hi); font: 600 16px ui-monospace, monospace; color: var(--dim); }
+  #grow span b { font: 700 26px system-ui, sans-serif; margin-right: 6px; }
+  #grow span.cur { border-color: var(--accent-2); color: #fff; background: rgba(149,136,255,.3); }
+  #grow span.ok { border-color: var(--accent); color: var(--accent); } #grow span.no { border-color: var(--err); color: var(--err); }
+  #beats { display: flex; justify-content: center; gap: 12px; margin: 18px 0 6px; }
+  #beats i { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--line-hi); display: grid; place-items: center; font-style: normal; color: var(--faint); font-weight: 700; transition: all .08s; }
+  #beats i.on { background: var(--accent-2); border-color: var(--accent-2); color: #fff; transform: scale(1.12); }
+  #beats i.sing { border-color: var(--accent); color: var(--accent); }
+  #beats i.sing.on { background: var(--accent); color: #07130f; }
+  #cue { font-size: 22px; font-weight: 700; min-height: 34px; margin: 8px 0 14px; }
+  #cue.sing { color: var(--accent); } #cue.wait { color: var(--accent-2); }
+  .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+  #meter { height: 10px; border-radius: 5px; background: var(--panel-2); overflow: hidden; position: relative; }
+  #meter i { display: block; height: 100%; width: 0; background: var(--accent); }
+  #meter.hot i { background: var(--err); }
+  canvas { width: 100%; height: 110px; background: var(--panel-2); border-radius: 10px; display: block; }
+  #result { min-height: 54px; margin-top: 10px; }
+  #result .ok { color: var(--accent); } #result .warn { color: var(--warn); } #result .bad { color: var(--err); }
+  #result li { margin-left: 18px; }
+  .facts { display: flex; gap: 18px; flex-wrap: wrap; color: var(--dim); font-size: 12px; margin-top: 6px; }
+  .facts b { color: var(--text); font-weight: 600; }
+  ol.tips { margin: 0; padding-left: 20px; color: var(--dim); } ol.tips li { margin: 3px 0; }
+  code { font: 12px ui-monospace, monospace; background: var(--panel-2); padding: 2px 6px; border-radius: 6px; }
+  label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--dim); cursor: pointer; }
+  #gate { text-align: center; padding: 40px 20px; }
+  header .logo { width: 22px; height: 22px; object-fit: contain; }
+  .embedded header .logo, .embedded header > b, .embedded header > [data-i18n=title], .embedded #song, .embedded #language { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <img class="logo" alt="muser" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAuTElEQVR42tWdeZhcVZn/P+ecu9TSVd2d7k7S2YGwg6xJNCg7CKKgURhRFGccZ3RmGEadcdTfo4MDj+O4IDiiooKMI4swrojKvoY9CQnZF7J10p1eqru69ruc8/vjVqe36u5KCOjU8xShqutW3fu+7/m+2/c9V1D/Q8BZCp4Mht5omPf240Idno1hqRGcAMwRmBTgjDrSmHFfZjAjXwz9Z9ynxr895g1jqPXt4z9qanxkkvMyNY4zeGByQAeItULoZ01onvAy69cPf+gsC54MJ7igWkKt53G5gvtCgIaZb28LHf1BtLgcYU5HyPh+IRtd14XWJ/xaijM19FOP4kzd322mUtxY0WldMvCykdwblKyfk3+lp/oBBYSvVwECLpdwX9g4/6QmTzd8GvikkGq6MRpMCGa/1MWI5+u0/CmEb8Z90wFY/gQKG3c6ZiKlmuqL6jULiYgu2+iwG/i+H1g3kV09UDVcPdlqEHUox8TnLX0/yK8LIQ83OgCjA0Ay9Mt1wschgR1T47vqFf5URnFAijMjDzdgtEFYQkqM1q8JE3zOy2z6xUg5HogCJKDhLCs21/+2lOofjDGggwAhVKTuA8PXQwc7ZoIjDxXsmINYjcPfYjAhSEsIgTHhf/l9Gz4DBMMynVoBEtDNh5/WWA7c+4S0LzChF1Y/Kzngk/0zEL6ZAFIOrfBH/MVoDEZIpYwJH/Z15XL6X8vWUoKoIXzD4aelE37sIaRabLTvA/ZEP/qngh0lBVoPrf5DATsHK/xagDh0TsZHWjZh+KJP5UL6Xxusyny/EtQ4h3tWm4z3yd8Jqd4eCV/YUwYEr0v4TB1q1kD8cq6MsCRSykNmwa/f8sfKQShM6CPVPGXkYl0+/k5YDKwfZfFDoaaE+8LYNu87QlrnmjCoCr+WpdRwUOaNhx1R/V4J/P1VZxB3LLyKj5SiNuyYNxN2JlrJwkYHPlKdazd33RyF85fLMQqI4vz43KWXSmV/ymgvQJgJhD+l+R4A7ExxoWOuxwBKSCqlCq6tuP0rHyAmJV7FRyk5JRSZQyZ86hD+CEMVwo4CGPV3qunoS6s5lWJU7L5wcUOsYq2TQs42JjTjHe6ksfGb5HCjd6QQlHoG+Zurz+TSc4/nw5/9GYMVn3jMIQjDGpHFm235NYMAjRDCaNMRyPAEMlvzgFFR6rwzjCfnfUFK+1KjgxBR9Q2vO9rhkAt/aOHE0nGef3YL0lbc8E/v4sEn1zOQK+HGHIw2f2LYqRmBCYMJhbSaRag9U8k8DmdZCnaa9Jy3TtOIO4EYwsjRcf6hhp16op2pM1ytDbFUjBUvbiMQcNP/ex8PPrWevkwBN26jtUHUlPkbDTuThb9CCAwITtLOjB9RebmoAGR6zseFcpahgxAh1J9TtDNZhqu1IZaOs+rl18hXfG75tw/wyLOb6O7OEks4hKFmAi1MUZqYBMJeX+4hMIRCqqQk3KXLfS8pQFiNc28WiNnVk5F/jrAz0XE61JESVmynv1DmR9d/kGdWbGP37l5iyRg6NAcofHMoYadW1msEQhh0kylnfqKc+UuOlVp8BYw1qfCpV/jmDYOdifAggqM4r6x8jV09WW7/6od4fs1OdmzvjpSg9ZvtcCeTnwQjBMy0km33Kic194NI6z0YHYKQhxZ2zCGHnYkEOKSEtat3srmjjzu/+VFeWrebrZv2EmuIoUc65slg55Bi/oRBgEZIy2i9SdmNc/4JIU+shg7y0MLOG9lMGX9cGGpiqTgb1u5m065efvr1q9i4s4d1r+7CHVKCqWd1HzrYmeB8NUJIjM4qKz33ywJmDIVK/zdgZ4JVJECH0UpY9+ouXt3ayV03Xs2Wjj7WrNo+rIQ3GXZMbTkIg9HKSs+5QQgS44tzf46wM7G1jvYJmlhDjI3r97By0x7uuvFqtnf288qK13BTY5XwRgi/ru6aEGArOz3nBqjW+P/sYcfUsfqHQ1S3Icam9R2s3LiHu278S7oHC7zw3GachhjGvNmwM0p+IpK2sZSdnvOVcZb/fwl2JjknrQ1uMsbG9R28uG43P/36R+jLl3n+uU04STdSgnlTYWfMe0IqOz3nuv97sEPdJeX9K2FDB8+t2cn/fOtqil7I00+sxWmID/UT36AGz5TRmxhWQK3zP4SwwyHG/AOp7URKcNm8cQ/Prt7ObV/7CKEQPPHUOuy4y7ia6xsBOxPIQVnpOdeJKr1DTLSIzOThWq33xJiY1kx5wvUo7eBrOzqMVsLmjXtYvuo1fvwfH0E5ikcfXYOdcIcFe0hgp/6sW9mp2dcxLgQ6uNqOwKBE5N59DZXQEGiQAiw55gQPaEWNWI8H2XgfClHdZIwtm/by1Iqt/OirVxFPujz00OrqSqimqgKUiMresno9UxmcOaAyzPBxo3yAeB31fCUgNFDyDL6Glpjk8AZFW0ww6BuKnsZWdVh+3f7jAOtNI0JUNxlj6+ZOnn55K9+//kPEEi4PPfQKVsJBCkHF1wSBJghM9AwNIZERKTHeVxyM5Q89LMNI4oqZGu/H/FFUA9qCp0nagmWHx7hsboxTmi2muZJAQ2AMX1mT5/YtBWKWGEEXqw92OEjYmeg4PwiJT0vy5PJNXPjRm/njf/8jrmPxLzfcBzGXk1tjLGp1SNmSUmjYWwxYm6mwbdCH0GA5cr/BHdRq3B8EgTVVOj6Z/KWAQBs83/CB+TH+9fgkJzdbaKAUGrwQprmC5d0+ewohthQT6/aNgJ1Jkqwg0CRaGnhy+UYu/th/8Yc7rqGrL8fs1Sv49GkzKAcap0o5Cw30V0JW9VW4e1uOn7+Wo+JrYo4inIgqU0+Z24Cy0rOvE3V7+eGLUAL80GBLuGVxmhtOaaDZkWR9QyWMTjptC37bUeHSJzJs6fcJBVhCvOmwM1FhTYeGWEOMLet3s2brXn7y3b9BDxbY9Mpmjm5rYG8xoKyj67Gl4MhGh2ULGrhgdoLteZ8tmQqWkgcV9Q1dnbLSs687UNiRgDYGR8K972jigwvi9FQih6uqVtPoCH7TUeYvnh5AaLh4fpyzZzi82O3hWCMbbgcLO/UlflMlWUN5wrqNHeT6c5x79SV89cmd7N2ykwsPb6LghSgZmWg5NBQDzfyUzZVHpJFK8PieIkqIYUdt6kSS/bKcqJM/ydtCRBHOLUvSvGu2S2dJY4kIkgzgSOgsav5lxSCujC7y+EaLmxc10paQeGHV70wIOya6jkkx//ULf+gRhho74XLj7Y/R+707uONji7lVzeZzT3YwI+3sZ90oAZYU5HxDITBcf3orP3jHDILQVJkNB2ZMY6iG9Uc7xYrmk0cl+MiCOF0ljTMi4A8NpGzJXTtK7M6H+NowN2XxiSMT2ALe1ha1CqX408BOLYMTwuD7mjMXNHJMOcMPv/sbfn7NOdzvzOCfH+0g6apRxw2F2l3FgL89tol/X9SK54VIISaGnRrGVLv+P8lqEESWvyCt+NKJSbK+xpKjj1AC8r7md3vKoA0zYpLbljYxI6YwCGYn1NSjC1ORwOqyfFN3YU0CaMOZ013S0xoolCr84/X38uj1y7gzbOZbL3XRmrTx9WhZ2FKwrxTw+ZOm8d4j0lQq4YgwdeqErboC6oMdMEhhCALN3xwZZ2ZMUdajGwgGcCXsKoasz/i0xiTfOK2RC9pdcn5k9ZWh2M2Yg4Cd+mtC5gD8xVAvYX6DRbng82+nt9FQLvLBL9zNY9+8kh8MJPjxmh5mJi0CPVZ5gnJouO7UVhpcSaBNnXBo9rP86l7inobmuOJ9c2Lkgwj3R1UfDSQtyeNdHviGW97WxIcPi9NZ0jgyOtEtg8GYiYLXAzvmoGGnlgIrYZTJZ0oBN7+jnVc3dnD1v93Hnf/5YX7Ya/NqV56ELUedihRQCDQnNLu8//A0oadRQtSEnVqnIaeCnWE2GviB5q2tNgsaFOVwPLV66PWLvR43ndHEFQsi4dsC4kqwNRewKuNhWwJtXg/s8LphZ/iQ4Q9szvooARVtaHcFL/zFEWxd+xpf+e4f+My/XM6zJYsYehzJXyDwteGKw1IIJdDGTF4nGvF3ORXsjBKuhkXTLJwJEioB+NrQWdI8uLdCX1njSvANNNiC727Mky9HCjl42Kll+QcOO6P6ACYyxWe6S+QDgy0FhcDQ7ghe/IuFXF7p5Ou/eokHGudS8cNqADF6FZRCzcktMWanbfzQVMPSWsKv4X+mJMqOkPD8BoU2pvZkh4BcYLjp9DSfOirBo10VXCVoj0vu2l7kJ1sKxBxJaPiTRDsTJZvagG1J1vRWWNlbJmlFDatyaJjhCD5+Uit3pveRzA+yOnBICDNqFQgg0NDsKo5OOxDq2nNJNV7IWtTymtOI1dpFoy3Rk8hMAAsaLE5rcSgHhkpouH1rgU8824+UE9Wc3mTYqfEBJaLyxC0bszhSoDFIESlhoKJZGJdcP62IQyR8USOAtiXMrEZ5YhLYGRXYTJnhmNEC8rSZcrSyHBrKoeG8dpd/XZnl409nCAElogvjzwB2xn4mNAbbkfxy2yD37y7Q4ip8HSnBEtAfQptlONrVlI2gVsQvELjjZhUmPyc5peVXLUxU12pHMUSJyXO+oYw4YQke6qwgraiurusBnjHCF2LESR6A8AUgxQhjmaqZUrVahOCa5fvYkfNpdCR+NVpwhGBfKaQQmnE+YMgRa2Por4SMsn8zdVlnwtKwqRErP9Pt4enJBVnR0OpKfrmrxO6cj6sEoTlw2JECvOpqGnpdj/AjAzBUAkNoag46jAqBh35WG7CVoCMXsOyRvewpBLTEopWgjSHrVR1wja9SArK+Zt1ABWT0XfUMoEgzQUw89l1tQCrBy30+vWVNsxVFN2EUHBFWyxChgfa45KU+j/+3MoslxTD74ABgx2Aoe5r2uOKYxiiyKAe6xlSyGV+n8jXGwJFNNnElqHiacVWCcVA4DEWuI3m1t8z5D+zm0T1FpsctXCVQInoGIw41VYNrtCVrektszlSwLFljtZuasF5dTaMpHrWGoJUAHRgune3wqOfwcE4y0zZMU4aUjP5tsQwJJbh7e5FLHumlp6xRikmd9kQOVxi44fRm1i+bzYrLZvP8e2ZxWqtLGIyEgPGWHwSGpTNjvHTZXFa9bx5r3z+P9x/RgD/2OCamjoQ6UsLOgs8lf9zNp57pYnvOp98L8QPNdBtcAbaI/p3lQEfF0I3NzLjaP5tQjx9SKjXruqGVLZhsLAj8wHB2u8uVc13+Y5/N4wXFQCjoCwWry4rbMxZzXMHNa/pZ3euRcCWhPrBmihTgBZolbQ5fPqmRzpxPZ7bCzJik2VXcv6uEVS24DHXjhvyErpZCvr1oGnNisD1TRhnN4rYYv9pVoBAY5JD/mmL0ypio8okQvNRZ5LZNWQYqIce0N/LwoCClIDCwz4dfZAS/7of3tyke3DXI3ryPUmICcsPo37JEPSUBM+wDNgyGzLY0t80u85uczcN5i55AYAu4oCHguLhm6QyXhzvKY8qzdbIXhEQFHlvmHM27Tr+I3POryb2wksYPnIM9y0I9fxdeWI3DRxwvBBCGqHSSzy66lOK+PnLPPkHjBYtpPHI+3st3I/bsA8cesyQn9kNDri4ZtygWA2Y32ByTkvykR/PjbklSQUrC0THD52dBgpCuUsjwUptY+EOBjWXMRHXs0U5TG1BKsDLjsbOgaXQEH27y+WiTT9lEyzE04AgL34BfDtFK4ShBqOsrrCkhEBh8y6JvRxdgYV9yHk3nLCU+Lc2+3z6O8DxSDXHi0lS7a1Em6xuDFwry+SIDJZ+Wc98Gp5yAbkyz59VNDHZlsCwLBRgRXY+ZknVtECI6f+OH7C4EtFrwvcM02UDgGUgrSEoIhWR5t8++oh8NkZspc9poBUxl+aMqnQo6cwG/2FXis8c10FHUOGpo9DtSY7xYIS0NX317C/+9rcimvgoxd+wJjbZcVc0vPF+DBukoZuUyLP7lvbS++2w2yARmywZ+Xn4F3jsP21Ekq05x6NxCbSgZkOUKm3Y9zb9YsLg1zqzuLez946Osjhk6PEG5HG13JGwZlVTM+NU0DIcCL9D4At51VCMXzkmSLXqUhYUloQGDZ2DQM8xKCB7uyBN6GjemCKaoLAzxsIQ781QzmeWP7eCE2tDsSB69sJVjGm16yxopBY7RNAVlbm0/kf/c7vFcaheuFHx+VZZb1w0Sc8So0Ezsr6EYCDQNrmRJm8t57THe1uZyZJNDswxJ6JAvF5r5dn+c9zQbvtqYZYYIxpXCNYKU1Dzjx/lifwMbi5pfzBjkXFWgZDtkQ8H2QY8VvRUe2Vvk6c4SmYIPlsS1ohh+bJXTCzSzExa3vKOdy+Yn+PveNLF0A9/SO+g3Ck8qdGhIWIKCr1nyq23sKUQrYCrm3hA5WFkN7ddNngyP6YhJwaCneaSzwuktDkc3WlhBQJ90uGX2SXzvmLfR0z3ARflO5rmC985PUNTwVEcBW4ERspqUQcULWZCyuOb4NN9Y1Mw1x6U5c2aM9oSKCntI+oTNPw0204NDbwjvjxVJo6kYgTERlIQmCokdDMsrDj/OJyhIm0AILmkIGNACV8CcpMVbp8f4wGEpPnBYA/PSNjvzPt05HyMFdnV4SAgIvYC2uMUf3jWfM2YmKJcDbsrGeGDJuVSSDRyf7abVK5GK2Sgl+eTTe3huTwHHVtUVNTXbpMYKqI+aJwWUAkNcCS6aGye57J2sm3cEGTdB784ulq5Yzq9aMhRMNHDsCHj7k1le7SuTqJQpaEHcknz2+BSfPCZFe0JRDAylIIIDyTAbzQJeCy26A8HJjk9aGLyqvxjG0ug8AyNwhWZvqNgZ2hxmBTQJvZ+HZEyUjQsErhKkbElvOeDHG7N8Y3WGgUqIY0KEFPixBN9d1MynjmlidzFgpiO4LaO4pn0Rs5ecyIxCllMLvcx7/DH+uGI7T3WVsYfi/zqIBPu7YpECDnyzI1l1ul7Jx1k4h/aLl9KdLXNMTwd3NPZxuBNhsgZapOYz+Wl8N5dEvbaTo/p7uPWMFt4+3aXf03ih2U8DrPVoURosi4yWZIMo8fG1BgMeAh+BIyAtNXElaLIESRES+Jp+LWp2nYb8hi0Fza5i3YDHJx/vYLnVSNs7TiedG2T59F5shiufMWH4dE+CnzYfQXJeO/aOnXT/7LdgNLYTVYnr2U3GjF4Bp5gphT8JS1kKgeV53HhWO0e1xjlcBTRZInKIgA+0Ss0Xco18M9/MGYkK9zV00WwLBjyDJafYtkvA9/tdlu/IsnewTF8ppBRqKkFUk9TVuF4aQ1xCY8xiTsqhsTHB++bFuCJZoWDEhM1vQ0QuS7kWYb7ItfOX8qujTuPw3/6WP6Y6UVVS61AD3cbwSE6QsBVff2QjT3V7WK4V1Yymgp0aNEbhzjjF1FcNrVFFMUP1Gji60eKXZ7dEjrmiCU201JWApDAs7ZvBgFE82dJFswgpaDGupTmKKgJMk5of5JNc80QPdPewn1w6lIEFAXh+9EbMiYY8h6ww0HDEbJ5ZmuBky6M4iRKG2ByOMBiluGr+WTy6pZdngrUcHzdkQ4HEoA0kbEnakVz3QhdfWdlX7e6ZyQ3V1OxC13LC9U8QjnxlSegqBPx0ewnLkpzYZNPmKmwFSQFfyaW4z2vgnuZeTlQVskZWu2JT0PaU5It7FB1bO7FdiVECoQRIicDgzGyh4bTjaXn3WTS94zTyqzci0Ehb4diCcLBE6/Q0FzUZCiPzowkquAGSeOCzpNzHbV4jO7JlLm+IiGRJS9LgKDYPVPjrJ/byo3UZLHvqaGcCCsBwJnwwsDP2R7WBmC0o+SGfe66PH2zM8d75SS6abrHKTvFVr4X3O1neqXLsxcWdojpkAEsYBoxiV94n1CFajWyGRw2O9o9fTvLoBVS6eglzBYRlEVa8oboyQmu2liBETE2aAhSGAcvh2HI/f53xuNmbwecyhk/KXl7JBjy4O8evtg9SKIc4bsQLPRjYGaMAQ+3pVFNHM2l02q6kwHUFO3IeN75S4UYMdjKLc3oT2VltbHRCjsh2U7BcPClRk3S9hIFASCp+MNyOY5jSImMupS072HfX/ZQ376T5kjORiRhhLg9qeLOXrFAE6CmbSJoIZmZ4RXalptE5fy72tiw/em47t3b3ElTTZ2mL+oRvJrf8IWuy6oGZuqCpanUFPwQDri0j0pbn4T2/mtBfwC8uOBk7PZcPdW9iuldkwHYnVoKIHKsc6u+NAmyNCTWVrl7K67chm9LYzY0IIUbqCKTAUxba+JMKPxSCZOjjC8mts97C3uY29Msb4fk1qHwOrRQEYbVHItFCjIgIDxx2RlVwJ6NpTAY7Y/FT+QF+vsTxzQ5ntcdwFRTKUQcp9Hwyr27l2k3Pcmx5gBsOeyv3tx1Bs18hHF+ojzJuE4V9aVtW+03DkhWOTcOJR6HiMezD5nDkd75I6tTjCAaHrV9gQEriSowlwI4Tfjrw2JJo5vMLz0QCX3rtOUrLXyLIZClpQeCHnDkryT+e0kojIcFgHsuY2j2GqYY2RtNARvgAU88Mbm3hl8sBamYribcczeFkuW9Wnq25gEf3lrjztTwv9nisHjDc3x1wpb2L0/o7+cbhiylLxRX7NtFvx8atBI0gIQytMRVtTgsgJRRKzPirZUy/4mI67/glYf8guZUbyK/egM4XwXX2R0JCKdqdKHSs1ckOhSAVeKxOtfH9OSdz7Y4VnOJlWD5geKDTB0tx7uwk176lhYvnJsmGgj8eswh6Bxl4/HmEDlFKVssK9cPOKL9jJWdeV+/uKLVq2SXP8M42ySUfPof1F1xIMDDIssIeZiQd3jbd5UOHN3Bis8OGAY+HO4tcdcw0HKO5uHc7P2s/jobQ5/BSlrKyRi1HDaSk4bFKjHW7BqIwcGjpWxZedx/9T75E2J8l98IaKnv2DQtfCJQO0ckkVx+d5q1WhSJi3NCgbQw5y+Hb807ni9tf5LDSIH4swcce72BB0uIHZ8/mi6e2sbDRwYSGJwc0PztqEXPedRaXl/awdnMHPnJUdHUgwo8aMskZ1x3MHmtKQMnTnDDN4dcXzOQir4/703M5PRzkikIHGWFR9kMMcEqLy18dnWJfWbNyX5GL5yQYDAVvKfRy65yTOHNgD5LR4YAREENTtmx+2W1gIIvAIJXE27WXwstrMaUyyrGRjoW0FELryG8YQ+hpnMNm8bUFkDQhmtFMBi0ETUGFG+edxiV92zk214vbEOd76zLMSlrcfu4cFqRs8r4mHxosJVHAXbOO4y+7N/I1djBvWopfbh1AjWPY1j+wUV0BYy5+Ktghmo6ZlVDcf/50psUsXB3y+FPr6VuzhWXTFY2EaMtCm6jiaYDLZsf5QjZFUSrObNDEyyUCqfh962Fc1LedguVExbDqb5QRHG8H7Ek3sVqmMFJhpAVuDBIJjLLQQqKFhRYKo2yM42JiLi3zpvPvJyR5p1MeZf0GQSgkMyoFfjjnJEBwedcmYnGHH2VdnjANfO8Yh4xnKIcaJSXNJiQeBqzvL/PrJzbwpViGBgyLpidwLcnD27PYtqyW3A9s7s0aHYRODTsj9+788RmtLEzZ9JRD7JhFuK+LB9ZkeGfbKZx7fDtX7tvE7JRDpZqm7/UMexqnce2gJGH181cNhvf2bOW12Kn854LFfHrXCkIEOctBVBtFoYFb2gp8vNllT9BKxoeyNpTCqJYzdD5KCGIKUkrQ7sAJsZDZpki+mgFrBEZAIgxIaJ8fzjmJLbEmbtj+HG7M5n/yMT7Z18yyVIkwKKKNxJISU/H4WWo2L5QtfvzAo4hKhcrRx2BNT9BdCvj8KW2s7ivx8/UZnLgazZ6eUPjD/sISBwA7+3mQZc2XT2vmotkxukoaS4qI/ewFJM5fTMfH/oL/6OgltXETn2mMhKVEpLxldoGfBQk+0TeNDcEgX0zl+dzeVdzcfhL/cOQ5fLRrA6fn9gFQVDaekPjGcJoqc5ZTrX0ImLiCZNAhDAQwUC19W0bTEPpIDOsTLdw18xgSOuSbO58nKxWf70/znWySuXbA+U6ZcvW7E0rwzIDPP806DufstzC3T9P16weZlnQIdVRAzHoh3zljFqt6SmzOlLCGVkIdwh+3AswU1dAh3F/UHuezx6fprUR0j2ZH8sDuIlkjefmkkOt7d/Jg80ySyRh+4KOR0ZytgG82D/J3qSLfziW5cTDF42WXf04X+MeOV9jW2Mbd04/k6eY5nJ7t5MRCH21+CU8qjGXxVNFiXcGQLQeEWoMQGK0x2qCEIWVJUpZgcZNkYUKiyxUsDN12nJWN01nVOBNj2Vzdv41jM13cG6T42mCKbb7kpmlZPpAsMU0ZCjrKJ0IdlTXirc1ctGsd35w7wNWHNXPT6h5+cPZsinkfXwuaXMX3z57Dxb/ZRhidVp2bjINwpr/FiDqEP6QhBTxzfgvHtyXoDwxOdW7qvY/t42uLWlicMmyQSd6Xmc5P5Q4Wt9iUNfheQFzCIBKJoUkaLumZxu+LCaTUnOIGLLNynOlUSDc1sDs9jZVOEw6at/V38MyuHJ5UnOF4tChNTAqEFBht9neXQgQdZc3zAwHz45K5x87jhXgrthAc5w2SyGYp9WdZ6dn8NmhgZcWCUHJra4a/SRfJYaHCkAoS15IkbMmOvgIfKrZzW3uZIyuD7PAlS36xhf85fy4XzUnRU47y7Pa44NNP7+GmVb04MVUd1JhY+EOBsTUZP2ak4IWIKpRxNM+k25kvcsSMT1PC5qNPdrOkzWVxi0132dAWljAPPcm7sbjssAYumx3jiNnNPF6yWSoKLHCgoOHCWIUtvk2HlqwoOcTjDSQcxY4uzZLePfxzage/n7GQL5o5fMJay9WtIWUDgZHDUClG37TjqKTFxW2Kv9/gc4+eyb+Vu5jf08ltAw5GSpJ2jNsqSXZXLGbYAUe5HovcgDIW2wfK7Ek2sUiWWNtb4n+3D3LPpn5muTuZt+wouo3FwrTi2hNb+eAfd/DyFUexIO3iFcpstFp4NXCQhGijprD8kbygxIzr6mrCCIEIAirNTfz+w39JPpHkgr4d/OuKLPd3FLn7rDaKgaluAyW5u8NjW9ZnZVeRh/tCHl32QW5LLmDf9r1c2VBh0AiWOD4fTRY5x/UoA3kteG+8xLIGj/f1t7LGt/iS2cX03h7mxRWNypAPq0w8M5qNV20tU6wOjkgp+ERhF7P9Ikv3tdHkCL7SXODFik1KGP46XeT65hx/lyqSUmD5Pv+aa+Lfz7+SF/KC625/jKf3FhksBZw8u5ErFzbjh5pKaDitLcFtG/q4e/MAZ8+M47e0sOy09/NiHszKV8B1R5cqzMFwQ8d1wCLax2cPc7ixsJEH+zQn39/FzSsz/PMJjTTaEk8bYlKwM+ezaaCCUoKmBpuHzmvjB50vcHxKss5OkfUNwkBeRz+/1PW4tyXDTBlyyb5WvNDwpdYy93Rb3LKtwsUzXQ6LR4auqrmYHvEcItbaMhoEsS3J+W0285tifPTVEtuNzc3Tcnwu08AX+1Ncm8rzD6kCM6QmbySBEAwUyrxy5AmcV+7lFm8zf3VCG1KAdBVr+or0VwJsJfC0oSWm+Mgx09iZKXPOLzdx3vIM7fl+bp1RZN60BkwQDrdKp4B2q17SlNZgOZJl0yVLNj7DhXnDUk/TmLa5bF6CXBBhWtwSPNVVplCJinKXLUzzlpYYqnc3H+ss8VJgmJ5U+CEQhIQICgiSSnJJKuAXns12EWN3Tx65uZvPDmRY2VPmysNTLGx0mOYqXFltX1aVERqohJq8r8lUNDtyHhsHIvbDwzuzxI+AV1saWC8TLElpTk1qMr4iLjQNaKSykE0JFnds4ZOF9RztZbj2LW3ctWWAnK/Zk/NY119m6YwklTCkEhreNS/NTat7yFXg6qCXG9f8GhvNb6Y3sGtrP9JVk7MCq7Bu1SN8QcRSntugmJVyGBQKVwWUA8N75ieYl7LJlCPaejk03PlaHgDbEnxsYYpyqBFOjBN7uvjOMz1cPSvBsTMamD2rmVYRMlOGZApl7ugoogZyfG1LL0/uGkRqQ6gUt6/r5/aNA8xMWsxOWrS6igZbVqdYNAXf0FcJ6CuH9FdCil51rwQpcByL8tYdfKTXJT6zn51uit8GHsc1uew2NnuMTSaT46kNnYThTk64YAFdOByZVrxrfpp7NmYwxnDvtiznzGoAIB8YTmhNcFRzjPUdOdqSDsKyKAELUvakrOixUadVD11QVMO9hSmXJlviSHiup4xXCrlkpo1dLqNCSTpu89tdBZ7fVwYBJ7W4nN7qUgwMCQtaEg4dFcNP12ZgMA6JVpQwxDdswuzpohCCpTUPI1C2RFT3YXBjUcO7qxjQlfdr3jBiKH2WQmDbEmkPN96VY7E950N/B0LCZWsE6dZGyotOw5MObC/Chm7ec2I7rmuRKwYY4NL5Ke7ZkEHZins293PNCS3Ma3Awnk+jZTi12WXdnhz378hyzYmtNDqK+SlniqL0GP4RU47RVEu7BuYmLRwVEazu7yhB6PONyjQ+PPsMBhMNhEHIl1f2R8PKoeHSeQmSlqj2hyGs7i9hu4q3p0MOjxlkRyel3V2UkDiWBMfCddQoDA11dNK2FDi2xHUUrjv0lLiOxLEltqoOglQd8hAl0hiDrQSWayFtC2Upcj39mK07OMwJubLFR1k2nh9GCZaEYqBZND1BU9ICDIOlgM+/0EXaETyXaOWSGUv53aBA2vBKT4k1fWWEksyIWdVygakp/PFDeqbarTBMPBY01KMFXBGyN1fhsa4KQhi8mTN48IQlfHjmW7nqsU429HtYKrLC82bFKVX3UXCkYEvWo+KF+EbwlzMly9u6mbdnVyRcQZXWYUYMc4y/CF39e6iHnpFih5htZoLhj+jv0fcLDEIqkrt28od0J//QEhAKyfZBj5ynsYXACw3tCYvjml1CX2PHFA+81s/Fj+zlr48+jy1Hn4CdjCOMIfA0v9s+gBCGVMwCIWo0XWuOKnkSGJyAyrv/fyNiruH3PQEXHXcpV3en6RsoYKUS/ETs4KkX7+Lybav4fWcF2xJUAs28BosjGx28aitFCnhkb2l/06fb08wUIao6d2vqIO9Oxl8yk1hZzZ2zBAgpaJch63IRX3THoMfWbAVHSXwEScfiiLQLOkpAJYIdvXl+sPlxnll1H5e6JUIjsRzJHWv3ccmMd/CZ9HGIoBRtz82IMUJTs9yck8DeCfcuGbXftWCaCHnnwG4G82VUlTUchJrjBru5xurlqGYXP9BgDDMTFgkdEuSKtNiC7fmAB3YXsKwoT9/Q77GjELA9HyCHpmgmTcTr6FkY6tu71ETsvv5ywN6y5sV9RRDgeSEPdeRJ2gK7VKScKzAnae2n3+hAc8GcBt6t+2jM59hVCPZzlzI+LOjt5LzcXgwKuX8jJzOZde2RGNYOvznRNKJBVyHi07tf4tp4llBZaD/kuZ4Kge2wN1QUqrtZWJZia3eOd+Zm8e72M9hQFvzP5iy9OR9bCpQt+N3OPJ3FgDkJK7oJ4AQtu3GWbyZ2bgfSyzba0Ba36Mh7/Hp7FmlJkIL7tvazrWS4pu0UliRP4/7dBYQlou3JBOR8TUXY9IWwbbACSuD7IQub49ySX8eS/j0grBEt1EnbxeukRiyfuPw/PEFoK8GmAZ9XC4pYzN6f/TzdVcaSkLLE/olCJQX7CgEDWJTfuohLsjP51ktd2DGLwBgsKcgUA25ZP8DhqUgBiDcYdkaUeYWIFDAzYfGt1b305n2UBGlL1ndmOWOD4OUlZzFtZgsb+0tRzalqn44UuAnF3oLPrsFKNK1jDE2uxLhxHtxXmRpGzRDkmOWWNPoxtPCEEA6T7HFgCfB9zVOdRY5vcqp1DMGqTIUHdhbwtSEfVPcB0iEi5vKt8hbevvy/uUfn+FvLRpqIzxkSzeTeuWUQJUVUwtUHBjumHl8xQWndGFCWZF2mzKu9JVR1el9h8KXNe8rd3PDCz1DZLEuTFlv6K1VCmGDHYIVnO3L8YnMG39PEYoogNCxIufQXPR7bnUXYcsyGfuMcscRoDyMflV5m3UaDWYEQ1RtR1h5i0waEEtyxJUfSEsSdqNbeUwr42+U9XLcyQ39FV+v+AhMaXs74JL0yFzYKWhLRpONIcTiqutXXAcKOmZLWVd97ArCUGJ4RrjY8LpnhMCMosjkfsiPnIZUg0AZpCZ7bV+DaJ3Zx45oehF0dv9WGt81I8sP1vQwMetF82MTJWIgQBsNLeJ2bZHT55k72i6L2BKE2BssWrOit8InlPdjVDEKHhhOaHV5531xObXEJAo2M2lk8sLuAEZKGmEVMCsa2UfRBRjsT5y0Tw04t6sjwHFg1VqlqIulYEHd5ck8evxxiVQcBdSXkljPncts587F0xH3V2iBcxU829nH9y50IV43fHn/U9UQsMyPEXUB0y6rA526jg34R3arWTDiHW02GVvdVKFRrP44teXBHnkf2lvjciU2YIKIqKkuwqq/C/27P8UJ3iUCb6hTmwUc7Zop5rslgp9YlmRr+REjB2kyJtXvz/GZndj+hNAg005tcLjuskU8v76ga2vAxa7oLFAO9fwusiYUvFEb3U7HuIbpvwFkWlZcLKtEaF1KdPfpeMrWdmz3UFjTDhNcnu0p85sRmHusus68Q4FgSL9A8013G17B+wKM8clb3dVn+wcPO5KSpaIkmLcndm/t5oTOPsiKoDcsBX1jSTkfe56YXO7Fi1n5WtMGgZPXG2mbS6wlBKqPN19GdfwCiG7kBUsebVkjkVSCbMFVuuZmKrhLZs1KCvmLIsz1lPG3IVEKkjCqoTY7k8XfPZV8p4NmOAo4tx2xodAiF/zqIspJo98S5KYfnlx3Jfa9l2dpXjqbeTWRpvjH8ZEMfQXUmwdRU6kTXYzQIidEd+OFVUAoAXW3dXC4pPVO2Em3bhJBXYkw4aa+gxsyrZQn25Hz6KiFWtV5kSUEm77O9EPKpY5u4Y0uWwNTqpx8C2KE+2JmoNKykIKwEfGFxO3uLPl97di9W3NqP50IIdvaX8RjZ8zWTw+hogwhBKAMfIex5tSrfIQWsN3CWFZZe3iDjLa1CWm/FhH711iZ1Xd8QNEVZ7XDfU1mSVb1leioB+8ohec+M3wD7DbP8emBnxG9JQdKR/HB9HyU9lhQcXQsclPB9kLYx+rt43TdV+zDh2KBEDN3n1m5+9Y9I63xMUONu2vVu4T56GtD3QqQlxwxJHIzwJ78BzwHx82tAofYjDo2UYvKs+4CEL2xjzCN4+y4aEQDWum1VlSE4bWHKNtZDSLUEHfgIYU8mfFPHjlvRbuMHcQupg70jdp2WX4v3ZEbNDL9e4UsbE75gvOBCyOSY5JbmQ0dJSpmydpP/q1CLkNbCKDIC6rjP2KRL/M8MdqY2pnr2q57I4aJBWsboR/Eql8JAluE9RZhIAcNKqGRLujz/bhUrtyDUkojbaoJhHoiZmsx1yKKdA7xf40EKf6LfPADLN2DCyHcKaYz5Ht6+q6BSrCX8iRQwrAQ6tS73PSDi09ZixOlCqBaDEcKYYMzuYNR7u8GDi3bqET5vnPAnO27/rm5DgpcSY14ziE/g7fvmsCxrD8apKS5VAMqU+tbpePq/BcITcKyQKlUNxsTwcmN457o3NM6fXIivX/hTPoZqIEPXLBFCIIQEuo0238L3PkbYu6oqXzOZxYg6f1QNhU00LGyzLOsKI/QVwrAIIeKj6vhm8ojk0MPOwQp/8t0BTL3KMboEvGTgXmxxL/munnEym+QhDkDzAs5S8GQw9IYzbeFxWotzMbzNCHOcMLSDaQbh1FUWfkMsf1wr7yBhp6YheRj6gc4oeTLPYcRjeF3rx3CtQupcV/8f52hf3qx2MikAAAAASUVORK5CYII="><b>MUSER</b><span class="muted" data-i18n="title">voice recorder</span>
+  <span id="song"></span>
+  <span class="grow"></span>
+  <span id="bank" class="muted small"></span>
+  <label class="small muted"><span data-i18n="pitch">Sing on</span> <select id="pitch"></select></label>
+  <button id="language" type="button">中文</button>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <h2 data-i18n="progress">Progress</h2>
+      <div><b id="count">0</b> / <span id="total">0</span> <span class="muted small" id="left"></span></div>
+      <div id="bar"><i></i></div>
+      <input id="find" type="search" spellcheck="false" autocomplete="off">
+      <div id="list"></div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2 data-i18n="howTitle">How to sing each one</h2>
+      <ol class="tips">
+        <li data-i18n="tip0">Press Space to start. It goes from one syllable to the next by itself; a take that fails is asked for again. Space stops.</li>
+        <li data-i18n="tip1">Listen to the guide note during the count-in, then sing the syllable on that note.</li>
+        <li data-i18n="tip2">Start from silence on the first green beat, hold it for two beats, let it end naturally.</li>
+        <li data-i18n="tip3">One steady note: no vibrato, no slide, the same loudness every time.</li>
+        <li data-i18n="tip4">Finish the syllable: let -n and -ng close, let ai / ao / ou reach their last vowel.</li>
+        <li data-i18n="tip5">A quiet room, the microphone a hand's width away and slightly to the side.</li>
+      </ol>
+    </div>
+  </section>
+  <section>
+    <div class="card" id="gate">
+      <h2 data-i18n="micTitle">Microphone</h2>
+      <p class="muted" data-i18n="micBody">The page needs your microphone. Nothing leaves this computer: takes are saved in the voicebank folder.</p>
+      <p><button class="primary big" id="enable" data-i18n="enable">Turn the microphone on</button></p>
+      <p class="bad small" id="mic-error" style="color:var(--err)"></p>
+    </div>
+    <div class="card" id="stage" hidden>
+      <div id="phrase"></div>
+      <div><span id="syl">–</span><span id="style"></span></div>
+      <div id="grow" hidden></div>
+      <div id="hint"></div>
+      <div id="beats"><i>1</i><i>2</i><i>3</i><i>4</i><i class="sing">●</i><i class="sing">●</i><i class="sing">○</i></div>
+      <div id="cue"></div>
+      <div class="row">
+        <button class="primary big" id="rec"><span id="rec-label">Start</span><kbd>Space</kbd></button>
+        <button id="play" disabled><span data-i18n="playback">Play it back</span><kbd>P</kbd></button>
+        <button id="guide"><span data-i18n="guide">Guide note</span><kbd>G</kbd></button>
+        <button id="prev">←</button><button id="next">→</button>
+        <button id="del" disabled data-i18n="delete">Delete</button>
+      </div>
+      <div class="row small">
+        <label class="check"><input type="checkbox" id="phones"><span data-i18n="phones">I am wearing headphones (keep the click while I sing)</span></label>
+        <label class="check"><input type="checkbox" id="group"><span data-i18n="group">Several in a row (faster)</span></label>
+      </div>
+      <div id="meter"><i></i></div>
+      <div class="facts"><span><span data-i18n="input">Input</span> <b id="in-db">–</b></span><span><span data-i18n="room">Room noise</span> <b id="noise-db">–</b></span></div>
+      <canvas id="wave" width="1400" height="220" style="margin-top:12px"></canvas>
+      <div id="result"></div>
+    </div>
+    <div class="card" id="done" style="margin-top:14px" hidden>
+      <h2 data-i18n="tryTitle">Hear it sing</h2>
+      <p class="muted" id="try-body"></p>
+      <div class="row" style="justify-content:flex-start"><button id="try" data-i18n="try">Sing with what is recorded</button><button id="try-save" data-i18n="saveAs">Save as…</button><audio id="try-audio" controls hidden></audio></div>
+      <div class="row" id="save-row" style="justify-content:flex-start;margin-top:10px" hidden><input type="text" id="save-path" spellcheck="false" style="flex:1;min-width:0"><button id="save-go" class="primary" data-i18n="save">Save</button><button id="save-cancel" data-i18n="cancel">Cancel</button></div>
+      <p class="muted small" id="save-msg"></p>
+      <p class="muted small"><span data-i18n="use">In a project:</span> <code id="spec"></code></p>
+    </div>
+  </section>
+</main>
+<script>
+const I18N = {
+  en: {
+    title: "voice recorder", pitch: "Sing on", progress: "Progress", howTitle: "How to sing each one",
+    tip0: "Press Space to start. It goes from one syllable to the next by itself; a take that fails is asked for again. Space stops.",
+    start: "Start", stop: "Stop", again: "Once more…", allDone: "Everything on the list is recorded.",
+    levelling: "Bringing all takes to the same loudness…",
+    levelled: l => `Levels evened out: ${l.takes} takes, ${l.changed} rewritten (they were ${l.lowest_db.toFixed(1)} … ${l.highest_db > 0 ? "+" : ""}${l.highest_db.toFixed(1)} dB apart).`,
+    styles: { breathy: "breathy", falsetto: "falsetto", soft: "soft", strong: "strong" },
+    styleHint: { breathy: "Breathy: let air through, half whispered, but still on the note.", falsetto: "Falsetto: head voice. Pick a higher note (top right) if this one is too low for it.", soft: "Soft: quietly, as if not to wake anyone.", strong: "Strong: full voice, as on the loudest line of the song." },
+    tip1: "Listen to the guide note during the count-in, then sing the syllable on that note.",
+    tip2: "Start from silence on the first green beat, hold it for two beats, let it end naturally.",
+    tip3: "One steady note: no vibrato, no slide, the same loudness every time.",
+    tip4: "Finish the syllable: let -n and -ng close, let ai / ao / ou reach their last vowel.",
+    tip5: "A quiet room, the microphone a hand's width away and slightly to the side.",
+    micTitle: "Microphone", micBody: "The page needs your microphone. Nothing leaves this computer: takes are saved in the voicebank folder.",
+    enable: "Turn the microphone on", playback: "Play it back", guide: "Guide note", delete: "Delete",
+    phones: "I am wearing headphones (keep the click while I sing)",
+    group: "Several in a row (faster): one count-in, then six syllables, four beats each (sing two, rest two), without stopping",
+    groupDone: (ok, n) => `${ok} of ${n} saved.` + (ok < n ? " The others come round again at the end." : ""), groupStuck: "These did not pass twice in a row; record them one by one (untick \"several in a row\"): ",
+    input: "Input", room: "Room noise", tryTitle: "Hear it sing", try: "Sing with what is recorded", use: "In a project:",
+    left: n => n ? `(${n} to go, about ${Math.ceil(n * 6 / 60)} min)` : "(all recorded)",
+    listen: "Listen…", ready: "Ready…", sing: "Sing!", hold: "Hold…", end: "Let it end", checking: "Checking…",
+    good: "Good take, saved.", saved: "Saved, but:", rejected: "Not saved:", noMic: "Cannot use the microphone: ",
+    measuring: "Stay quiet for a moment: measuring the room…", noisy: "The room is noisy; takes may be rejected. Close windows, turn fans off, move closer.",
+    consonant: "consonant", sung: "sung", on: "on", peak: "peak", above: "above the noise",
+    tryProject: p => `Renders ${p} with every sung track switched to this voicebank. Syllables not recorded yet are silent.`,
+    tryScale: "Sings the first recorded syllables up and down a scale.", rendering: "Rendering…",
+    saveAs: "Save as…", save: "Save", cancel: "Cancel", saving: "Saving…", savedTo: (p, s) => `Saved: ${p} (${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")})`,
+    vnote: "v is ü: nv = nü (女), lve = lüe (略)", error: "Error: ",
+    onOther: n => `already recorded on ${n}; record again to add a take on this note`,
+  },
+  zh: {
+    title: "歌声录音", pitch: "唱在", progress: "进度", howTitle: "每个字怎么唱",
+    tip0: "按空格开始。录完一个自动到下一个；没通过的会再让你唱一遍。再按空格停下。",
+    start: "开始", stop: "停止", again: "再来一遍…", allDone: "清单上的都录完了。",
+    levelling: "正在把所有录音拉到一样响…",
+    levelled: l => `电平已统一：${l.takes} 条，改写了 ${l.changed} 条（原来相差 ${l.lowest_db.toFixed(1)} … ${l.highest_db > 0 ? "+" : ""}${l.highest_db.toFixed(1)} dB）。`,
+    styles: { breathy: "气声", falsetto: "假声", soft: "轻声", strong: "强声" },
+    styleHint: { breathy: "气声：多放点气，半说半唱，但音高要在。", falsetto: "假声：用头声。这个音高太低的话，在右上角换一个高一点的再录。", soft: "轻声：轻轻地唱，像怕吵醒人。", strong: "强声：放开唱，像这首歌最响的那一句。" },
+    tip1: "数拍的时候听参考音，然后照这个音高唱这个字。",
+    tip2: "从静音开始，在第一个绿色的拍子上开口，拖两拍，自然收住。",
+    tip3: "一个平稳的音：不揉、不滑，每次一样响。",
+    tip4: "把字唱完：-n、-ng 要收到鼻音，ai / ao / ou 要唱到最后那个元音。",
+    tip5: "找个安静的屋子，话筒离嘴一掌宽、稍微偏一点。",
+    micTitle: "麦克风", micBody: "这个页面要用你的麦克风。录音不会离开这台电脑，都存在音源目录里。",
+    enable: "打开麦克风", playback: "回放", guide: "参考音", delete: "删除",
+    phones: "我戴着耳机（唱的时候也放拍子）",
+    group: "连着录（快）：数一次拍，接着六个字一口气录下去，每个字四拍（唱两拍、歇两拍），中间不停",
+    groupDone: (ok, n) => `${n} 个里存了 ${ok} 个。` + (ok < n ? "没过的排到最后再来。" : ""), groupStuck: "这几个连着两遍没过，请一个一个录（去掉\"连着录\"的勾）：",
+    input: "输入", room: "环境噪声", tryTitle: "听它唱", try: "用录好的试唱", use: "工程里这样写：",
+    left: n => n ? `（还剩 ${n} 个，大约 ${Math.ceil(n * 6 / 60)} 分钟）` : "（都录完了）",
+    listen: "听音高…", ready: "准备…", sing: "唱！", hold: "拖住…", end: "收", checking: "检查中…",
+    good: "录得好，已保存。", saved: "已保存，但是：", rejected: "没有保存：", noMic: "用不了麦克风：",
+    measuring: "先别出声：量一下屋里的噪声…", noisy: "屋里有点吵，录音可能通不过。关窗、关风扇，或者离话筒近一点。",
+    consonant: "声母", sung: "唱了", on: "音高", peak: "峰值", above: "高出噪声",
+    tryProject: p => `渲染 ${p}，把里面唱歌的音轨都换成这个音源。还没录的字是空的。`,
+    tryScale: "把录好的头几个字顺着音阶唱一遍。", rendering: "渲染中…",
+    saveAs: "另存为…", save: "保存", cancel: "取消", saving: "正在保存…", savedTo: (p, s) => `已保存：${p}（${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}）`,
+    vnote: "v 就是 ü：nv = nü（女），lve = lüe（略）", error: "出错了：",
+    onOther: n => `以前在 ${n} 上录过了；再录一遍会在现在这个音高上多存一条`,
+  },
+};
+// 服务器给的提示是英文的：按开头几个词换成中文
+const ZH_MSG = [
+  ["almost silent", "几乎没有声音：检查麦克风和输入音量"], ["no clear sound", "声音没有明显高出环境噪声：唱响一点、离近一点，或者换个安静的地方"],
+  ["no sound found", "没找到声音"], ["no sung vowel", "没找到唱出来的元音：拖住两拍"], ["clipped", "破音了（最响的地方顶到了头）：把输入音量调小，或者离远一点"],
+  ["the sound starts at the very beginning", "录音一开头就有声音：等数完拍再唱，声母可能被切掉了"], ["still sounding", "录音结束时还在唱：在最后一拍之前收住"],
+  ["held for only", "拖得太短：拖住两拍"], ["noisy", "噪声偏大：人声只比环境噪声高一点（高 40 dB 以上才好）"], ["quiet", "偏轻：把输入音量调大，或者离话筒近一点"],
+  ["sung on", "音高偏了（和参考音差得多）"], ["the pitch wavers", "音高在晃：唱一个平稳的音，不要揉"], ["the recording is shorter", "录音太短"],
+];
+let lang = "en";
+try { lang = localStorage.getItem("muser-voice-language") || ((navigator.language || "").startsWith("zh") ? "zh" : "en"); } catch (_) {}
+// 嵌在 muser studio 里：品牌、工程名、语言按钮由外面那一排菜单管；语言跟着外面走
+if (window.parent !== window) {
+  document.documentElement.classList.add("embedded");
+  const asked = new URLSearchParams(location.search).get("lang"); if (asked === "zh" || asked === "en") lang = asked;
+  window.addEventListener("message", e => { const l = e.source === window.parent && e.data && e.data.muserLanguage; if (l === "zh" || l === "en") { lang = l; applyLang(); } });
+}
+const t = (k, ...a) => { const v = I18N[lang][k]; return typeof v === "function" ? v(...a) : v; };
+const msg = s => { if (lang !== "zh") return s; const m = ZH_MSG.find(p => s.startsWith(p[0])); return m ? m[1] : s; };
+const $ = id => document.getElementById(id);
+function applyLang() {
+  document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  document.title = lang === "zh" ? "muser · 歌声录音" : "muser voice · Recorder";
+  document.querySelectorAll("[data-i18n]").forEach(e => { e.textContent = t(e.dataset.i18n); });
+  $("language").textContent = lang === "zh" ? "English" : "中文";
+  $("find").placeholder = lang === "zh" ? "找字：拼音或汉字，回车跳过去" : "Find: pinyin or characters, Enter to jump";
+  render();
+}
+$("language").onclick = () => { lang = lang === "zh" ? "en" : "zh"; try { localStorage.setItem("muser-voice-language", lang); } catch (_) {} applyLang(); };
+
+let state = null, cur = 0, running = false, take = null, lastTake = null, lastSamples = null;
+let ctx = null, stream = null, analyser = null, capturing = false, chunks = [], capT0 = 0, micNode = null;
+const TEMPO = 100, BEAT = 60 / TEMPO;
+
+async function api(path, opt) {
+  const r = await fetch(path, opt);
+  if ((r.headers.get("Content-Type") || "").startsWith("application/json")) {
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    return j;
+  }
+  if (!r.ok) throw new Error(r.statusText);
+  return r;
+}
+async function load() {
+  state = await api("/api/state");
+  const first = state.list.findIndex(x => !x.done);
+  cur = first < 0 ? 0 : first;
+  const sel = $("pitch");
+  sel.innerHTML = "";
+  for (let k = 43; k <= 76; k++) { const o = document.createElement("option"); o.value = k; o.textContent = noteName(k); if (k === Math.round(state.pitch)) o.selected = true; sel.appendChild(o); }
+  applyLang();
+}
+const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const noteName = k => NAMES[((k % 12) + 12) % 12] + (Math.floor(k / 12) - 1);
+$("pitch").onchange = async e => { state = await api("/api/pitch?note=" + encodeURIComponent(noteName(+e.target.value)), { method: "POST" }); lastTake = null; render(); playGuide(); };
+
+function render() {
+  if (!state) return;
+  const done = state.list.filter(x => x.done).length;
+  $("count").textContent = done; $("total").textContent = state.list.length; $("left").textContent = t("left", state.list.length - done);
+  $("bar").firstElementChild.style.width = (100 * done / state.list.length) + "%";
+  $("bank").textContent = `${state.name} · ${state.dir}`;
+  const list = $("list"); list.innerHTML = "";
+  state.list.forEach((x, i) => { const s = document.createElement("span"); const [w, st] = x.s.split("@"); s.textContent = (han(x) ? han(x) + " " : "") + (st ? `${w}·${styleName(st)}` : w); if (x.done) s.classList.add("done"); if (i === cur) s.classList.add("cur"); s.onclick = () => go(i); list.appendChild(s); });
+  filterList();
+  const c = list.querySelector(".cur"); if (c) c.scrollIntoView({ block: "nearest" });
+  const it = state.list[cur];
+  const [word, style] = it.s.split("@");
+  $("syl").textContent = word; showPhrase(it);
+  $("style").textContent = style ? styleName(style) : "";
+  $("song").textContent = (state.titles || []).join(" · ");
+  $("rec-label").textContent = t(running ? "stop" : "start");
+  $("rec").className = running ? "stop big" : "primary big";
+  $("hint").textContent = (style ? (t("styleHint")[style] || styleName(style)) + "  " : "") + (/v/.test(it.s) ? t("vnote") + "  " : "") + (it.done && it.on && it.on !== state.note ? t("onOther", it.on) : "");
+  $("play").disabled = !it.done; $("del").disabled = !it.done;
+  $("done").hidden = done === 0;
+  $("spec").textContent = `"instrument": "ysvocal:${state.dir}"`;
+  $("try-body").textContent = state.projects.length ? t("tryProject", state.projects[0].split("/").pop()) : t("tryScale");
+}
+const styleName = st => t("styles")[st] || st;
+// 这个音节在歌里第一次出现的那个字和那一句（工程的歌词和音符对得上时才有）
+const han = x => (x.line && x.at != null) ? x.line[x.at][0] : "";
+function showPhrase(x) {
+  const ph = $("phrase"); ph.innerHTML = "";
+  if (!x || !x.line) return;
+  const w = x.s.split("@")[0];
+  x.line.forEach(([c, sy], j) => { const sp = document.createElement("span"); sp.textContent = c; if (j === x.at) sp.className = "cur"; else if (sy === w) sp.className = "same"; ph.appendChild(sp); });
+}
+// 搜索：拼音（开头对上）或汉字（这个字或它那一句里有）；回车跳到第一个
+function matches(x, q) {
+  if (!q) return true;
+  const w = x.s.split("@")[0];
+  if (/^[a-zü:]+$/i.test(q)) return w.startsWith(q.toLowerCase().replace("ü", "v"));
+  return !!han(x) && [...q].includes(han(x));
+}
+function filterList() {
+  const q = $("find").value.trim();
+  [...$("list").children].forEach((el, i) => el.classList.toggle("hide", !matches(state.list[i], q)));
+}
+$("find").oninput = filterList;
+$("find").onkeydown = e => {
+  e.stopPropagation();   // 空格、P、G 这些快捷键在搜索框里不算
+  if (e.key === "Enter") { const q = $("find").value.trim(); const i = state.list.findIndex(x => matches(x, q)); if (i >= 0) go(i); }
+  if (e.key === "Escape") { $("find").value = ""; filterList(); $("find").blur(); }
+};
+// 换到第 i 个字。正在录的话，手上这一条作废，接着从它录起（不用先停下来）。
+function go(i) {
+  cur = Math.max(0, Math.min(state.list.length - 1, i)); lastTake = null; $("result").innerHTML = ""; drawWave(null);
+  if (take) take.cancel("moved");
+  render();
+}
+
+// ---------- 麦克风 ----------
+$("enable").onclick = async () => {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ctx.createMediaStreamSource(stream);
+    analyser = ctx.createAnalyser(); analyser.fftSize = 2048; src.connect(analyser);
+    const proc = ctx.createScriptProcessor(4096, 1, 1);
+    // 头一块是什么时候录的（连着录的时候要按时间把每个字切出来）：这一块刚录完，往回推一块的长度
+    proc.onaudioprocess = e => { if (capturing) { if (!chunks.length) capT0 = ctx.currentTime - e.inputBuffer.length / ctx.sampleRate; chunks.push(new Float32Array(e.inputBuffer.getChannelData(0))); } };
+    micNode = proc;
+    const mute = ctx.createGain(); mute.gain.value = 0; src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+    $("gate").hidden = true; $("stage").hidden = false;
+    meterLoop(); measureRoom();
+  } catch (e) { $("mic-error").textContent = t("noMic") + e.message; }
+};
+function rmsDb() { const b = new Float32Array(analyser.fftSize); analyser.getFloatTimeDomainData(b); let s = 0, p = 0; for (const v of b) { s += v * v; p = Math.max(p, Math.abs(v)); } return [10 * Math.log10(s / b.length + 1e-12), 20 * Math.log10(p + 1e-9)]; }
+function meterLoop() {
+  const [rms, peak] = rmsDb();
+  $("meter").firstElementChild.style.width = Math.max(0, Math.min(100, (peak + 60) / 60 * 100)) + "%";
+  $("meter").classList.toggle("hot", peak > -1);
+  $("in-db").textContent = rms.toFixed(0) + " dBFS";
+  requestAnimationFrame(meterLoop);
+}
+async function measureRoom() {
+  $("cue").className = "wait"; $("cue").textContent = t("measuring");
+  const xs = []; for (let i = 0; i < 15; i++) { await new Promise(r => setTimeout(r, 100)); xs.push(rmsDb()[0]); }
+  xs.sort((a, b) => a - b); const noise = xs[Math.floor(xs.length / 2)];
+  $("noise-db").textContent = noise.toFixed(0) + " dBFS";
+  $("cue").className = noise > -50 ? "" : ""; $("cue").textContent = noise > -50 ? t("noisy") : "";
+}
+
+// ---------- 参考音、拍子 ----------
+function tone(at, hz, dur, gain, dest) {
+  const o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain();
+  o.type = "triangle"; o.frequency.value = hz; o2.type = "sine"; o2.frequency.value = hz * 2;
+  const g2 = ctx.createGain(); g2.gain.value = 0.25;
+  g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(gain, at + 0.02); g.gain.setValueAtTime(gain, at + dur - 0.08); g.gain.linearRampToValueAtTime(0, at + dur);
+  o.connect(g); o2.connect(g2); g2.connect(g); g.connect(dest || ctx.destination);
+  o.start(at); o2.start(at); o.stop(at + dur + 0.02); o2.stop(at + dur + 0.02);
+}
+function click(at, strong, dest) {
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.value = strong ? 1500 : 1000; g.gain.setValueAtTime(0.25, at); g.gain.exponentialRampToValueAtTime(0.001, at + 0.04);
+  o.connect(g); g.connect(dest || ctx.destination); o.start(at); o.stop(at + 0.05);
+}
+const hzOf = k => 440 * Math.pow(2, (k - 69) / 12);
+function playGuide() { if (ctx) tone(ctx.currentTime + 0.05, hzOf(state.pitch), 1.0, 0.2); }
+$("guide").onclick = playGuide;
+
+// ---------- 录音：按一下开始，一个接一个往下录，再按一下停 ----------
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// 录一条。返回 "saved"（存了）、"rejected"（没通过）、"moved"（中途换了字）、"stopped"（中途停了）。
+function takeOnce() {
+  const it = state.list[cur], t0 = ctx.currentTime + 0.15, phones = $("phones").checked;
+  const dots = [...$("beats").children], timers = [];
+  // 这一条的拍子和参考音都过这个音量：作废的时候一下子关掉
+  const out = ctx.createGain(); out.connect(ctx.destination);
+  let finish; const done = new Promise(r => { finish = r; });
+  const at = (b, f) => timers.push(setTimeout(f, Math.max(0, (t0 + b * BEAT - ctx.currentTime) * 1000)));
+  const cue = (cls, key) => { $("cue").className = cls; $("cue").textContent = t(key); };
+  const clear = () => { timers.forEach(clearTimeout); capturing = false; out.gain.value = 0; dots.forEach(x => x.classList.remove("on")); };
+  take = { cancel: why => { clear(); $("cue").textContent = ""; finish(why); } };
+  $("result").innerHTML = ""; drawWave(null);
+  // 拍 0–3 数拍（头两拍半放参考音），拍 4 开口，拖到拍 6 收，拍 7 过一点停
+  for (let b = 0; b < 4; b++) click(t0 + b * BEAT, b === 0, out);
+  tone(t0, hzOf(state.pitch), 2.6 * BEAT, 0.2, out);
+  if (phones) for (let b = 4; b < 7; b++) click(t0 + b * BEAT, false, out);
+  dots.forEach((d, b) => at(b, () => { dots.forEach(x => x.classList.remove("on")); d.classList.add("on"); }));
+  at(0, () => cue("wait", "listen")); at(3, () => cue("wait", "ready"));
+  // 第四拍的咔嗒声过去以后再开始录（不戴耳机时它会漏进话筒）
+  at(3.3, () => { chunks = []; capturing = true; });
+  at(4, () => cue("sing", "sing")); at(5, () => cue("sing", "hold")); at(6, () => cue("wait", "end"));
+  at(7.4, async () => {
+    clear(); cue("", "checking");
+    const n = chunks.reduce((a, c) => a + c.length, 0), x = new Float32Array(n);
+    let o = 0; for (const c of chunks) { x.set(c, o); o += c.length; }
+    lastSamples = x;
+    try {
+      const r = await api(`/api/take?s=${encodeURIComponent(it.s)}&sr=${ctx.sampleRate}`, { method: "POST", body: x.buffer, headers: { "Content-Type": "application/octet-stream" } });
+      lastTake = r.take; showResult(r); drawWave(x, r.take);
+      if (r.saved) { it.done = true; it.on = state.note; render(); }
+      $("cue").textContent = "";
+      finish(r.saved ? "saved" : "rejected");
+    } catch (e) {
+      $("result").innerHTML = `<div class="bad">${t("error")}${e.message}</div>`; $("cue").textContent = ""; finish("rejected");
+    }
+  });
+  return done;
+}
+// 连着录一组：数一次拍（带参考音），然后每个字四拍——第 1 拍开口、拖到第 3 拍收、第 4 拍歇着，看着屏幕上的字和拍点走
+//（不戴耳机时唱的这几拍不出声：咔嗒会漏进话筒）。话筒一直开着，每个字唱完按时间切出它那一段
+//（开口前 0.25 秒到下一个字开口前 0.25 秒：拖得比两拍长一点也装得下），交给和单个录一样的检查。
+// 返回每个字的结果（"saved" / "rejected"），中途停了返回 null。
+const CELL = 4;
+function takeGroup(idxs) {
+  const t0 = ctx.currentTime + 0.15, phones = $("phones").checked, dots = [...$("beats").children], timers = [], results = new Array(idxs.length).fill(null), jobs = [];
+  const out = ctx.createGain(); out.connect(ctx.destination);
+  let finish; const done = new Promise(r => { finish = r; });
+  const at = (b, f) => timers.push(setTimeout(f, Math.max(0, (t0 + b * BEAT - ctx.currentTime) * 1000)));
+  const cue = (cls, key) => { $("cue").className = cls; $("cue").textContent = t(key); };
+  const clear = () => { timers.forEach(clearTimeout); capturing = false; out.gain.value = 0; dots.forEach(x => x.classList.remove("on")); };
+  take = { cancel: () => { clear(); $("cue").textContent = ""; finish(null); } };
+  const row = $("grow"); row.hidden = false; row.innerHTML = "";
+  idxs.forEach(i => { const sp = document.createElement("span"); const x = state.list[i]; sp.innerHTML = (han(x) ? `<b>${han(x)}</b>` : "") + x.s.split("@")[0]; row.appendChild(sp); });
+  row.children[0].classList.add("cur"); showPhrase(state.list[idxs[0]]); $("syl").textContent = state.list[idxs[0]].s.split("@")[0];
+  $("result").innerHTML = ""; drawWave(null);
+  for (let b = 0; b < 4; b++) click(t0 + b * BEAT, b === 0, out);
+  tone(t0, hzOf(state.pitch), 2.6 * BEAT, 0.2, out);
+  [0, 1, 2, 3].forEach(b => at(b, () => { dots.forEach(x => x.classList.remove("on")); dots[b].classList.add("on"); }));
+  at(0, () => cue("wait", "listen")); at(3, () => cue("wait", "ready"));
+  at(3.3, () => { chunks = []; capturing = true; });
+  const slice = k => {      // 第 k 个字的那一段
+    const sr = ctx.sampleRate, b0 = 4 + k * CELL, from = Math.max(0, Math.round((t0 + b0 * BEAT - 0.25 - capT0) * sr)), to = Math.round((t0 + (b0 + CELL) * BEAT - 0.25 - capT0) * sr);
+    const n = chunks.reduce((a, c) => a + c.length, 0), x = new Float32Array(n); let o = 0; for (const c of chunks) { x.set(c, o); o += c.length; }
+    return x.slice(from, Math.min(to, n));
+  };
+  idxs.forEach((i, k) => {
+    const b0 = 4 + k * CELL, it = state.list[i];
+    at(b0 - 0.4, () => { cur = i; $("syl").textContent = it.s.split("@")[0]; showPhrase(it); [...row.children].forEach((sp, j) => sp.classList.toggle("cur", j === k)); });
+    [0, 1, 2].forEach(d => at(b0 + d, () => { dots.forEach(x => x.classList.remove("on")); dots[4 + d].classList.add("on"); }));
+    at(b0, () => cue("sing", "sing")); at(b0 + 1, () => cue("sing", "hold")); at(b0 + 2, () => cue("wait", "end"));
+    at(b0 + 3, () => dots.forEach(x => x.classList.remove("on")));
+    if (phones) { click(t0 + (b0 + 1) * BEAT, false, out); click(t0 + (b0 + 2) * BEAT, false, out); if (k + 1 < idxs.length) click(t0 + (b0 + 3) * BEAT, true, out); }
+    at(b0 + CELL - 0.25 / BEAT + 0.3, () => {
+      const x = slice(k); if (k + 1 === idxs.length) { capturing = false; lastSamples = x; }
+      jobs.push((async () => {
+        try {
+          const r = await api(`/api/take?s=${encodeURIComponent(it.s)}&sr=${ctx.sampleRate}`, { method: "POST", body: x.buffer, headers: { "Content-Type": "application/octet-stream" } });
+          results[k] = r.saved ? "saved" : "rejected"; row.children[k].className = r.saved ? "ok" : "no"; row.children[k].title = r.saved ? "" : r.take.problems.map(msg).join("；");
+          if (r.saved) { it.done = true; it.on = state.note; }
+          if (k + 1 === idxs.length) { lastTake = r.take; showResult(r); drawWave(x, r.take); }
+        } catch (e) { results[k] = "rejected"; row.children[k].className = "no"; row.children[k].title = e.message; }
+      })());
+    });
+  });
+  at(4 + idxs.length * CELL + 0.1, async () => { clear(); cue("", "checking"); await Promise.all(jobs); $("cue").textContent = ""; finish(results); });
+  return done;
+}
+async function startGroups() {
+  const tries = {}, SIZE = 6;
+  while (running) {
+    // 从眼前这个字往后数六个没录的（到头了从开头接着找）；连着两遍没过的不再排进来
+    const order = [...state.list.keys()].slice(cur).concat([...state.list.keys()].slice(0, cur));
+    const idxs = order.filter(i => !state.list[i].done && (tries[state.list[i].s] || 0) < 2).slice(0, SIZE);
+    if (!idxs.length) break;
+    cur = idxs[0]; render();
+    const res = await takeGroup(idxs); take = null;
+    if (!running || !res) break;
+    idxs.forEach((i, k) => { if (res[k] !== "saved") tries[state.list[i].s] = (tries[state.list[i].s] || 0) + 1; });
+    const ok = res.filter(r => r === "saved").length;
+    render(); $("grow").hidden = false;
+    $("result").insertAdjacentHTML("afterbegin", `<div class="${ok === idxs.length ? "ok" : "warn"}">${t("groupDone", ok, idxs.length)}</div>`);
+    cur = idxs[idxs.length - 1];
+    await sleep(1500);
+  }
+  const stuck = state.list.filter(x => !x.done && (tries[x.s] || 0) >= 2).map(x => x.s);
+  if (running && stuck.length) $("result").insertAdjacentHTML("afterbegin", `<div class="bad">${t("groupStuck")}${stuck.join(" ")}</div>`);
+  else if (running && state.list.every(x => x.done)) { $("cue").className = "sing"; $("cue").textContent = t("allDone"); }
+}
+async function start() {
+  if (running || !ctx) return;
+  if (ctx.state === "suspended") await ctx.resume();
+  running = true;
+  if ($("group").checked) { render(); await startGroups(); running = false; render(); await levelAll(); return; }
+  $("grow").hidden = true;
+  // 停在一个录过的字上按开始：从头一个没录的录起；都录过了就重录眼前这个
+  if (state.list[cur].done) { const first = state.list.findIndex(x => !x.done); if (first >= 0) cur = first; }
+  let redo = state.list[cur].done;
+  render();
+  while (running) {
+    const r = await takeOnce(); take = null;
+    if (!running) break;
+    if (r === "saved") {
+      const next = state.list.findIndex((y, i) => i > cur && !y.done), any = state.list.findIndex(y => !y.done);
+      const to = next >= 0 ? next : any;
+      if (to < 0 || redo) { running = false; if (to < 0) { $("cue").className = "sing"; $("cue").textContent = t("allDone"); } break; }
+      await sleep(700); if (!running) break;
+      cur = to; lastTake = null; render();
+    } else if (r === "rejected") {
+      // 没通过：不用停，歇一下再来一遍
+      await sleep(1400); if (!running) break;
+      $("cue").className = "wait"; $("cue").textContent = t("again"); await sleep(500);
+    }
+    redo = false;
+  }
+  running = false; render();
+  await levelAll();
+}
+function stop() { if (!running) return; running = false; if (take) take.cancel("stopped"); render(); }
+// 录完一批：把整个音源的录音拉到一样响
+async function levelAll() {
+  if (!state.list.some(x => x.done)) return;
+  try {
+    const keep = $("result").innerHTML;
+    $("result").innerHTML = keep + `<div class="muted">${t("levelling")}</div>`;
+    const l = await api("/api/level", { method: "POST" });
+    $("result").innerHTML = keep + `<div class="ok">${t("levelled", l)}</div>`;
+  } catch (e) { $("result").insertAdjacentHTML("beforeend", `<div class="bad">${t("error")}${e.message}</div>`); }
+}
+function showResult(r) {
+  const k = r.take, li = a => a.map(s => `<li>${msg(s)}</li>`).join("");
+  let h = "";
+  if (!r.saved) h = `<div class="bad">${t("rejected")}<ul>${li(k.problems)}</ul></div>`;
+  else if (k.warnings.length) h = `<div class="warn">${t("saved")}<ul>${li(k.warnings)}</ul></div>`;
+  else h = `<div class="ok">${t("good")}</div>`;
+  if (k.vowel_ms) h += `<div class="facts"><span>${t("consonant")} <b>${(k.vowel_ms - k.start_ms).toFixed(0)} ms</b></span><span>${t("sung")} <b>${((k.end_ms - k.vowel_ms) / 1000).toFixed(1)} s</b></span>` +
+    `<span>${t("on")} <b>${k.note || "–"}${k.cents_off != null ? ` (${k.cents_off > 0 ? "+" : ""}${k.cents_off.toFixed(0)}¢)` : ""}</b></span><span>${t("peak")} <b>${k.peak_db.toFixed(0)} dBFS</b></span><span><b>${k.snr_db.toFixed(0)} dB</b> ${t("above")}</span></div>`;
+  $("result").innerHTML = h;
+}
+function drawWave(x, take) {
+  const c = $("wave"), g = c.getContext("2d"), W = c.width, H = c.height;
+  g.clearRect(0, 0, W, H);
+  if (!x) return;
+  g.strokeStyle = "#72e5c2"; g.beginPath();
+  const step = x.length / W;
+  for (let i = 0; i < W; i++) { let lo = 1, hi = -1; for (let j = Math.floor(i * step); j < (i + 1) * step; j++) { lo = Math.min(lo, x[j]); hi = Math.max(hi, x[j]); } g.moveTo(i, H / 2 - hi * H / 2); g.lineTo(i, H / 2 - lo * H / 2 + 1); }
+  g.stroke();
+  if (!take || !take.vowel_ms) return;
+  const total = x.length / ctx.sampleRate * 1000;
+  const mark = (ms, color, label) => { const px = ms / total * W; g.strokeStyle = color; g.beginPath(); g.moveTo(px, 0); g.lineTo(px, H); g.stroke(); g.fillStyle = color; g.font = "22px sans-serif"; g.fillText(label, px + 6, 24); };
+  mark(take.start_ms, "#ffc46b", lang === "zh" ? "出声" : "start"); mark(take.vowel_ms, "#9588ff", lang === "zh" ? "元音" : "vowel"); mark(take.end_ms, "#ff7c8b", lang === "zh" ? "结束" : "end");
+}
+$("rec").onclick = () => (running ? stop() : start());
+$("prev").onclick = () => go(cur - 1); $("next").onclick = () => go(cur + 1);
+$("play").onclick = () => { const a = new Audio(`/api/wav?s=${encodeURIComponent(state.list[cur].s)}&t=${Date.now()}`); a.play(); };
+$("del").onclick = async () => { state = await api(`/api/delete?s=${encodeURIComponent(state.list[cur].s)}`, { method: "POST" }); $("result").innerHTML = ""; drawWave(null); render(); };
+// 另存为：试唱的音频平常不留文件；点了这里、定好放哪儿才存（还没试唱过就先唱一遍再存）
+$("try-save").onclick = async () => {
+  const row = $("save-row"); if (!row.hidden) { row.hidden = true; return; }
+  try { if (!$("save-path").value) $("save-path").value = (await api("/api/try/file")).path; } catch (_) {}
+  row.hidden = false; $("save-msg").textContent = ""; $("save-path").focus();
+};
+$("save-cancel").onclick = () => { $("save-row").hidden = true; };
+$("save-path").addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") $("save-go").click(); });
+$("save-go").onclick = async () => {
+  const b = $("save-go"); b.disabled = true; $("save-msg").className = "muted small"; $("save-msg").textContent = t("saving");
+  try {
+    const r = await api("/api/try/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: $("save-path").value }) });
+    $("save-msg").textContent = t("savedTo", r.path, r.seconds); $("save-row").hidden = true;
+  } catch (e) { $("save-msg").className = "bad small"; $("save-msg").textContent = t("error") + e.message; }
+  b.disabled = false;
+};
+$("try").onclick = async () => {
+  const b = $("try"); b.disabled = true; const old = b.textContent; b.textContent = t("rendering");
+  try { const r = await api("/api/try", { method: "POST" }); const a = $("try-audio"); a.src = URL.createObjectURL(await r.blob()); a.hidden = false; a.play(); }
+  catch (e) { $("result").innerHTML = `<div class="bad">${t("error")}${e.message}</div>`; }
+  b.disabled = false; b.textContent = old;
+};
+// 空格：开始 / 停止，不管焦点在哪儿（焦点在按钮、下拉框上时，空格本来会去按它：拦掉）
+document.addEventListener("keydown", e => {
+  if (e.code === "Space") {
+    e.preventDefault(); e.stopPropagation();
+    if (e.repeat) return;
+    if ($("stage").hidden) $("enable").click(); else if (running) stop(); else start();
+    return;
+  }
+  if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT" || $("stage").hidden) return;
+  if (e.key === "ArrowLeft") go(cur - 1);
+  else if (e.key === "ArrowRight") go(cur + 1);
+  else if (e.key === "p" || e.key === "P") $("play").click();
+  else if (e.key === "g" || e.key === "G") playGuide();
+}, true);
+document.addEventListener("keyup", e => { if (e.code === "Space") { e.preventDefault(); e.stopPropagation(); } }, true);
+load().catch(e => { document.body.insertAdjacentHTML("beforeend", `<p style="color:var(--err);padding:20px">${e.message}</p>`); });
+</script>
+</body>
+</html>

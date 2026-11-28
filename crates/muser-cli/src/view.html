@@ -314,8 +314,11 @@
     transform: translateX(105%); transition: transform .22s ease; }
   .drawer.open { transform: none; }
   /* 正在渲染：盖住乐器与音色列表（播放、推子照常可用，继续听旧音色）。 */
-  .drawer-busy { position: absolute; z-index: 2; inset: 96px 0 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
-    color: var(--dim); background: rgba(16,19,31,.82); backdrop-filter: blur(2px); font-size: 12px; text-align: center; padding: 0 30px; }
+  /* 换音色、重新渲染的时候挡住整个页面（不只是抽屉）：这时候再点别的轨、别的按钮，改动会和正在换的搅在一起 */
+  .drawer-busy { position: fixed; z-index: 80; inset: 0; cursor: wait; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+    color: var(--dim); background: rgba(10,12,20,.72); backdrop-filter: blur(2px); font-size: 14px; text-align: center; padding: 0 30px; }
+  .drawer-busy[hidden] { display: none; }
+  .drawer-busy .spin { width: 30px; height: 30px; }
   .drawer-busy .spin { width: 22px; height: 22px; border: 2px solid var(--line-hi); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
   .drawer [hidden] { display: none !important; }
   .drawer-head { display: flex; align-items: center; gap: 8px; padding: 16px 18px 6px; }
@@ -349,6 +352,9 @@
   .sound-item .badge-load { float: right; margin-left: 8px; padding: 1px 6px; border-radius: 999px; font-size: 9px; border: 1px solid var(--line); color: var(--dim); }
   .sound-item .badge-load.auto, .sound-item .badge-load.captured { color: var(--accent); border-color: rgba(114,229,194,.35); }
   .sound-item.current .name { color: var(--accent); font-weight: 700; }
+  .embedded header .brand, .embedded #language { display: none; }
+  .embedded header { justify-content: flex-end; height: 40px; border-bottom: 0; }
+  .embedded .project-head { display: none; }
 </style>
 </head>
 <body>
@@ -464,10 +470,10 @@
     </section>
   </div>
 </div>
+<div class="drawer-busy" id="sd-busy" hidden><span class="spin"></span><span id="sd-busy-text"></span></div>
 <aside class="drawer" id="sound-drawer" aria-hidden="true">
   <header class="drawer-head"><button id="sd-back" class="ghost" hidden>‹</button><h3 id="sd-title"></h3><button id="sd-close" class="ghost" aria-label="Close">×</button></header>
   <div class="drawer-sub" id="sd-current"></div>
-  <div class="drawer-busy" id="sd-busy" hidden><span class="spin"></span><span id="sd-busy-text"></span></div>
   <div class="drawer-body" id="sd-instruments"></div>
   <div class="drawer-body" id="sd-sfz" hidden>
     <input id="sd-search" type="search" autocomplete="off">
@@ -492,6 +498,12 @@
 const $ = (id) => document.getElementById(id);
 let language = "en";
 try { language = localStorage.getItem("muser-language") === "zh" ? "zh" : "en"; } catch (_) {}
+// 嵌在 muser studio 里：品牌、语言按钮由外面那一排菜单管；语言跟着外面走
+if (window.parent !== window) {
+  document.documentElement.classList.add("embedded");
+  const asked = new URLSearchParams(location.search).get("lang"); if (asked === "zh" || asked === "en") language = asked;
+  window.addEventListener("message", e => { const l = e.source === window.parent && e.data && e.data.muserLanguage; if (l === "zh" || l === "en") { language = l; applyLanguage(); } });
+}
 const I18N = {
   en: {
     liveView: "Live view", currentProject: "Current project", playShortcut: "Play / pause", loading: "Preparing audio engine…",
@@ -550,9 +562,10 @@ const I18N = {
     load_auto: "ready", load_captured: "captured", load_manual: "load once",
     captureRetarget: (n) => `Now load "${n}" in the open plugin window (selected in Finder), then click Done.`,
     captureHint: (n) => `Plugin window opened: load "${n}" in it (the file is selected in Finder — you can drag it into the window), then click Done. It is saved to your sound library for next time.`,
+    vocalGroup: "Vocal", vocalCount: (a, b) => `Built-in voices · ${a}   Voicebanks on this machine · ${b}`, vocalSearch: "Search (name, folder)…", vocalBuiltin: "built-in voice", vocalBank: "voicebank",
     builtinInstruments: "Built-in instruments", builtinCount: (n) => `muser's own synths, drum kits, keys, strings… · ${n}`,
     builtinSearch: "Search (name, family such as drums / poly / strings, description)…",
-    soundBusy: "Loading the new sound and re-rendering… keep listening — playback switches over when it's ready",
+    soundBusy: "Loading the new sound and re-rendering… what is playing keeps playing and switches over when it's ready",
     soundBusyPct: (p) => `Re-rendering ${p}%… playback switches to the new sound at the same spot`,
     soundGroupSfz: "SFZ (built-in sampler, MUSER_SFZ_PATH)", soundGroupPlugin: "Instrument plugins (pick the sound in the plugin window)", soundScanning: "Scanning plugins…", soundNoPlugins: "No SFZ files (set MUSER_SFZ_PATH) or VST3 / CLAP instrument plugins found",
     soundCurrent: (i) => `Current: ${i}`, soundEditing: "Window open — pick and tweak the sound in the plugin's own browser; play its keyboard or audition this track. Done saves it to My sounds.",
@@ -619,9 +632,10 @@ const I18N = {
     load_auto: "直接用", load_captured: "已采集", load_manual: "需载入一次",
     captureRetarget: (n) => `换成载入「${n}」：在开着的插件窗口里载入它（Finder 里已选中），然后点完成。`,
     captureHint: (n) => `插件窗口已打开：在里面载入「${n}」（Finder 里已选中这个文件，可以直接拖进窗口），然后点完成。会存进你的音色库，下次直接用。`,
+    vocalGroup: "人声", vocalCount: (a, b) => `内置歌声 ${a} 个 · 本机音库 ${b} 个`, vocalSearch: "搜索（名字、文件夹）…", vocalBuiltin: "内置歌声", vocalBank: "本机音库",
     builtinInstruments: "内置乐器", builtinCount: (n) => `muser 自带的合成器、鼓组、键盘、弦乐… · ${n} 个`,
     builtinSearch: "搜索（名字、类别如 drums / poly / strings、说明）…",
-    soundBusy: "正在载入新音色并重新渲染……可以继续听，好了会自动换上",
+    soundBusy: "正在载入新音色并重新渲染……正在放的会接着放，好了自动换上",
     soundBusyPct: (p) => `正在重新渲染 ${p}%……好了在同一位置换成新音色`,
     soundGroupSfz: "SFZ（内置采样器，MUSER_SFZ_PATH）", soundGroupPlugin: "乐器插件（在插件窗口里选音色）", soundScanning: "正在扫描插件…", soundNoPlugins: "没有找到 SFZ（设置 MUSER_SFZ_PATH）或 VST3 / CLAP 乐器插件",
     soundCurrent: (i) => `现在：${i}`, soundEditing: "窗口已打开：在插件自己的浏览器里选音色、调参数；可以在它的键盘上弹，或试听这条轨。点完成存进我的音色。",
@@ -921,6 +935,8 @@ async function poll1() {
   return s;
 }
 // 渲染进行中时锁住抽屉里会再触发渲染的操作（乐器卡片、SFZ 列表）；插件编辑页不锁（同步本身就会触发渲染）。
+// 挡着的时候按键也不算（空格、快捷键、Esc 关抽屉都不行），等换好
+document.addEventListener("keydown", (e) => { if (!$("sd-busy").hidden) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 function drawerBusy(s) {
   const busy = !!(s && (s.rendering || s.progress < 1)) && $("sound-drawer").classList.contains("open") && ($("sd-plugin").hidden || $("sd-live").hidden);
   $("sd-busy").hidden = !busy;
@@ -1004,6 +1020,8 @@ function renderInstruments() {
   const cur = soundTrack.instrument || "";
   const builtin = of("builtin");
   box.appendChild(card("🎵", t("builtinInstruments"), t("builtinCount", builtin.length), "muser", builtin.some((p) => p.spec === cur), () => openList("builtin")));
+  const vocal = of("vocal");
+  box.appendChild(card("🎤", t("vocalGroup"), t("vocalCount", vocal.filter((p) => p.spec.startsWith("yinse.voice.")).length, vocal.filter((p) => p.spec.startsWith("ysvocal:")).length), "vocal", cur.startsWith("yinse.voice.") || cur.startsWith("ysvocal:"), () => openList("vocal")));
   box.appendChild(card("🎹", t("sfzSampler"), t("sfzCount", of("sfz").length), "SFZ", cur.startsWith("sfz:"), () => openList("sfz")));
   if (of("yinse").length || cur.startsWith("yinse:")) box.appendChild(card("🎼", t("yinseLibrary"), t("yinseCount", of("yinse").length), "yinse", cur.startsWith("yinse:"), () => openList("yinse")));
   for (const p of plugins) {
@@ -1015,9 +1033,9 @@ function renderInstruments() {
 let listKind = "sfz";
 function openList(kind) {
   listKind = kind; drawerPage("sd-sfz");
-  const title = { sfz: "sfzSampler", yinse: "yinseLibrary", builtin: "builtinInstruments" }[kind];
+  const title = { sfz: "sfzSampler", yinse: "yinseLibrary", builtin: "builtinInstruments", vocal: "vocalGroup" }[kind];
   $("sd-title").textContent = `${t("sound")} · ${soundTrack.name} · ${t(title)}`;
-  $("sd-search").placeholder = t({ sfz: "sfzSearch", yinse: "yinseSearch", builtin: "builtinSearch" }[kind]); $("sd-search").value = "";
+  $("sd-search").placeholder = t({ sfz: "sfzSearch", yinse: "yinseSearch", builtin: "builtinSearch", vocal: "vocalSearch" }[kind]); $("sd-search").value = "";
   renderSfz(); setTimeout(() => $("sd-search").focus(), 50);
 }
 function renderSfz() {
@@ -1025,14 +1043,18 @@ function renderSfz() {
   const cur = soundTrack.instrument || "";
   let list = soundChoices.filter((p) => p.format === listKind);
   if (listKind === "sfz" && cur.startsWith("sfz:") && !list.some((p) => p.spec === cur)) list = [{ spec: cur, name: shortInstrument(cur), vendor: "" }, ...list];
+  // 这条轨用的音源不在找到的那些里（放在别处）：也列出来
+  // 同一个音源有两种写法（只写名字、写完整的路径）：都算是它
+  const isCur = (p) => p.spec === cur || (p.path && cur === "ysvocal:" + p.path);
+  if (listKind === "vocal" && cur.startsWith("ysvocal:") && !list.some(isCur)) list = [...list, { spec: cur, name: cur.split("/").filter(Boolean).pop(), vendor: "voicebank", description: cur.slice(8) }];
   const shown = list.filter((p) => terms.every((w) => `${p.name} ${p.vendor} ${p.spec} ${p.description || ""}`.toLowerCase().includes(w)));
   $("sd-count").textContent = t("sfzShown", shown.length, list.length);
   const box = $("sd-sfz-list"); box.innerHTML = "";
   for (const p of shown.slice(0, 300)) {
-    const b = document.createElement("button"); b.type = "button"; b.className = "sound-item" + (p.spec === cur ? " current" : "");
+    const b = document.createElement("button"); b.type = "button"; b.className = "sound-item" + (p.spec === cur || (p.path && cur === "ysvocal:" + p.path) ? " current" : "");
     b.innerHTML = `<div class="name"></div><div class="meta"></div>`;
     b.querySelector(".name").textContent = p.name;
-    b.querySelector(".meta").textContent = listKind === "sfz" ? p.spec.slice(4) : `${p.vendor} · ${p.description || ""}`;
+    b.querySelector(".meta").textContent = listKind === "sfz" ? p.spec.slice(4) : listKind === "vocal" ? `${t(p.vendor === "voicebank" ? "vocalBank" : "vocalBuiltin")} · ${p.description || ""}` : `${p.vendor} · ${p.description || ""}`;
     if (p.description) b.title = p.description;
     b.onclick = async () => {
       try {
@@ -1982,10 +2004,23 @@ function tick() {
       post("/api/transport", { action: "seek", seconds: loopStart / sr })
         .then(poll1).catch(() => {}).finally(() => { deviceLoopSeeking = false; });
     }
-    drawMeters(); $("time").textContent = `${fmtTime(position() / sr)} / ${fmtTime(total / sr)}`; drawTimeline(); drawKaraoke();
+    drawMeters(); $("time").textContent = `${fmtTime(position() / sr)} / ${fmtTime(total / sr)}`; drawTimeline(); drawKaraoke(); tellPlayhead();
   }
   requestAnimationFrame(tick);
 }
+// 嵌在 muser studio 里：播放到哪儿告诉外面（它转给歌词编辑），外面送来的位置照着挪（正在放的时候不动）
+let toldAt = -1, toldTime = 0;
+function tellPlayhead() {
+  if (window.parent === window) return;
+  const now = performance.now(), at = position() / sr, going = deviceMode() ? !!(device && device.playing) : playing;
+  if (Math.abs(at - toldAt) < 1e-3 || (going && now - toldTime < 300)) return;
+  toldAt = at; toldTime = now; window.parent.postMessage({ muserPlayhead: at, playing: going }, "*");
+}
+window.addEventListener("message", (e) => {
+  if (e.source !== window.parent || !e.data || typeof e.data.muserSeek !== "number" || !data) return;
+  if (deviceMode() ? device && device.playing : playing) return;
+  toldAt = e.data.muserSeek; seek(Math.round(e.data.muserSeek * sr));
+});
 
 // ---------- 卡拉 OK 歌词：屏幕底部，跟着播放位置逐字高亮 ----------
 $("kara-on").checked = localStorage.getItem("muser.karaoke") !== "off";

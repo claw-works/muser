@@ -8,6 +8,14 @@ use serde_json::Value;
 
 /// 在 127.0.0.1 上监听 `port`；被占用时依次试后面 20 个端口。返回服务和实际端口。
 pub(crate) fn bind(port: u16) -> anyhow::Result<(tiny_http::Server, u16)> {
+    // 由 `muser studio` 起的：标准输入接在它的管道上，它没了（读到结尾）这里就跟着退出，不留下占着端口的进程。
+    if std::env::var_os("MUSER_STUDIO_CHILD").is_some() {
+        std::thread::spawn(|| {
+            let mut sink = Vec::new();
+            let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut sink);
+            std::process::exit(0);
+        });
+    }
     let mut last = None;
     for p in (port..=port.saturating_add(20)).take(21) {
         match tiny_http::Server::http(("127.0.0.1", p)) {

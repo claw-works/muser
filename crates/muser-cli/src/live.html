@@ -58,6 +58,7 @@
   .cell.empty { border-color: transparent; }
   button { height: 32px; padding: 0 14px; color: var(--text); background: #171b29; border: 1px solid #343c55; border-radius: 9px; cursor: pointer; font: inherit; }
   button:hover { border-color: var(--err); color: var(--err); }
+  .embedded .top .brand, .embedded #language { display: none; }
 </style>
 </head>
 <body>
@@ -79,6 +80,12 @@
 // 语言：页面右上角切换，记在本机；没选过就跟浏览器。
 let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
 try { const l = localStorage.getItem("muser-language"); if (l === "zh" || l === "en") lang = l; } catch (_) {}
+// 嵌在 muser studio 里：品牌、工程名、语言按钮由外面那一排菜单管；语言跟着外面走
+if (window.parent !== window) {
+  document.documentElement.classList.add("embedded");
+  const asked = new URLSearchParams(location.search).get("lang"); if (asked === "zh" || asked === "en") lang = asked;
+  window.addEventListener("message", e => { const l = e.source === window.parent && e.data && e.data.muserLanguage; if (l === "zh" || l === "en") { lang = l; applyLanguage(); } });
+}
 const I18N = { zh: {
   now: (n) => `现在 ▶ <b>${n}</b>`, next: (n, b, s) => `下一段：${n} · 第 ${b} 小节 · ${s} 秒后`, noNext: "之后：循环这一段，直到下一个指令",
   repeat: "（循环）", bar: (b, m) => `第 <b>${b}</b> 小节 · ${m}`, looping: (n) => `循环中 · 第 ${n + 1} 遍`, queued: (s) => `排好 ${s} 秒`,

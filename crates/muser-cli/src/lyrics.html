@@ -1,0 +1,830 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>muser lyrics · Editor</title>
+<link rel="icon" type="image/png" href="data:image/png;base64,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">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #070910; --panel: rgba(18,22,35,.92); --panel-2: #0c0f18; --line: #272d40; --line-hi: #394158;
+    --text: #f4f6fb; --dim: #929aae; --faint: #60687c; --accent: #72e5c2; --accent-2: #9588ff; --warn: #ffc46b; --err: #ff7c8b;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; color: var(--text); background: var(--bg); display: flex; flex-direction: column;
+    font: 13px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif; }
+  header { display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header b { letter-spacing: .08em; }
+  #song { font-weight: 650; padding: 2px 12px; border-radius: 999px; background: rgba(149,136,255,.14); border: 1px solid rgba(149,136,255,.35); }
+  .grow { flex: 1; }
+  button, select { font: inherit; color: var(--text); min-height: 30px; padding: 0 11px; background: #171b29; border: 1px solid var(--line-hi); border-radius: 8px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: #5b647d; background: #1d2233; }
+  button.primary { color: #07130f; border-color: var(--accent); background: var(--accent); font-weight: 700; }
+  button.on { border-color: var(--accent-2); background: rgba(149,136,255,.25); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  kbd { font: 10px ui-monospace, monospace; padding: 1px 4px; border: 1px solid var(--line-hi); border-radius: 4px; color: var(--dim); margin-left: 5px; }
+  label.small { color: var(--dim); font-size: 12px; display: inline-flex; gap: 5px; align-items: center; }
+  main { flex: 1; display: flex; min-height: 0; }
+  aside { width: 250px; border-right: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+  aside h2 { font-size: 11px; margin: 0; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
+  #tracks { display: flex; flex-direction: column; gap: 5px; }
+  #tracks .trk { display: flex; gap: 4px; align-items: center; }
+  #tracks .trk .name { flex: 1; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #tracks .trk .name.plain { border-color: transparent; background: none; cursor: default; color: var(--dim); }
+  #tracks .trk .ms { min-width: 26px; min-height: 26px; padding: 0; font-size: 11.5px; font-weight: 600; }
+  #tracks .trk .ms.m.on { border-color: #ff7c8b; background: rgba(255,124,139,.25); color: #ff7c8b; }
+  #tracks .trk .ms.s.on { border-color: #ffc46b; background: rgba(255,196,107,.25); color: #ffc46b; }
+  #tracks .trk.silent .name { opacity: .45; }
+  #tracks .note { font-size: 11px; color: var(--faint); padding-left: 2px; }
+  #words[readonly] { color: var(--dim); cursor: default; }
+  #words { flex: 1; min-height: 180px; width: 100%; resize: none; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: 14px/1.7 inherit; }
+  #count { font-size: 12px; color: var(--dim); } #count.bad { color: var(--warn); }
+  .tips { color: var(--faint); font-size: 11.5px; line-height: 1.6; }
+  #stage { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+  canvas { display: block; width: 100%; }
+  #ruler { height: 26px; cursor: pointer; border-bottom: 1px solid var(--line); }
+  #rollWrap { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+  #roll { cursor: default; }
+  #vel { height: 78px; border-top: 1px solid var(--line); cursor: ns-resize; }
+  #status { padding: 6px 14px; border-top: 1px solid var(--line); color: var(--dim); font-size: 12px; display: flex; gap: 16px; min-height: 30px; align-items: center; }
+  #status b { color: var(--text); font-weight: 600; } #msg.err { color: var(--err); } #msg.ok { color: var(--accent); }
+  #mixbar { display: flex; align-items: center; gap: 12px; padding: 6px 14px; border-top: 1px solid var(--line); }
+  #mixbar[hidden] { display: none; }
+  #mix { flex: 1; height: 32px; }
+  #tech { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+  #tech.off { opacity: .4; pointer-events: none; }
+  #tech label.chk { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  #tech label.num { display: grid; grid-template-columns: 1fr 78px 44px; gap: 6px; align-items: center; }
+  #tech label.num b { font-weight: 500; color: var(--dim); text-align: right; font-size: 11px; }
+  #tech input[type=range] { width: 100%; accent-color: var(--accent); }
+  #tech .row2 { display: flex; gap: 5px; flex-wrap: wrap; } #tech .row2 button { min-height: 24px; padding: 0 8px; font-size: 11.5px; }
+  #laneBar { display: flex; gap: 6px; align-items: center; padding: 4px 14px; border-top: 1px solid var(--line); color: var(--dim); font-size: 12px; }
+  #laneBar button { min-height: 24px; padding: 0 9px; font-size: 11.5px; } #laneHint { color: var(--faint); margin-left: 8px; }
+  #changedBar { position: absolute; left: 60px; right: 20px; top: 50px; z-index: 7; display: flex; gap: 12px; align-items: center; padding: 10px 16px; border: 1px solid var(--warn); border-radius: 10px; background: #221a0c; color: var(--text); }
+  #changedBar[hidden] { display: none; } #changedBar span { flex: 1; }
+  #draftBar { position: absolute; left: 60px; right: 20px; top: 50px; z-index: 6; display: flex; gap: 12px; align-items: center; padding: 10px 16px; border: 1px solid var(--accent-2); border-radius: 10px; background: #14132a; color: var(--text); }
+  #draftBar[hidden] { display: none; } #draftBar span { flex: 1; }
+  #tech .presets { display: grid; grid-template-columns: 62px 1fr; gap: 6px; align-items: start; color: var(--dim); }
+  #tech .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  #tech .chips button { min-height: 22px; padding: 0 7px; font-size: 11px; border-radius: 999px; }
+  #bootErr { position: absolute; left: 60px; right: 20px; top: 50px; z-index: 6; display: flex; gap: 14px; align-items: center; padding: 12px 16px; border: 1px solid var(--err); border-radius: 10px; background: #1a0f14; color: var(--err); white-space: pre-wrap; }
+  #bootErr[hidden] { display: none; }
+  #busy { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; background: rgba(7,9,16,.6); color: var(--text); cursor: wait; }
+  #busy[hidden] { display: none; }
+  #busy .spin { width: 26px; height: 26px; border: 3px solid var(--line-hi); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #editAlt { position: absolute; display: none; z-index: 5; gap: 4px; padding: 4px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line-hi); }
+  #editAlt button { min-height: 24px; padding: 0 9px; font: 12px ui-monospace, monospace; }
+  #editAlt button.on { border-color: var(--accent); color: var(--accent); }
+  #edit { position: absolute; display: none; z-index: 5; width: 120px; height: 26px; font: 14px inherit; background: #fff; color: #000; border: 2px solid var(--accent-2); border-radius: 6px; padding: 0 6px; }
+  header .logo { width: 22px; height: 22px; object-fit: contain; }
+  .embedded header .logo, .embedded header > b, .embedded header > [data-i18n=title], .embedded #song, .embedded #language { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <img class="logo" alt="muser" src="data:image/png;base64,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"><b>MUSER</b><span class="small" style="color:var(--dim)" data-i18n="title">lyric editor</span><span id="song"></span>
+  <span class="grow"></span>
+  <label class="small"><span data-i18n="snap">Snap</span>
+    <select id="snap"><option value="1">1</option><option value="0.5" selected>1/2</option><option value="0.25">1/4</option><option value="0">–</option></select></label>
+  <button id="zoomOut">−</button><button id="zoomIn">+</button>
+  <button id="pitchBtn" class="on" data-i18n="pitchLine">Pitch line</button>
+  <label class="small"><span data-i18n="hear">Hear</span>
+    <select id="voice"><option value="builtin" data-i18n="builtin">built-in voice</option><option value="own" data-i18n="own">this track's voice</option></select></label>
+  <button id="rewind" title="Home">⏮ <span data-i18n="rewind">Start</span></button>
+  <button id="play"><span id="play-label">Play</span><kbd>Space</kbd></button>
+  <button id="undo" data-i18n="undo">Undo</button>
+  <button class="primary" id="save"><span data-i18n="save">Save</span><kbd>⌘S</kbd></button>
+  <button id="renderBtn" data-i18n="render">Save &amp; render the song</button>
+  <button id="language">中文</button>
+</header>
+<main>
+  <aside>
+    <h2 data-i18n="tracksTitle">Sung tracks</h2>
+    <div id="tracks"></div>
+    <h2 data-i18n="wordsTitle">Lyrics</h2>
+    <textarea id="words" spellcheck="false" readonly></textarea>
+    <div id="count"></div>
+    <h2 data-i18n="noteTitle">This note</h2>
+    <div id="tech">
+      <div class="presets"><span data-i18n="pIn">Into it</span><span class="chips" id="pIn"></span></div>
+      <div class="presets"><span data-i18n="pOut">Ending</span><span class="chips" id="pOut"></span></div>
+      <div class="presets"><span data-i18n="pVib">Vibrato</span><span class="chips" id="pVib"></span></div>
+      <label class="chk"><input type="checkbox" data-k="slide"><span data-i18n="tSlide">slide in from the note before</span></label>
+      <label class="chk"><input type="checkbox" data-k="slide_out"><span data-i18n="tSlideOut">slide out to the next note</span></label>
+      <label class="chk"><input type="checkbox" data-k="accent"><span data-i18n="tAccent">accent</span></label>
+      <label class="chk"><input type="checkbox" data-k="breath"><span data-i18n="tBreath">breathing gap before it</span></label>
+      <label class="num"><span data-i18n="tScoop">scoop up into it</span><input type="range" min="0" max="2" step="0.1" data-k="scoop"><b></b></label>
+      <label class="num"><span data-i18n="tFall">fall at the end</span><input type="range" min="0" max="2" step="0.1" data-k="fall"><b></b></label>
+      <label class="num"><span data-i18n="tVibrato">vibrato</span><input type="range" min="-1" max="100" step="1" data-k="vibrato"><b></b></label>
+      <div class="row2"><button id="split" data-i18n="split">Split: the second half holds the syllable</button></div>
+      <div class="row2"><button id="swUp" data-i18n="swUp">swell</button><button id="swDown" data-i18n="swDown">fade</button><button id="swArc" data-i18n="swArc">rise &amp; fall</button><button id="curveClear" data-i18n="curveClear">clear curves</button></div>
+    </div>
+    <div class="tips" data-i18n="tips"></div>
+  </aside>
+  <section id="stage">
+    <canvas id="ruler"></canvas>
+    <div id="rollWrap"><canvas id="roll"></canvas></div>
+    <div id="laneBar"><span data-i18n="laneTitle">Strip below:</span>
+      <button data-lane="vel" class="on" data-i18n="laneVel">loudness</button><button data-lane="bend" data-i18n="laneBend">pitch bend</button><button data-lane="swell" data-i18n="laneSwell">swell within the note</button>
+      <span id="laneHint"></span></div>
+    <canvas id="vel"></canvas>
+    <input id="edit" spellcheck="false">
+    <div id="editAlt"></div>
+    <div id="changedBar" hidden><span data-i18n="changedText"></span><button id="changedLoad" class="primary" data-i18n="changedLoad">Reload</button><button id="changedKeep" data-i18n="changedKeep">Save mine anyway</button></div>
+    <div id="draftBar" hidden><span id="draftText"></span><button id="draftUse" class="primary" data-i18n="draftUse">Restore</button><button id="draftDrop" data-i18n="draftDrop">Discard</button></div>
+    <div id="bootErr" hidden><span id="bootErrText"></span><button id="bootRetry" data-i18n="retry">Try again</button></div>
+    <div id="status"><span id="sel"></span><span class="grow"></span><span id="msg"></span></div>
+    <div id="mixbar" hidden><span class="small" style="color:var(--dim)" data-i18n="mix">Whole song</span><audio id="mix" controls preload="metadata"></audio><span class="small" id="mixfile" style="color:var(--faint)"></span></div>
+  </section>
+</main>
+<div id="busy" hidden><span class="spin"></span><span id="busyText"></span></div>
+<script>
+const I18N = {
+  en: { title: "lyric editor", snap: "Snap", hear: "Hear", builtin: "built-in voice", own: "this track's voice", backing: "Backing", backingRendering: "rendering the backing…", backingFailed: e => "backing failed: " + e, backingAgain: "Render the backing again (after the other tracks changed)", muteTip: "Mute", soloTip: "Solo", undo: "Undo", save: "Save",
+    rewind: "Start",
+    pitchLine: "Pitch line", pIn: "Into it", pOut: "Ending", pVib: "Vibrato",
+    inPlain: "straight", inSlide: "slide from the last note", inScoop: "small scoop", inScoopBig: "big scoop",
+    outPlain: "plain", outFall: "fall", outFallBig: "big fall", outSlide: "slide to the next",
+    vibTrack: "as the track", vibNone: "none", vibLight: "light", vibMid: "medium", vibStrong: "strong",
+    changedText: "The project file was changed somewhere else (an agent, or the mix page). This page still shows the older notes and words.", changedLoad: "Reload (drop what is unsaved here)", changedKeep: "Save mine anyway (overwrites those changes)", reloaded: "The project changed elsewhere: reloaded.",
+    draftUse: "Restore", draftDrop: "Discard", draftFound: (when, n) => `Changes from ${when} were not saved (${n} notes differ). Restore them?`,
+    draftStale: " The project file has changed since then: restoring puts those notes back over it.", draftBack: "Restored the unsaved changes. ⌘Z goes back to the saved version.",
+    loadingVoice: "Getting the voice ready…", preparing: "Rendering…",
+    fill: "Fill the syllables from the words", filled: (n, extra) => `${n} notes got their syllable from the words.` + (extra > 0 ? ` ${extra} more words than notes: nothing to put them on.` : extra < 0 ? ` ${-extra} more notes than words: the last ones were left as they were.` : ""),
+    fillNone: "Every note already sings its word.", odd: n => ` ${n} notes sing something that is not a reading of their word (in red).`, several: "This word has several readings: pick one",
+    retry: "Try again", bootFailed: "The notes could not be loaded: ",
+    split: "Split in two (same syllable) · K",
+    noteTitle: "This note", tSlide: "slide in from the note before", tSlideOut: "slide out to the next note", tAccent: "accent", tBreath: "breathing gap before it",
+    tScoop: "scoop up into it", tFall: "fall at the end", tVibrato: "vibrato", swUp: "swell", swDown: "fade", swArc: "rise & fall", curveClear: "clear curves",
+    semis: v => v ? v.toFixed(1) + " st" : "–", vib: v => v < 0 ? "track's" : v === 0 ? "straight" : v + " ¢",
+    laneTitle: "Strip below:", laneVel: "loudness", laneBend: "pitch bend", laneSwell: "swell within the note",
+    hintVel: "drag up and down", hintBend: "draw inside a note: ±2 semitones; double-click a note's span to clear", hintSwell: "draw inside a note: +4 … −24 dB; double-click to clear",
+    play: "Play", stop: "Stop", tracksTitle: "Sung tracks", wordsTitle: "Lyrics (follows the notes)", render: "Save & render the song", mix: "Whole song",
+    renderingSong: "Saving and rendering the whole song…", rendered: (f, s) => `Rendered ${f} in ${s.toFixed(1)} s. Play it below.`,
+    tips: "Click a note to hear it; it sounds again at every new place while you drag. Drag a note: move it or change its pitch. Drag its right edge: length. Double-click a note: change the syllable. Double-click empty space: add a note. Delete removes. Arrow keys nudge, Shift+←/→ change the length. Click the ruler to set where playback starts. Drag in the strip below for loudness.",
+    allText: n => `${n} notes, each with its word. Double-click a note to change the word.`, noText: (k, n) => `${k} of ${n} notes have no word yet (only the syllable): double-click a note and type it.`, wordsLeft: k => `${k} more words than notes after this one: they were not placed.`,
+    match: n => `${n} words, ${n} notes: every note has its word.`, mismatch: (w, n) => `${w} words in the lyrics but ${n} sung notes: the words cannot be put on the notes (pinyin is shown).`,
+    none: "Nothing selected.", info: (n, name, bar, beat, len, vel) => `${n} · ${name} · bar ${bar} beat ${beat} · ${len} beats · loudness ${vel}`, many: k => `${k} notes selected`,
+    saved: f => `Saved: ${f}`, rendering: "Rendering…", unsaved: "unsaved changes", sounding: s => `pitches shown are as sung (the project is transposed ${s > 0 ? "+" : ""}${s})` },
+  zh: { title: "唱词编辑", snap: "吸附", hear: "试听", builtin: "内置歌声", own: "这条轨的音源", backing: "伴奏", backingRendering: "伴奏渲染中…", backingFailed: e => "伴奏渲染失败：" + e, backingAgain: "重新渲染伴奏（别的轨改过以后）", muteTip: "静音", soloTip: "独奏", undo: "撤销", save: "保存",
+    rewind: "回到开头",
+    pitchLine: "音高线", pIn: "进入", pOut: "收尾", pVib: "揉音",
+    inPlain: "直接", inSlide: "从上一个音滑进来", inScoop: "小上滑", inScoopBig: "大上滑",
+    outPlain: "平收", outFall: "往下掉", outFallBig: "掉得多", outSlide: "滑向下一个音",
+    vibTrack: "跟音轨", vibNone: "不揉", vibLight: "轻", vibMid: "中", vibStrong: "强",
+    changedText: "工程文件在别处改过了（agent 改的，或者混音页存的）。这一页上还是旧的音符和歌词。", changedLoad: "重新载入（这里没保存的不要了）", changedKeep: "照样存我的（盖掉那边的改动）", reloaded: "工程在别处改过：已经重新载入。",
+    draftUse: "恢复", draftDrop: "丢掉", draftFound: (when, n) => `${when} 的改动没有保存（${n} 个音符不一样）。要恢复吗？`,
+    draftStale: " 那之后工程文件又改过：恢复会把那时的音符盖上去。", draftBack: "没保存的改动恢复了。⌘Z 回到存盘的那一版。",
+    loadingVoice: "正在准备这个声音…", preparing: "正在渲染…",
+    fill: "按歌词填拼音", filled: (n, extra) => `${n} 个音符按歌词填上了拼音。` + (extra > 0 ? `歌词多出 ${extra} 个字，没有音符可放。` : extra < 0 ? `音符多出 ${-extra} 个，最后那些没动。` : ""),
+    fillNone: "每个音符唱的都已经是它的字。", odd: n => `有 ${n} 个音符唱的不是它那个字的读音（标红）。`, several: "这个字有几种读法：点一个",
+    retry: "重试", bootFailed: "音符没有读出来：",
+    split: "切成两段（一个字唱几个音）· K",
+    noteTitle: "这个音", tSlide: "从上一个音滑进来", tSlideOut: "滑向下一个音", tAccent: "重音", tBreath: "前面留一个气口",
+    tScoop: "从下面滑上来", tFall: "句尾往下掉", tVibrato: "揉音", swUp: "渐强", swDown: "渐弱", swArc: "先强后弱", curveClear: "清掉曲线",
+    semis: v => v ? v.toFixed(1) + " 半音" : "–", vib: v => v < 0 ? "跟音轨" : v === 0 ? "不揉" : v + " 音分",
+    laneTitle: "下面这一条：", laneVel: "力度", laneBend: "弯音", laneSwell: "一个音里的强弱",
+    hintVel: "上下拖", hintBend: "在一个音符的范围里画：上下各两个半音；双击那一段清掉", hintSwell: "在一个音符的范围里画：+4 … −24 dB；双击清掉",
+    play: "播放", stop: "停止", tracksTitle: "唱歌的轨", wordsTitle: "歌词（照音符排的）", render: "保存并渲染整首", mix: "整首",
+    renderingSong: "正在保存并渲染整首…", rendered: (f, s) => `已渲染 ${f}，用了 ${s.toFixed(1)} 秒。在下面播放。`,
+    tips: "点一下音符就唱出来；拖的时候每到一个新位置再唱一下。拖音符：挪位置、改音高。拖右边缘：改长短。双击音符：改这个字的拼音。双击空白：加一个音符。Delete 删除。方向键微调，Shift+←/→ 改长短。点上面的标尺定从哪儿开始放。下面那一条里上下拖是力度。",
+    allText: n => `${n} 个音符，每个都有它的字。双击音符改字。`, noText: (k, n) => `${n} 个音符里有 ${k} 个还没有字（只有读音）：双击音符把字打上。`, wordsLeft: k => `后面的音符不够放：多出来的 ${k} 个字没有放。`,
+    match: n => `${n} 个字，${n} 个音符：每个音符都有它的字。`, mismatch: (w, n) => `歌词 ${w} 个字，唱的音符 ${n} 个：对不上，音符上只显示拼音。`,
+    none: "没有选中音符。", info: (n, name, bar, beat, len, vel) => `${n} · ${name} · 第 ${bar} 小节第 ${beat} 拍 · ${len} 拍 · 力度 ${vel}`, many: k => `选中了 ${k} 个音符`,
+    saved: f => `已保存：${f}`, rendering: "渲染中…", unsaved: "有没保存的改动", sounding: s => `这里显示的是实际唱的音高（工程整体移调 ${s > 0 ? "+" : ""}${s}）` },
+};
+let lang = "en";
+try { lang = localStorage.getItem("muser-lyrics-language") || ((navigator.language || "").startsWith("zh") ? "zh" : "en"); } catch (_) {}
+// 嵌在 muser studio 里：品牌、工程名、语言按钮由外面那一排菜单管；语言跟着外面走
+if (window.parent !== window) {
+  document.documentElement.classList.add("embedded");
+  const asked = new URLSearchParams(location.search).get("lang"); if (asked === "zh" || asked === "en") lang = asked;
+  window.addEventListener("message", e => { const l = e.source === window.parent && e.data && e.data.muserLanguage; if (l === "zh" || l === "en") { lang = l; applyLang(); } });
+}
+const t = (k, ...a) => { const v = I18N[lang][k]; return typeof v === "function" ? v(...a) : v; };
+const $ = id => document.getElementById(id);
+
+let state = null, cur = 0, sel = new Set(), undo = [], dirty = false;
+// 每一轨的静音 / 独奏：唱歌的轨按工程里的序号记，伴奏记在 "backing" 上。有独奏的就只听独奏的。
+let muted = {}, soloed = {}, backing = { state: "rendering" };
+const audible = k => Object.values(soloed).some(Boolean) ? !!soloed[k] : !muted[k];
+let pxBeat = 44, scroll = 0, playhead = 0, audio = null, playFrom = 0, placed = false;
+const ROW = 18, GUT = 46;
+let lo = 48, hi = 72;
+
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
+  if ((r.headers.get("Content-Type") || "").startsWith("application/json")) { const j = await r.json(); if (!r.ok) { const e = new Error(j.error || r.statusText); e.changed = !!j.changed; throw e; } return j; }
+  if (!r.ok) throw new Error(r.statusText);
+  return r;
+}
+const notes = () => state.tracks[cur].notes;
+const snap = () => +$("snap").value;
+const q = v => { const s = snap(); return s ? Math.round(v / s) * s : v; };
+const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const noteName = k => NAMES[((k % 12) + 12) % 12] + (Math.floor(k / 12) - 1);
+const sungChars = line => { const out = []; let sq = 0, rd = 0; for (const c of line) { if (c === "[") sq++; else if (c === "]") sq--; else if (c === "（" || c === "(") rd++; else if (c === "）" || c === ")") rd--; else if (sq > 0 || rd > 0) continue; else if (c.charCodeAt(0) < 128 || /\s/.test(c) || "，。、；：？！…—·「」『』《》“”‘’～".includes(c)) continue; else out.push(c); } return out; };
+
+// ---------- 字写在音符上 ----------
+// 每个音符自己带着它唱的字（note.text，给人看的）和读音（note.lyric，唱出来的）。字跟着音符走：挪、加、删音符，字不会错位；
+// 和声轨的字也是它自己音符上的。歌词框只是照着主唱轨排出来给人看的（标点、分行、段落标记留着），不在那里改字。
+const readingsOf = {};          // 字 → 它的读音（服务那边的字表；多音字有几个）
+const base = l => (l || "").split("@")[0].split(">")[0].replace(/^-\s*/, "").trim().toLowerCase();
+const styleOf = l => (l || "").includes("@") ? "@" + l.split("@").slice(1).join("@") : "";
+const isHan = c => /[\u3400-\u9fff\uf900-\ufaff]/.test(c);
+const isSung = n => typeof n.lyric === "string" && n.lyric !== "_" && n.lyric !== "+";
+async function learn(chars) {
+  const need = [...new Set(chars)].filter(c => c && isHan(c) && !(c in readingsOf)); if (!need.length) return false;
+  need.forEach(c => { readingsOf[c] = []; });       // 先占上，免得同一个字问两回
+  try { const r = await api("/api/pinyin", { text: need.join("") }); r.chars.forEach(c => { readingsOf[c.char] = c.readings; }); return true; }
+  catch (_) { need.forEach(c => delete readingsOf[c]); return false; }
+}
+const leadNotes = () => state.tracks[0].notes.filter(isSung);
+// 歌词（给人看的那一份）里要唱的字，和每个字在文字里的位置
+function sheetChars(text) {
+  const out = []; let at = 0;
+  for (const line of text.split("\n")) { let from = 0; for (const c of sungChars(line)) { const k = line.indexOf(c, from); out.push([c, at + k]); from = k + c.length; } at += line.length + 1; }
+  return out;
+}
+// 读进来的时候做一次：音符上还没有字的，照歌词按顺序对上（字数对得上才对）；别的轨照主唱同一时刻、同一个读音的那个音符
+function seedTexts() {
+  const lead = leadNotes(), chars = sheetChars($("words").value);
+  if (chars.length === lead.length) lead.forEach((n, i) => { if (!n.text) n.text = chars[i][0]; });
+  for (const tr of state.tracks.slice(1)) for (const n of tr.notes) if (!n.text && isSung(n)) { const m = lead.find(x => Math.abs(x.start - n.start) < 0.02 && base(x.lyric) === base(n.lyric)); if (m && m.text) n.text = m.text; }
+}
+// 歌词框照着主唱轨的字改：一样的不动；多了、少了、换了的字就地改，标点和分行留着
+function syncSheet() {
+  const lead = leadNotes(); if (!lead.length || lead.some(n => !n.text)) return;
+  const want = lead.map(n => n.text), box = $("words"), have = sheetChars(box.value);
+  if (have.length === want.length && have.every((h, i) => h[0] === want[i])) return;
+  if (!have.length) {             // 还没有歌词：按气口分行排出来
+    let out = "", prev = null; for (const n of lead) { if (prev && n.start - prev.start - prev.length > 0.4) out += "\n"; out += n.text; prev = n; }
+    box.value = out; return;
+  }
+  const a = have.map(h => h[0]), b = want, n = a.length, m = b.length, L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const text = box.value; let out = "", at = 0, i = 0, j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && a[i] === b[j]) { out += text.slice(at, have[i][1] + a[i].length); at = have[i][1] + a[i].length; i++; j++; }
+    else if (i < n && (j === m || L[i + 1][j] >= L[i][j + 1])) { out += text.slice(at, have[i][1]); at = have[i][1] + a[i].length; i++; }      // 没有了的字：去掉（换字是先去掉、再在原地放新的）
+    else { out += b[j]; j++; }                                                                                                                // 多出来的字：接在前一个字后面
+  }
+  box.value = out + text.slice(at);
+}
+function mapWords() {
+  let missing = 0, odd = 0;
+  state.tracks.forEach((tr, ti) => tr.notes.forEach(n => {
+    n._zi = isSung(n) ? (n.text || "") : ""; n._py = n.text ? readingsOf[n.text] : null;
+    if (ti === 0 && isSung(n) && !n.text) missing++;
+    if (n._py && n._py.length && isSung(n) && !n._py.includes(base(n.lyric))) odd++;
+  }));
+  syncSheet();
+  const lead = leadNotes().length;
+  $("count").textContent = (missing ? t("noText", missing, lead) : t("allText", lead)) + (odd ? t("odd", odd) : "");
+  $("count").className = missing || odd ? "bad" : "";
+  learn(state.tracks.flatMap(tr => tr.notes.map(n => n.text))).then(got => { if (got && state) { mapWords(); draw(); } });
+}
+// 在音符上改字。打汉字：这个音符就唱这个字（读音照字表，多音字取最常见的，可以再点选）；一次打几个字，从这个音符起往后一个音符一个字。
+// 打拼音 / 英文：只改读音（还是这个字的读法就留着字，不是了就只剩读音）；打 "+"：接着唱前面那个字；删空：这个音符不要了。
+// 别的轨上同一时刻、原来唱同一个字的音符（和声）跟着一起改。
+function setWord(note, text, sound) {
+  const old = { text: note.text || "", sound: base(note.lyric) }, at = note.start;
+  if (text) note.text = text; else delete note.text;
+  note.lyric = sound === "+" ? "+" : sound + styleOf(note.lyric);
+  state.tracks.forEach((tr, ti) => { if (ti === cur) return; for (const x of tr.notes) if (Math.abs(x.start - at) < 0.02 && base(x.lyric) === old.sound && (x.text || "") === old.text) { if (text) x.text = text; else delete x.text; x.lyric = sound === "+" ? "+" : sound + styleOf(x.lyric); } });
+}
+async function applyWord(i, v) {
+  const ns = notes(), n = ns[i]; if (!n || v === (n.text || n.lyric || "")) return;
+  remember();
+  if (!v) { state.tracks[cur].notes = ns.filter(x => x !== n); sel.clear(); mapWords(); draw(); return; }
+  const chars = [...v].filter(isHan);
+  if (chars.length) {
+    await learn(chars);
+    const targets = [n, ...ns.slice(i + 1).filter(isSung)]; let extra = 0;
+    chars.forEach((c, k) => {
+      const x = targets[k]; if (!x) { extra++; return; }
+      const rs = readingsOf[c] || [];
+      setWord(x, c, rs.length && !rs.includes(base(x.lyric)) ? rs[0] : (x.lyric === "+" || !x.lyric ? (rs[0] || "la") : base(x.lyric)));
+    });
+    if (extra) say(t("wordsLeft", extra), "err");
+  } else if (v === "+") setWord(n, "", "+");
+  else { const rs = n.text ? readingsOf[n.text] || [] : []; setWord(n, n.text && (!rs.length || rs.includes(base(v))) ? n.text : "", base(v) + styleOf(v)); }
+  mapWords(); draw();
+}
+function range() {
+  const all = state.tracks.flatMap(tr => tr.notes.map(n => n.pitch));
+  lo = Math.min(...all) - 5; hi = Math.max(...all) + 5;
+}
+function fit() {
+  // 标尺、下面那一条的高度是定死的（不从页面上量：页面还藏着的时候量出来是 0，写回去就再也出不来了）
+  for (const [id, h] of [["ruler", 26], ["roll", (hi - lo + 1) * ROW], ["vel", 78]]) { const c = $(id), w = c.clientWidth, d = devicePixelRatio || 1; if (id === "roll") c.style.height = h + "px"; c.width = w * d; c.height = h * d; c.getContext("2d").setTransform(d, 0, 0, d, 0, 0); }
+  // 头一次真的排出来的时候（嵌在别的页面里可能先藏着）：卷帘滚到第一个音那儿
+  if (!placed && state && $("rollWrap").clientHeight > 0) { placed = true; const first = state.tracks[cur].notes[0]; $("rollWrap").scrollTop = Math.max(0, Y(first ? first.pitch : hi) - 120); }
+}
+const X = b => GUT + (b - scroll) * pxBeat, Y = p => (hi - p) * ROW;
+const beatAt = x => scroll + (x - GUT) / pxBeat, pitchAt = y => hi - Math.floor(y / ROW);
+
+function draw() {
+  if (!state) return;
+  const bpb = state.beats_per_bar, W = $("roll").clientWidth;
+  // 标尺
+  let g = $("ruler").getContext("2d"); g.clearRect(0, 0, W, 26); g.font = "11px sans-serif"; g.fillStyle = "#929aae";
+  for (let b = Math.floor(scroll / bpb) * bpb; X(b) < W; b += bpb) { if (X(b) >= GUT - 1) { g.fillRect(X(b), 14, 1, 12); g.fillText(String(Math.round(b / bpb) + 1), X(b) + 4, 12); } }
+  g.fillStyle = "#72e5c2"; g.fillRect(X(playhead) - 1, 0, 2, 26);
+  // 卷帘
+  g = $("roll").getContext("2d"); const H = (hi - lo + 1) * ROW; g.clearRect(0, 0, W, H);
+  for (let p = lo; p <= hi; p++) {
+    const black = [1, 3, 6, 8, 10].includes((p % 12 + 12) % 12);
+    g.fillStyle = black ? "#0b0e17" : "#10131e"; g.fillRect(GUT, Y(p), W, ROW - 1);
+    g.fillStyle = black ? "#60687c" : "#929aae"; g.font = "10px ui-monospace, monospace"; g.fillText(noteName(p), 6, Y(p) + 12);
+  }
+  for (let b = Math.floor(scroll); X(b) < W; b++) { if (X(b) < GUT) continue; const bar = Math.abs(b / bpb - Math.round(b / bpb)) < 1e-6; g.fillStyle = bar ? "#394158" : "#1c2132"; g.fillRect(X(b), 0, 1, H); }
+  // 分两遍画：先画音符的块，再画字和记号——中间插进音高线，线在块上面、字在线上面（不然线从字上穿过去，字看不清）
+  const drawTrack = (tr, ghost, part) => {
+    tr.notes.forEach((n, i) => {
+      const x = X(n.start), w = Math.max(3, n.length * pxBeat - 1), y = Y(n.pitch);
+      if (x + w < GUT || x > W) return;
+      const on = !ghost && sel.has(i);
+      g.globalAlpha = ghost ? 0.28 : 1;
+      if (part === "box") {
+        g.fillStyle = ghost ? "#9588ff" : on ? "#ffc46b" : "#72e5c2";
+        g.beginPath(); g.roundRect(Math.max(x, GUT), y + 1, w - Math.max(0, GUT - x), ROW - 3, 4); g.fill();
+      }
+      if (part === "label" && !ghost && x >= GUT - 2) {
+        const wrong = !ghost && n._py && n._py.length && !n._py.includes(base(n.lyric));        // 唱的不是这个字的读音
+        g.fillStyle = wrong ? "#b3122a" : "#07130f"; const held = n.lyric === "+", zi = held ? "" : n._zi, py = held ? "～" : (n.lyric || "");
+        if (held) {                       // 接着唱前面那个字：和它连一条线
+          const all = tr.notes, k = all.indexOf(n), p = all[k - 1];
+          if (p) { g.strokeStyle = "#72e5c2"; g.lineWidth = 2; g.beginPath(); g.moveTo(X(p.start + p.length) - 1, Y(p.pitch) + ROW / 2); g.lineTo(x + 1, y + ROW / 2); g.stroke(); }
+        }
+        if (zi) { g.font = "600 13px sans-serif"; g.fillText(zi, x + 4, y + 13); if (w > 30 + py.length * 5.5) { g.font = "9.5px ui-monospace, monospace"; g.fillText(py, x + 20, y + 12.5); } }
+        else { g.font = "10.5px ui-monospace, monospace"; g.fillText(py, x + 4, y + 12.5); }
+        // 技法的记号：弯音画成实际的音高走向；滑进 / 滑出、上滑 / 下掉是两头的小斜线；重音、揉音、强弱、气口是小字
+        //（开着音高线的时候，弯音、滑音这几样线上已经看得见，不再画一遍）
+        g.strokeStyle = showPitch ? "transparent" : "#ff7c8b"; g.lineWidth = 1.6; const cy = y + ROW / 2;
+        if (n.bend && n.bend.length) { g.beginPath(); n.bend.forEach(([b, v], k) => { const px = X(n.start + b), py2 = cy - v * ROW; if (k) g.lineTo(px, py2); else g.moveTo(px, py2); }); g.lineTo(x + w, cy - n.bend[n.bend.length - 1][1] * ROW); g.stroke(); }
+        if (n.slide) { g.beginPath(); g.moveTo(x - 7, cy + 6); g.lineTo(x + 1, cy - 2); g.stroke(); }
+        if (n.scoop) { g.beginPath(); g.moveTo(x - 1, cy + 3 + n.scoop * 4); g.quadraticCurveTo(x + 1, cy + 2, x + 6, cy); g.stroke(); }
+        if (n.slide_out) { g.beginPath(); g.moveTo(x + w - 2, cy); g.lineTo(x + w + 7, cy - 6); g.stroke(); }
+        if (n.fall) { g.beginPath(); g.moveTo(x + w - 6, cy); g.quadraticCurveTo(x + w, cy + 1, x + w + 2, cy + 3 + n.fall * 4); g.stroke(); }
+        g.fillStyle = "#ffc46b"; g.font = "bold 10px sans-serif";
+        const marks = (n.accent ? ">" : "") + (n.vibrato != null ? (n.vibrato === 0 ? "—" : "~") : "") + (n.swell && n.swell.length ? "<>" : "");
+        if (marks) g.fillText(marks, x + 2, y - 1);
+        if (n.breath) { g.fillStyle = "#9588ff"; g.fillText("'", x - 6, y + 6); }
+      }
+      g.globalAlpha = 1;
+    });
+  };
+  state.tracks.forEach((tr, i) => { if (i !== cur) drawTrack(tr, true, "box"); });
+  drawTrack(state.tracks[cur], false, "box");
+  if (showPitch) drawPitch(g, state.tracks[cur], W);
+  drawTrack(state.tracks[cur], false, "label");
+  g.fillStyle = "#72e5c2"; g.fillRect(X(playhead) - 1, 0, 2, H);
+  g.fillStyle = "#070910"; g.fillRect(GUT - 1, 0, 1, H);
+  // 下面那一条：力度，或者每个音符范围里的弯音 / 强弱曲线
+  g = $("vel").getContext("2d"); const VH = 78; g.clearRect(0, 0, W, VH); g.fillStyle = "#0c0f18"; g.fillRect(GUT, 0, W, VH);
+  if (lane === "vel") {
+    notes().forEach((n, i) => { const x = X(n.start); if (x < GUT || x > W) return; const h = (n.velocity ?? 0.8) * (VH - 8); g.fillStyle = sel.has(i) ? "#ffc46b" : "#72e5c2"; g.fillRect(x, VH - h, Math.min(9, Math.max(3, n.length * pxBeat - 2)), h); });
+  } else {
+    const zero = laneY(0); g.fillStyle = "#272d40"; g.fillRect(GUT, zero, W, 1);
+    g.fillStyle = "#60687c"; g.font = "10px ui-monospace, monospace"; g.fillText(lane === "bend" ? "+2" : "+4", 6, 12); g.fillText(lane === "bend" ? "−2" : "−24", 6, VH - 4); g.fillText("0", 6, zero + 4);
+    notes().forEach((n, i) => {
+      const x0 = X(n.start), x1 = X(n.start + n.length); if (x1 < GUT || x0 > W) return;
+      g.fillStyle = sel.has(i) ? "rgba(255,196,107,.10)" : "rgba(114,229,194,.06)"; g.fillRect(Math.max(GUT, x0), 0, x1 - Math.max(GUT, x0) - 1, VH);
+      const pts = n[lane], has = pts && pts.length; g.strokeStyle = has ? (sel.has(i) ? "#ffc46b" : "#72e5c2") : "#394158"; g.lineWidth = has ? 2 : 1; g.beginPath();
+      if (has) { g.moveTo(x0, laneY(pts[0][1])); pts.forEach(([b, v]) => g.lineTo(X(n.start + b), laneY(v))); g.lineTo(x1, laneY(pts[pts.length - 1][1])); }
+      else { g.moveTo(x0, zero); g.lineTo(x1, zero); }
+      g.stroke();
+    });
+  }
+  // 状态
+  const picked = [...sel].map(i => notes()[i]).filter(Boolean);
+  if (picked.length === 1) { const n = picked[0], bar = Math.floor(n.start / bpb) + 1, beat = +(n.start - (bar - 1) * bpb + 1).toFixed(2); $("sel").innerHTML = "<b>" + (n._zi ? n._zi + " " : "") + (n.lyric || "–") + "</b> " + t("info", "", noteName(n.pitch), bar, beat, +n.length.toFixed(3), (n.velocity ?? 0.8).toFixed(2)).slice(3); }
+  else $("sel").textContent = picked.length ? t("many", picked.length) : t("none") + (state.transpose ? "  " + t("sounding", state.transpose) : "");
+  $("save").classList.toggle("primary", dirty);
+  syncTech(picked); tellPlayhead();
+}
+// ---------- 嵌在 muser studio 里：光标在哪儿告诉外面（它转给混音页），外面送来的位置照着挪 ----------
+let toldAt = -1, toldTime = 0;
+function tellPlayhead() {
+  if (window.parent === window || !state) return;
+  const now = performance.now(), going = !!audio || !$("mix").paused;
+  if (Math.abs(playhead - toldAt) < 1e-4 || (going && now - toldTime < 300)) return;
+  toldAt = playhead; toldTime = now; window.parent.postMessage({ muserPlayhead: playhead * 60 / state.tempo, playing: going }, "*");
+}
+window.addEventListener("message", e => {
+  if (e.source !== window.parent || !e.data || typeof e.data.muserSeek !== "number" || !state || audio || !$("mix").paused) return;
+  playhead = toldAt = Math.max(0, e.data.muserSeek * state.tempo / 60);
+  const W = $("roll").clientWidth; if (X(playhead) > W - 60 || X(playhead) < GUT) scroll = Math.max(0, playhead - 4);
+  draw();
+});
+
+// ---------- 音高线：这条轨唱出来的音高，照引擎的做法算（换字时滑过去、滑音、上滑 / 下掉、弯音、一个字几个音、揉音） ----------
+let showPitch = true;
+const ease = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+function voiceParams(tr) {
+  const p = tr.params || {}, own = (tr.instrument || "").startsWith("ysvocal:");
+  return { depth: p.vibrato_depth ?? (own ? 28 : 35), rate: p.vibrato_rate ?? 5.6, delay: p.vibrato_delay ?? 0.35, glide: p.glide ?? 0.07 };
+}
+// 一个字一组：它的音符和后面接着唱它的 "+"
+function sungGroups(tr) { const out = []; for (const n of tr.notes) { if (n.lyric === "+" && out.length) out[out.length - 1].push(n); else out.push([n]); } return out; }
+function groupPitch(groups, gi, vp, spb) {
+  const grp = groups[gi], head = grp[0], last = grp[grp.length - 1], start = head.start, end = last.start + last.length, len = end - start;
+  const prev = groups[gi - 1], next = groups[gi + 1], pl = prev && prev[prev.length - 1];
+  const joined = pl && (start - pl.start - pl.length) * spb < 0.15;
+  const cameFrom = pl ? (pl.slide_out ? head.pitch : pl.pitch) : head.pitch;
+  let bend = head.bend && head.bend.length ? head.bend : null; const fall = last.fall || 0;
+  if (!bend && (head.scoop || fall)) {
+    const into = Math.min(0.12 / spb, len * 0.4), out = Math.min(0.15 / spb, len * 0.4);
+    bend = [[0, -(head.scoop || 0)], [into, 0]]; if (fall) { bend.push([Math.max(len - out, into), 0]); bend.push([len, -fall]); }
+  }
+  const depth = head.vibrato ?? vp.depth;
+  const outLen = last.slide_out && next ? Math.min(0.35, (next[0].start - last.start) * spb * 0.4) : 0;
+  return b => {
+    let k = 0; while (k + 1 < grp.length && grp[k + 1].start <= b) k++;
+    const n = grp[k], from = k ? grp[k - 1].pitch : (joined ? cameFrom : n.pitch), dur = n.slide ? Math.min(0.4, n.length * spb / 2) : vp.glide;
+    let p = from + (n.pitch - from) * ease((b - n.start) * spb / Math.max(dur, 1e-3));
+    if (outLen) p += (next[0].pitch - last.pitch) * ease(1 - (next[0].start - b) * spb / outLen);
+    if (bend) { const x = b - start; let v = bend[bend.length - 1][1]; if (x <= bend[0][0]) v = bend[0][1]; else for (let i = 1; i < bend.length; i++) if (x <= bend[i][0]) { const [x0, v0] = bend[i - 1], [x1, v1] = bend[i]; v = v0 + (v1 - v0) * (x - x0) / Math.max(1e-9, x1 - x0); break; } p += v; }
+    const t = (b - start) * spb - vp.delay;
+    if (depth > 0 && t > 0) p += depth / 100 * Math.min(1, t / 0.3) * Math.sin(2 * Math.PI * vp.rate * t);
+    return p;
+  };
+}
+function drawPitch(g, tr, W) {
+  const spb = 60 / state.tempo, vp = voiceParams(tr), groups = sungGroups(tr), step = Math.max(0.012 / spb, 2 / pxBeat);
+  g.save(); g.beginPath(); g.rect(GUT, 0, W - GUT, (hi - lo + 1) * ROW); g.clip();
+  g.lineWidth = 1.4; g.lineJoin = "round"; g.strokeStyle = "rgba(255,255,255,.95)"; g.shadowColor = "rgba(0,40,30,.9)"; g.shadowBlur = 3;
+  groups.forEach((grp, gi) => {
+    const a = grp[0].start, e = grp[grp.length - 1].start + grp[grp.length - 1].length;
+    if (X(e) < GUT || X(a) > W) return;
+    const f = groupPitch(groups, gi, vp, spb); g.beginPath();
+    for (let b = a, first = true; b <= e + 1e-9; b += step, first = false) { const y = (hi - f(Math.min(b, e))) * ROW + ROW / 2; if (first) g.moveTo(X(b), y); else g.lineTo(X(b), y); }
+    g.stroke();
+  });
+  g.restore();
+}
+$("pitchBtn").onclick = () => { showPitch = !showPitch; $("pitchBtn").classList.toggle("on", showPitch); draw(); };
+
+// ---------- 这个音的技法 ----------
+let lane = "vel";
+const laneY = v => lane === "bend" ? 6 + (2 - v) / 4 * 66 : 6 + (4 - v) / 28 * 66;
+const laneV = y => lane === "bend" ? Math.max(-2, Math.min(2, 2 - (y - 6) / 66 * 4)) : Math.max(-24, Math.min(4, 4 - (y - 6) / 66 * 28));
+const pickedNotes = () => [...sel].map(i => notes()[i]).filter(Boolean);
+function syncTech(picked) {
+  const box = $("tech"); box.classList.toggle("off", !picked.length); const n = picked[0] || {};
+  paintPresets(picked);
+  box.querySelectorAll("input[type=checkbox]").forEach(c => { c.checked = !!n[c.dataset.k]; });
+  box.querySelectorAll("input[type=range]").forEach(r => { const k = r.dataset.k, v = k === "vibrato" ? (n.vibrato == null ? -1 : n.vibrato) : (n[k] || 0); if (document.activeElement !== r) r.value = v; r.nextElementSibling.textContent = k === "vibrato" ? t("vib", +r.value) : t("semis", +r.value); });
+}
+function setTech(k, v) {
+  const picked = pickedNotes(); if (!picked.length) return; remember();
+  for (const n of picked) { if (v === false || v == null || (v === 0 && k !== "vibrato")) delete n[k]; else n[k] = v; }
+  draw();
+}
+document.querySelectorAll("#tech input[type=checkbox]").forEach(c => c.addEventListener("change", () => { setTech(c.dataset.k, c.checked); c.blur(); if (pickedNotes()[0]) sing(pickedNotes()[0]); }));
+document.querySelectorAll("#tech input[type=range]").forEach(r => {
+  r.addEventListener("input", () => { r.nextElementSibling.textContent = r.dataset.k === "vibrato" ? t("vib", +r.value) : t("semis", +r.value); });
+  r.addEventListener("change", () => { const v = +r.value; setTech(r.dataset.k, r.dataset.k === "vibrato" ? (v < 0 ? null : v) : v); r.blur(); if (pickedNotes()[0]) sing(pickedNotes()[0]); });
+});
+// 一个字唱几个音：把音符从中间切开（吸附到格子上），后一段的歌词是 "+"——接着唱这个字，可以拖到别的音高。
+// 句尾往下掉、滑向下一个音跟着最后一段走；曲线留在前一段。
+function split() {
+  const picked = pickedNotes(); if (!picked.length) return; remember(); const made = [];
+  for (const n of picked) {
+    const s = snap() || 0.25; let at = Math.round(n.length / 2 / s) * s; if (at < s) at = n.length / 2;
+    if (at <= 0.01 || n.length - at <= 0.01) continue;
+    const b = { pitch: n.pitch, start: +(n.start + at).toFixed(4), length: +(n.length - at).toFixed(4), velocity: n.velocity, lyric: "+" };
+    for (const k of ["fall", "slide_out"]) if (n[k]) { b[k] = n[k]; delete n[k]; }
+    n.length = +at.toFixed(4); notes().push(b); made.push(b);
+  }
+  sortNotes(); sel = new Set(made.map(b => notes().indexOf(b))); mapWords(); draw(); if (made[0]) sing(made[0]);
+}
+$("split").onclick = split;
+// 预设：一个名字带出一组数。进入（怎么到这个音）、收尾（怎么离开）、揉音。当前是哪个就亮哪个。
+const PRESETS = {
+  pIn: [["inPlain", { slide: null, scoop: null }], ["inSlide", { slide: true, scoop: null }], ["inScoop", { slide: null, scoop: 0.7 }], ["inScoopBig", { slide: null, scoop: 1.5 }]],
+  pOut: [["outPlain", { fall: null, slide_out: null }], ["outFall", { fall: 1, slide_out: null }], ["outFallBig", { fall: 2, slide_out: null }], ["outSlide", { fall: null, slide_out: true }]],
+  pVib: [["vibTrack", { vibrato: null }], ["vibNone", { vibrato: 0 }], ["vibLight", { vibrato: 15 }], ["vibMid", { vibrato: 30 }], ["vibStrong", { vibrato: 50 }]],
+};
+const presetOn = (n, set) => Object.entries(set).every(([k, v]) => v == null ? (n[k] == null || n[k] === false || (n[k] === 0 && k !== "vibrato")) : n[k] === v);
+function paintPresets(picked) {
+  const n = picked[0];
+  for (const [id, list] of Object.entries(PRESETS)) {
+    const box = $(id); box.innerHTML = "";
+    for (const [name, set] of list) {
+      const b = document.createElement("button"); b.textContent = t(name); if (n && presetOn(n, set)) b.classList.add("on");
+      b.onclick = () => { const ps = pickedNotes(); if (!ps.length) return; remember(); for (const x of ps) for (const [k, v] of Object.entries(set)) { if (v == null) delete x[k]; else x[k] = v; } draw(); sing(ps[0]); };
+      box.appendChild(b);
+    }
+  }
+}
+const swellOf = (kind, d) => kind === "up" ? [[0, -9], [d * 0.8, 0]] : kind === "down" ? [[0, 0], [d * 0.35, 0], [d * 0.95, -12]] : [[0, -6], [d * 0.4, 0], [d * 0.95, -12]];
+for (const [id, kind] of [["swUp", "up"], ["swDown", "down"], ["swArc", "arc"]]) $(id).onclick = () => { const picked = pickedNotes(); if (!picked.length) return; remember(); picked.forEach(n => { n.swell = swellOf(kind, n.length).map(([b, v]) => [+b.toFixed(3), v]); }); setLane("swell"); };
+$("curveClear").onclick = () => { const picked = pickedNotes(); if (!picked.length) return; remember(); picked.forEach(n => { delete n.bend; delete n.swell; }); draw(); };
+function setLane(k) { lane = k; document.querySelectorAll("#laneBar button").forEach(b => b.classList.toggle("on", b.dataset.lane === k)); $("laneHint").textContent = t(k === "vel" ? "hintVel" : k === "bend" ? "hintBend" : "hintSwell"); $("vel").style.cursor = k === "vel" ? "ns-resize" : "crosshair"; draw(); }
+document.querySelectorAll("#laneBar button").forEach(b => { b.onclick = () => setLane(b.dataset.lane); });
+// 曲线：在一个音符的范围里画。音符分成几格（四分之一拍一格，2–16 格），拖到哪一格就把那一格定到手的高度。
+const valueAt = (pts, b) => { if (!pts || !pts.length) return 0; if (b <= pts[0][0]) return pts[0][1]; for (let k = 1; k < pts.length; k++) if (b <= pts[k][0]) return pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * (b - pts[k - 1][0]) / Math.max(1e-9, pts[k][0] - pts[k - 1][0]); return pts[pts.length - 1][1]; };
+let stroke = null;
+function noteUnder(x) { const b = beatAt(x); return notes().find(n => b >= n.start && b <= n.start + n.length); }
+function drawCurve(e) {
+  const [x, y] = pos(e, $("vel")), n = stroke.n, K = stroke.K;
+  const k = Math.max(0, Math.min(K, Math.round((beatAt(x) - n.start) / n.length * K))), v = +laneV(y).toFixed(lane === "bend" ? 2 : 1);
+  // 划过去的格子都定下来；起笔的那一格留着起笔时的高度
+  const L = stroke.last, from = L == null || L === k ? k : L < k ? L + 1 : k, to = L == null || L === k ? k : L < k ? k : L - 1;
+  for (let i = from; i <= to; i++) stroke.vals[i] = v;
+  stroke.last = k; n[lane] = stroke.vals.map((val, i) => [+(i * n.length / K * 0.999).toFixed(3), val]); draw();
+}
+function startCurve(e) {
+  const [x] = pos(e, $("vel")), n = noteUnder(x); if (!n) return;
+  remember(); sel = new Set([notes().indexOf(n)]);
+  const K = Math.max(2, Math.min(16, Math.round(n.length / 0.25)));
+  stroke = { n, K, last: null, vals: Array.from({ length: K + 1 }, (_, i) => valueAt(n[lane], i * n.length / K)) };
+  drawCurve(e);
+}
+function endCurve() {
+  if (!stroke) return; const n = stroke.n;
+  if (n[lane] && n[lane].every(p => Math.abs(p[1]) < 0.05)) delete n[lane];      // 画平了就是没有
+  stroke = null; draw(); sing(n);
+}
+function render() {
+  $("song").textContent = state.name || state.file.split("/").pop();
+  const box = $("tracks"); box.innerHTML = "";
+  const row = (key, label, pick) => {
+    const r = document.createElement("div"); r.className = "trk" + (audible(key) ? "" : " silent");
+    const b = document.createElement("button"); b.className = "name" + (pick ? "" : " plain"); b.textContent = label; if (pick) { if (state.tracks[cur].index === key) b.classList.add("on"); b.onclick = pick; } r.appendChild(b);
+    for (const [cls, letter, store, tip] of [["m", "M", muted, "muteTip"], ["s", "S", soloed, "soloTip"]]) {
+      const x = document.createElement("button"); x.className = `ms ${cls}` + (store[key] ? " on" : ""); x.textContent = letter; x.title = t(tip);
+      x.onclick = () => { store[key] = !store[key]; render(); }; r.appendChild(x);
+    }
+    box.appendChild(r); return r;
+  };
+  state.tracks.forEach((tr, i) => row(tr.index, `${tr.name || "track " + tr.index} · ${tr.notes.length}`, () => { cur = i; sel.clear(); render(); }));
+  if (backing.state !== "none") {
+    const r = row("backing", t("backing"), null);
+    if (backing.state === "ready") { const again = document.createElement("button"); again.className = "ms"; again.textContent = "↻"; again.title = t("backingAgain"); again.onclick = async () => { backing = await api("/api/backing", {}); render(); watchBacking(); }; r.appendChild(again); }
+    else { const n = document.createElement("div"); n.className = "note"; n.textContent = backing.state === "rendering" ? t("backingRendering") : t("backingFailed", backing.error || ""); box.appendChild(n); }
+  }
+  $("play-label").textContent = t(audio ? "stop" : "play");
+  mapWords(); fit(); draw();
+}
+function applyLang() {
+  document.documentElement.lang = lang === "zh" ? "zh-CN" : "en"; document.title = lang === "zh" ? "muser · 唱词编辑" : "muser lyrics · Editor";
+  document.querySelectorAll("[data-i18n]").forEach(e => { e.textContent = t(e.dataset.i18n); });
+  $("language").textContent = lang === "zh" ? "English" : "中文"; $("laneHint").textContent = t(lane === "vel" ? "hintVel" : lane === "bend" ? "hintBend" : "hintSwell"); if (state) render();
+}
+$("language").onclick = () => { lang = lang === "zh" ? "en" : "zh"; try { localStorage.setItem("muser-lyrics-language", lang); } catch (_) {} applyLang(); };
+
+// ---------- 改动 ----------
+function remember() { undo.push(JSON.stringify(state.tracks.map(tr => tr.notes))); if (undo.length > 200) undo.shift(); dirty = true; }
+function back() { const s = undo.pop(); if (!s) return; JSON.parse(s).forEach((n, i) => { state.tracks[i].notes = n; }); sel.clear(); mapWords(); draw(); }
+function sortNotes() { const picked = new Set([...sel].map(i => notes()[i])); notes().sort((a, b) => a.start - b.start); sel = new Set(notes().map((n, i) => picked.has(n) ? i : -1).filter(i => i >= 0)); }
+function hit(x, y) {
+  const ns = notes();
+  for (let i = ns.length - 1; i >= 0; i--) { const n = ns[i], x0 = X(n.start), w = Math.max(3, n.length * pxBeat - 1); if (x >= x0 && x <= x0 + w && y >= Y(n.pitch) && y < Y(n.pitch) + ROW) return { i, edge: x > x0 + w - 7 && w > 12 }; }
+  return null;
+}
+// 点一下、拖到新位置：把这个音唱出来（最多一拍半）。前一声还没完就掐掉。
+let blip = null, blipSeq = 0;
+async function sing(n) {
+  if (audio || blocked) return;           // 正在播放一段、正在准备声音的时候不插进来
+  const seq = ++blipSeq;
+  try {
+    // 滑进来 / 滑出去要连着旁边那个音才听得出来；带曲线的音唱完整（最多四拍）
+    const all = notes(); let i = all.indexOf(n), group = [n]; let from = n.start, to = n.start + Math.min(n.length, (n.bend || n.swell || n.fall) ? 4 : 1.5);
+    // 一个字唱几个音（后面是 "+"）：从这个字的头唱到最后一段
+    let a = i, b = i; while (a > 0 && all[a].lyric === "+") a--; while (all[b + 1] && all[b + 1].lyric === "+") b++;
+    if (b > a) { group = all.slice(a, b + 1); n = all[a]; i = a; from = n.start; to = Math.min(all[b].start + all[b].length, from + 8); }
+    const prev = all[a - 1], next = all[b + 1];
+    if (n.slide && prev && n.start - (prev.start + prev.length) < 0.5) { group.unshift(prev); from = Math.max(prev.start, n.start - 1); }
+    if (n.slide_out && next && next.start - (n.start + n.length) < 0.5) { group.push(next); from = Math.max(from, n.start + n.length - 1.5); to = next.start + Math.min(next.length, 1); }
+    const r = await api("/api/preview", { from, to, voice: $("voice").value, tracks: [{ index: state.tracks[cur].index, notes: group.map(strip) }] });
+    const url = URL.createObjectURL(await r.blob());
+    if (seq !== blipSeq) return;          // 又挪了：只唱最新的
+    if (blip) blip.pause();
+    blip = new Audio(url); blip.play().catch(() => {});
+  } catch (_) {}
+}
+let drag = null;
+const pos = (e, c) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+$("roll").addEventListener("mousedown", e => {
+  const [x, y] = pos(e, $("roll")); const h = hit(x, y); closeEdit();
+  if (!h) { if (!e.shiftKey) sel.clear(); playhead = Math.max(0, q(beatAt(x))); draw(); return; }
+  if (e.shiftKey) { sel.has(h.i) ? sel.delete(h.i) : sel.add(h.i); } else if (!sel.has(h.i)) { sel = new Set([h.i]); }
+  sing(notes()[h.i]);
+  drag = { x, y, edge: h.edge, moved: false, heard: "", orig: [...sel].map(i => ({ n: notes()[i], start: notes()[i].start, length: notes()[i].length, pitch: notes()[i].pitch })), before: JSON.stringify(state.tracks.map(tr => tr.notes)) };
+  draw();
+});
+window.addEventListener("mousemove", e => {
+  const [x, y] = pos(e, $("roll"));
+  if (!drag) { const h = state && hit(x, y); $("roll").style.cursor = h ? (h.edge ? "ew-resize" : "grab") : "default"; return; }
+  const db = (x - drag.x) / pxBeat, dp = -Math.round((y - drag.y) / ROW);
+  if (Math.abs(x - drag.x) + Math.abs(y - drag.y) > 3) drag.moved = true;
+  for (const o of drag.orig) {
+    if (drag.edge) o.n.length = Math.max(snap() || 0.125, q(o.start + o.length + db) - o.start);
+    else { o.n.start = Math.max(0, q(o.start + db)); o.n.pitch = Math.max(0, Math.min(127, o.pitch + dp)); }
+  }
+  // 到了一个新位置（音高、起点或长短变了）：唱一下拖着的头一个音
+  const lead = drag.orig[0].n, where = `${lead.pitch}/${lead.start}/${lead.length}`;
+  if (drag.moved && where !== drag.heard) { drag.heard = where; sing(lead); }
+  draw();
+});
+window.addEventListener("mouseup", () => { endCurve(); if (drag && drag.moved) { undo.push(drag.before); dirty = true; sortNotes(); mapWords(); draw(); } drag = null; vdrag = false; });
+$("roll").addEventListener("dblclick", e => {
+  const [x, y] = pos(e, $("roll")); const h = hit(x, y);
+  if (h) return openEdit(h.i);
+  remember(); const n = { pitch: pitchAt(y), start: Math.max(0, q(beatAt(x))), length: snap() ? Math.max(1, snap()) : 1, velocity: 0.75, lyric: "la" };
+  notes().push(n); sel = new Set([notes().length - 1]); sortNotes(); mapWords(); draw(); openEdit([...sel][0]);
+});
+function openEdit(i) {
+  const n = notes()[i], e = $("edit"), r = $("roll").getBoundingClientRect(), s = $("stage").getBoundingClientRect();
+  e.style.left = Math.max(GUT, X(n.start)) + "px"; e.style.top = (r.top - s.top + Y(n.pitch) - 4) + "px"; e.style.display = "block"; e.value = n.text || n.lyric || ""; e.dataset.i = i; e.focus(); e.select();
+  // 多音字：几种读法列在下面，点一个就是它
+  const alt = $("editAlt"); alt.innerHTML = "";
+  if (n._py && n._py.length > 1) {
+    alt.title = t("several");
+    for (const r of n._py) { const b = document.createElement("button"); b.textContent = r; if (r === base(n.lyric)) b.classList.add("on"); b.onmousedown = ev => { ev.preventDefault(); e.value = r; closeEdit(true); }; alt.appendChild(b); }
+    alt.style.left = e.style.left; alt.style.top = (parseFloat(e.style.top) + 30) + "px"; alt.style.display = "flex";
+  } else alt.style.display = "none";
+}
+function closeEdit(commit) {
+  const e = $("edit"); if (e.style.display !== "block") return; e.style.display = "none"; $("editAlt").style.display = "none";
+  if (commit) applyWord(+e.dataset.i, e.value.trim());
+  draw();
+}
+$("edit").addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") closeEdit(true); else if (e.key === "Escape") closeEdit(false); });
+$("edit").addEventListener("blur", () => closeEdit(true));
+let vdrag = false;
+function setVel(e) { const [x, y] = pos(e, $("vel")); const ns = notes(); let best = -1, d = 1e9; ns.forEach((n, i) => { const dx = Math.abs(X(n.start) + 4 - x); if (dx < d) { d = dx; best = i; } }); if (best < 0 || d > 14) return; const v = Math.max(0.05, Math.min(1, 1 - (y - 4) / 70)); (sel.has(best) ? [...sel] : [best]).forEach(i => { ns[i].velocity = +v.toFixed(2); }); draw(); }
+$("vel").addEventListener("mousedown", e => { if (lane !== "vel") return startCurve(e); remember(); vdrag = true; setVel(e); });
+$("vel").addEventListener("mousemove", e => { if (stroke) drawCurve(e); else if (vdrag) setVel(e); });
+$("vel").addEventListener("dblclick", e => { if (lane === "vel") return; const [x] = pos(e, $("vel")), n = noteUnder(x); if (n && n[lane]) { remember(); delete n[lane]; draw(); } });
+$("ruler").addEventListener("mousedown", e => { const [x] = pos(e, $("ruler")); playhead = Math.max(0, q(beatAt(x))); draw(); });
+$("stage").addEventListener("wheel", e => {
+  e.preventDefault();
+  if (e.ctrlKey || e.metaKey) { const [x] = pos(e, $("roll")), b = beatAt(x); pxBeat = Math.max(12, Math.min(160, pxBeat * (e.deltaY < 0 ? 1.12 : 0.89))); scroll = Math.max(0, b - (x - GUT) / pxBeat); }
+  else if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) scroll = Math.max(0, scroll + (e.deltaX || e.deltaY) / pxBeat);
+  else { $("rollWrap").scrollTop += e.deltaY; return; }
+  draw();
+}, { passive: false });
+$("zoomIn").onclick = () => { pxBeat = Math.min(160, pxBeat * 1.25); draw(); };
+$("zoomOut").onclick = () => { pxBeat = Math.max(12, pxBeat / 1.25); draw(); };
+$("undo").onclick = back;
+// 伴奏在后台渲染：好了以前每秒问一次
+async function watchBacking() {
+  try { backing = await api("/api/backing"); } catch (_) { return; }
+  if (state) render();
+  if (backing.state === "rendering") setTimeout(watchBacking, 1000);
+}
+// ---------- 试听、保存 ----------
+const strip = n => Object.fromEntries(Object.entries(n).filter(([k]) => !k.startsWith("_")));
+const say = (text, cls) => { $("msg").textContent = text; $("msg").className = cls || ""; };
+// 挡住页面：换声音、等一段试听渲染出来的时候不让再操作（不然多按几下空格就是好几遍重叠着放）。
+// 很快就好的（内置歌声几十毫秒）不闪那一下：等过了 `after` 毫秒还没好才盖上去；这期间按键、点击一样不算。
+let blocked = 0, busyTimer = null;
+function block(text, after = 250) { blocked++; clearTimeout(busyTimer); busyTimer = setTimeout(() => { if (blocked) { $("busyText").textContent = text; $("busy").hidden = false; } }, after); }
+function unblock() { blocked = Math.max(0, blocked - 1); if (!blocked) { clearTimeout(busyTimer); $("busy").hidden = true; } }
+// 换声音：先让它唱一个音把声音备好（录的音源头一回要读进来，几秒钟），备好之前挡着
+$("voice").onchange = async () => {
+  $("voice").blur(); if (audio) stop();
+  const n = notes().find(x => x.lyric && x.lyric !== "+"); if (!n) return;
+  block(t("loadingVoice"), 0);
+  try { await api("/api/preview", { from: n.start, to: n.start + Math.min(n.length, 1), voice: $("voice").value, tracks: [{ index: state.tracks[cur].index, notes: [strip(n)] }] }); say(""); }
+  catch (e) { say(e.message, "err"); }
+  unblock();
+};
+async function play() {
+  if (blocked) return;
+  if (audio) return stop();
+  if (!$("mix").paused) return $("mix").pause();
+  const picked = [...sel].map(i => notes()[i]), bpb = state.beats_per_bar;
+  const from = picked.length ? Math.floor(Math.min(...picked.map(n => n.start)) / bpb) * bpb : Math.floor(playhead / bpb + 1e-6) * bpb;
+  const to = picked.length > 1 ? Math.ceil(Math.max(...picked.map(n => n.start + n.length)) / bpb) * bpb + bpb : from + 8 * bpb;
+  const order = state.tracks.map((_, i) => i).filter(i => audible(state.tracks[i].index));
+  say(t("rendering")); block(t("preparing"));
+  try {
+    const r = await api("/api/preview", { from, to, voice: $("voice").value, backing: audible("backing") && backing.state === "ready", tracks: order.map(i => ({ index: state.tracks[i].index, notes: state.tracks[i].notes.map(strip) })) });
+    audio = new Audio(URL.createObjectURL(await r.blob())); playFrom = from; say("");
+    audio.onended = stop; await audio.play(); $("play-label").textContent = t("stop"); tick();
+  } catch (e) { audio = null; say(e.message, "err"); }
+  unblock();
+}
+function stop() { if (audio) { audio.pause(); audio = null; } $("play-label").textContent = t("play"); draw(); }
+function tick() { if (!audio) return; playhead = playFrom + audio.currentTime * state.tempo / 60; const W = $("roll").clientWidth; if (X(playhead) > W - 60) scroll = playhead - 2; draw(); requestAnimationFrame(tick); }
+$("play").onclick = play;
+// 倒带：停下正在放的（一段、整首都算），光标和卷帘回到最开头
+function rewind() {
+  if (audio) stop();
+  const m = $("mix"); if (!m.paused) m.pause(); if (m.readyState) m.currentTime = 0;
+  playhead = 0; scroll = 0; sel.clear(); draw();
+}
+$("rewind").onclick = rewind;
+// 工程文件在别处改过（这一页读进来以后）：没有没保存的改动就悄悄重新读；有的话问一句，不把那边的改动盖掉
+async function reloadState(quiet) {
+  const keep = cur; state = await api("/api/state"); cur = Math.min(keep, state.tracks.length - 1); $("words").value = state.words || "";
+  seedTexts(); sel.clear(); dirty = false; draftSent = ""; undo = []; $("changedBar").hidden = true; range(); render(); if (!quiet) say(t("reloaded"), "ok");
+}
+setInterval(async () => {
+  if (!state || !$("changedBar").hidden) return;
+  try { const m = (await api("/api/modified")).modified; if (m && m !== state.modified) { if (dirty) $("changedBar").hidden = false; else await reloadState(); } } catch (_) {}
+}, 4000);
+$("changedLoad").onclick = () => { api("/api/draft", {}).catch(() => {}); reloadState().catch(e => say(e.message, "err")); };
+$("changedKeep").onclick = () => { $("changedBar").hidden = true; save(true); };
+async function save(force) {
+  try {
+    const s = await api("/api/save", { words: $("words").value, modified: state.modified, force: force === true, tracks: state.tracks.map(tr => ({ index: tr.index, notes: tr.notes.map(strip) })) });
+    const keep = cur; state = s; cur = Math.min(keep, state.tracks.length - 1); seedTexts(); sel.clear(); dirty = false; draftSent = ""; undo = []; say(t("saved", s.file.split("/").pop() + " + " + s.lyric_file.split("/").pop()), "ok"); render();
+  } catch (e) { if (e.changed) $("changedBar").hidden = false; else say(e.message, "err"); }
+}
+$("save").onclick = () => save();
+async function renderSong() {
+  const b = $("renderBtn"); b.disabled = true; say(t("renderingSong"));
+  try {
+    await save(); if (dirty) throw new Error($("msg").textContent);
+    const r = await api("/api/render", {});
+    say(t("rendered", r.file.split("/").pop(), r.seconds), "ok"); showMix(true);
+  } catch (e) { say(e.message, "err"); }
+  b.disabled = false;
+}
+function showMix(play) {
+  $("mixbar").hidden = false; $("mixfile").textContent = state.mix_file.split("/").pop();
+  const a = $("mix"), at = playhead * 60 / state.tempo; a.src = "/api/mix.wav?t=" + Date.now();
+  if (play) { a.addEventListener("loadedmetadata", () => { a.currentTime = Math.max(0, at - 1); a.play().catch(() => {}); }, { once: true }); a.load(); }
+}
+$("renderBtn").onclick = renderSong;
+// 整首在放的时候，卷帘上的光标跟着走
+$("mix").addEventListener("timeupdate", () => { if ($("mix").paused || audio) return; playhead = $("mix").currentTime * state.tempo / 60; const W = $("roll").clientWidth; if (X(playhead) > W - 60 || X(playhead) < GUT) scroll = Math.max(0, playhead - 2); draw(); });
+document.addEventListener("keydown", e => {
+  if (blocked) { e.preventDefault(); e.stopPropagation(); return; }      // 正在准备声音 / 渲染：按键不算
+  if (e.target === $("edit")) return;
+  const typing = e.target === $("words");
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); return save(); }
+  if (typing) return;
+  if (e.code === "Space") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) play(); return; }
+  if (e.key === "Home" && e.target !== $("words") && e.target !== $("edit")) { e.preventDefault(); rewind(); return; }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); return back(); }
+  if (e.target.tagName === "SELECT") return;
+  const ns = notes(), picked = [...sel].map(i => ns[i]), s = snap() || 0.25;
+  if ((e.key === "k" || e.key === "K") && !e.metaKey && !e.ctrlKey && picked.length) { e.preventDefault(); split(); return; }
+  if ((e.key === "Delete" || e.key === "Backspace") && picked.length) { e.preventDefault(); remember(); state.tracks[cur].notes = ns.filter(n => !picked.includes(n)); sel.clear(); mapWords(); draw(); }
+  else if (e.key === "Enter" && picked.length === 1) { e.preventDefault(); openEdit([...sel][0]); }
+  else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) && picked.length) {
+    e.preventDefault(); remember();
+    for (const n of picked) {
+      if (e.key === "ArrowUp") n.pitch = Math.min(127, n.pitch + 1); else if (e.key === "ArrowDown") n.pitch = Math.max(0, n.pitch - 1);
+      else if (e.shiftKey) n.length = Math.max(s, n.length + (e.key === "ArrowRight" ? s : -s));
+      else n.start = Math.max(0, n.start + (e.key === "ArrowRight" ? s : -s));
+    }
+    sortNotes(); mapWords(); draw(); sing(picked[0]);
+  }
+}, true);
+document.addEventListener("keyup", e => { if (e.code === "Space" && e.target !== $("words") && e.target !== $("edit")) { e.preventDefault(); e.stopPropagation(); } }, true);
+window.addEventListener("resize", () => { fit(); draw(); });
+// 页面从藏着变成显示（嵌在 muser studio 里切过来）、左右栏变宽变窄：重新量一遍再画
+if (window.ResizeObserver) new ResizeObserver(() => { if (state) { fit(); draw(); } }).observe($("stage"));
+window.addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+// ---------- 没保存的改动：隔几秒交给服务存一份；下次打开这个工程时问要不要恢复 ----------
+let draftSent = "";
+const draftBody = () => JSON.stringify({ words: $("words").value, tracks: state.tracks.map(tr => ({ index: tr.index, notes: tr.notes.map(strip) })) });
+setInterval(async () => {
+  if (!state || !dirty) return; const body = draftBody(); if (body === draftSent) return; draftSent = body;
+  try { await api("/api/draft", { modified: state.modified, at: Date.now(), ...JSON.parse(body) }); } catch (_) { draftSent = ""; }
+}, 3000);
+async function offerDraft() {
+  let d; try { d = (await api("/api/draft")).draft; } catch (_) { return; }
+  if (!d || !Array.isArray(d.tracks)) return;
+  let differ = d.words !== ($("words").value) ? 1 : 0;
+  const norm = v => typeof v === "number" ? +v.toFixed(5) : Array.isArray(v) ? v.map(norm) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, norm(v[k])])) : v;
+  for (const dt of d.tracks) { const tr = state.tracks.find(x => x.index === dt.index); if (!tr) continue; const a = tr.notes.map(n => JSON.stringify(norm(strip(n)))), b = dt.notes.map(n => JSON.stringify(norm(n))); differ += Math.max(0, a.length - b.length) + b.filter(x => !a.includes(x)).length; }
+  if (!differ) { api("/api/draft", {}).catch(() => {}); return; }
+  $("draftText").textContent = t("draftFound", new Date(d.at || Date.now()).toLocaleString(), differ) + (d.modified !== state.modified ? t("draftStale") : "");
+  $("draftBar").hidden = false;
+  $("draftUse").onclick = () => {
+    remember(); for (const dt of d.tracks) { const tr = state.tracks.find(x => x.index === dt.index); if (tr) tr.notes = dt.notes; }
+    if (typeof d.words === "string") $("words").value = d.words;
+    seedTexts(); sel.clear(); $("draftBar").hidden = true; sortNotes(); range(); mapWords(); fit(); draw(); say(t("draftBack"), "ok");
+  };
+  $("draftDrop").onclick = () => { $("draftBar").hidden = true; api("/api/draft", {}).catch(() => {}); };
+}
+// 读工程：读不出来（比如正好赶上别的页面在写这个文件）隔一会儿再试，试几次还不行就把原因写在页面上，给一个"重试"
+async function boot() {
+  $("bootErr").hidden = true; let last = null;
+  for (let k = 0; k < 4; k++) {
+    try {
+      state = await api("/api/state"); $("words").value = state.words || ""; range(); applyLang(); watchBacking();
+      const first = state.tracks[0].notes[0]; if (first) { scroll = Math.max(0, Math.floor(first.start / state.beats_per_bar) * state.beats_per_bar - state.beats_per_bar); playhead = Math.floor(first.start / state.beats_per_bar) * state.beats_per_bar; }
+      if (state.mix_exists) showMix(false);
+      seedTexts(); placed = false; render(); offerDraft(); return;
+    } catch (e) { last = e; state = null; await new Promise(r => setTimeout(r, 500)); }
+  }
+  $("bootErr").hidden = false; $("bootErrText").textContent = t("bootFailed") + (last ? last.message : "");
+}
+$("bootRetry").onclick = boot;
+boot();
+</script>
+</body>
+</html>

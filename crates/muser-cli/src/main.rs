@@ -14,11 +14,14 @@
 mod clipedit;
 mod live;
 mod loop_edit;
+mod lyrics;
 mod play;
 mod poly;
 mod self_update;
+mod studio;
 mod takes;
 mod view;
+mod voice;
 mod web;
 mod zipfile;
 
@@ -169,6 +172,28 @@ enum Command {
     Yinse {
         #[command(subcommand)]
         command: YinseCommand,
+    },
+    /// Your own singing voice: record opens a guided recorder in the browser (count-in, guide note, every take checked and labelled), label measures recordings made elsewhere, list prints the recording list. The folder is a voicebank for "instrument": "ysvocal:<folder>".
+    Voice {
+        #[command(subcommand)]
+        command: voice::VoiceCommand,
+    },
+    /// Lyrics and the sung melody: edit opens a piano roll with the syllable on every note (drag timing, length, pitch, velocity; preview with a built-in voice), write makes the lyric file next to the project.
+    Lyrics {
+        #[command(subcommand)]
+        command: lyrics::LyricsCommand,
+    },
+    /// All the pages for people in one: a home page that opens local projects, and a menu to switch between mixing and recording (muser view),
+    /// live, the lyric editor and the voicebank recorder at any time (local web page, 127.0.0.1 only).
+    Studio {
+        /// Project to open (optional: you can open one on the page).
+        project: Option<String>,
+        /// Port.
+        #[arg(long, default_value_t = 8740)]
+        port: u16,
+        /// Open the page in the system browser after starting.
+        #[arg(long)]
+        open: bool,
     },
     /// External plugins (VST3 / CLAP / LV2): scan this machine, show info, list parameters.
     Plugin {
@@ -851,6 +876,9 @@ fn run() -> Result<()> {
         Command::Sounds { command } => cmd_sounds(command),
         Command::Yinse { command } => cmd_yinse(command),
         Command::Poly { command } => poly::run(command),
+        Command::Voice { command } => voice::run(command),
+        Command::Lyrics { command } => lyrics::run(command),
+        Command::Studio { project, port, open } => studio::serve(project.as_deref(), port, open),
         Command::Loop { command } => play::run_loop(command),
         Command::Play { project, seed, from } => {
             let mut p = load_project(&project)?;

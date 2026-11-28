@@ -629,6 +629,37 @@ fn switch_instrument(t: &mut serde_json::Map<String, Value>, instrument: &str) {
     }
 }
 
+/// 这台机器上录的音源，和写进音轨的写法：`$MUSER_YSVOCAL_PATH` 里的写名字（`ysvocal:panlm`）；
+/// 别处的写完整的路径——`muser studio` 里选的那个和它旁边的、主目录下 `voices/` 里的。
+fn voicebanks() -> Vec<(String, PathBuf)> {
+    let mut out: Vec<(String, PathBuf)> = muser_engine::ysvocal::library().into_iter().map(|(name, dir)| (format!("ysvocal:{name}"), dir)).collect();
+    let mut roots: Vec<PathBuf> = Vec::new();
+    let chosen = std::fs::read_to_string(crate::studio::settings_file())
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v["voicebank"].as_str().map(PathBuf::from));
+    if let Some(parent) = chosen.as_ref().and_then(|c| c.parent()) {
+        roots.push(parent.to_path_buf());
+    }
+    if let Some(home) = muser_engine::plugin::home_dir() {
+        roots.push(home.join("voices"));
+    }
+    let mut others: Vec<PathBuf> = chosen.into_iter().filter(|c| crate::studio::is_voicebank(c)).collect();
+    for root in roots {
+        let mut found: Vec<PathBuf> =
+            std::fs::read_dir(&root).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir() && crate::studio::is_voicebank(p)).collect();
+        found.sort();
+        others.extend(found);
+    }
+    let same = |a: &Path, b: &Path| a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b);
+    for p in others {
+        if !out.iter().any(|(_, d)| same(d, &p)) {
+            out.push((format!("ysvocal:{}", p.display()), p));
+        }
+    }
+    out
+}
+
 /// 两个插件引用是不是同一个插件（`#id` 可省略：省略时文件里只有一个插件）。
 fn same_plugin(a: &str, b: &str) -> bool {
     let (pa, ia) = muser_engine::plugin::split_spec(a);
@@ -961,6 +992,18 @@ impl Shared {
             .into_iter()
             .map(|i| json!({ "spec": i.name, "name": i.name, "vendor": i.family, "description": i.description, "format": "builtin" }))
             .collect();
+        // 人声：内置的几个声部，和这台机器上录的音源（`ysvocal:<文件夹>`）
+        out.extend(
+            muser_engine::instrument::catalog()
+                .into_iter()
+                .filter(|i| i.name.starts_with("yinse.voice."))
+                .map(|i| json!({ "spec": i.name, "name": i.name, "vendor": "built-in", "description": i.description, "format": "vocal" })),
+        );
+        out.extend(voicebanks().into_iter().map(|(spec, dir)| {
+            let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let takes = muser_engine::voice_record::recorded_anywhere(&dir, 60.0).len();
+            json!({ "spec": spec, "name": name, "vendor": "voicebank", "description": format!("{} · {takes} syllables", dir.display()), "format": "vocal", "path": dir.display().to_string() })
+        }));
         out.extend(muser_engine::sfz::library().into_iter().map(|(rel, path)| {
             let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| rel.clone());
             let group = rel.split('/').next().filter(|g| *g != rel).unwrap_or("").to_string();
@@ -2072,13 +2115,37 @@ pub fn serve(path: &str, settings: RenderSettings, port: u16, open: bool, device
     }
     {
         let watcher = Arc::clone(&shared);
-        std::thread::spawn(move || loop {
-            std::thread::sleep(Duration::from_millis(500));
-            let now = mtime(&watcher.path);
-            let changed = now.is_some() && now != watcher.state.lock().unwrap().file_mtime;
-            if changed {
-                eprintln!("[view] the project file changed; re-rendering");
-                watcher.reload();
+        std::thread::spawn(move || {
+            // 工程用到的歌声音源的版本：录字页面录了新的字、重录了，这里重新渲染（文件本身没变）
+            let voicebanks = |st: &State| -> Vec<String> {
+                st.working
+                    .iter()
+                    .flat_map(|p| &p.tracks)
+                    .filter_map(|t| t.instrument.trim().strip_prefix("ysvocal:").map(muser_engine::ysvocal::version))
+                    .collect()
+            };
+            let mut banks = voicebanks(&watcher.state.lock().unwrap());
+            loop {
+                std::thread::sleep(Duration::from_millis(500));
+                let now = mtime(&watcher.path);
+                let changed = now.is_some() && now != watcher.state.lock().unwrap().file_mtime;
+                if changed {
+                    eprintln!("[view] the project file changed; re-rendering");
+                    watcher.reload();
+                }
+                let mut st = watcher.state.lock().unwrap();
+                let now_banks = voicebanks(&st);
+                if now_banks != banks {
+                    if !changed && !banks.is_empty() {
+                        eprintln!("[view] the voicebank changed (new or re-recorded syllables); re-rendering");
+                        #[cfg(feature = "device")]
+                        {
+                            st.player_shape = None;
+                        }
+                        watcher.request_render(&mut st);
+                    }
+                    banks = now_banks;
+                }
             }
         });
     }
