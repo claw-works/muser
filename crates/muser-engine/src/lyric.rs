@@ -402,6 +402,9 @@ pub struct KaraokeLine {
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct KaraokeToken {
     pub text: String,
+    /// 这个字唱的音节（音符上的 `lyric`）：录字页面拿它把字和拼音对上；不写进导出的 JSON。
+    #[serde(skip)]
+    pub syllable: String,
     pub start: f64,
     pub end: f64,
 }
@@ -436,13 +439,24 @@ pub fn guide_notes(project: &muser_core::Project) -> Vec<(f64, f64, u8)> {
 pub fn karaoke(project: &muser_core::Project) -> Vec<KaraokeLine> {
     let Ok(p) = crate::arrange::arranged(project) else { return Vec::new() };
     let tm = p.tempo_map();
-    let mut syl: Vec<(f64, f64, String)> = Vec::new();
+    // 每个音节：开始、结束、读音、写在音符上的字（有的话）
+    let mut syl: Vec<(f64, f64, String, Option<String>)> = Vec::new();
     for (ti, t) in p.tracks.iter().enumerate() {
         for (ci, c) in t.clips.iter().enumerate() {
-            for n in crate::clip_notes(&p, ti, ci).unwrap_or_default() {
+            let mut notes = crate::clip_notes(&p, ti, ci).unwrap_or_default();
+            notes.sort_by(|a, b| a.start.0.total_cmp(&b.start.0));
+            for n in notes {
                 if let Some(l) = &n.lyric {
                     let s = c.start.0 + n.start.0;
-                    syl.push((tm.secs_at(s), tm.secs_at(s + n.length.0.min(c.length.0 - n.start.0)), l.clone()));
+                    let end = tm.secs_at(s + n.length.0.min(c.length.0 - n.start.0));
+                    // `+`：接着唱前面那个字（一个字唱几个音、英文词的下一个音节）——不是新的字，前面那个字亮到它结束
+                    if l.trim() == "+" {
+                        if let Some(last) = syl.last_mut() {
+                            last.1 = last.1.max(end);
+                        }
+                        continue;
+                    }
+                    syl.push((tm.secs_at(s), end, l.clone(), n.text.clone().filter(|t| !t.trim().is_empty())));
                 }
             }
         }
@@ -478,20 +492,23 @@ pub fn karaoke(project: &muser_core::Project) -> Vec<KaraokeLine> {
             let toks: Vec<KaraokeToken> = line
                 .into_iter()
                 .map(|text| {
-                    let (s, e, _) = &syl[k];
+                    // 音符上写了字的用音符上的（它跟着音符走；在音符上改过字以后，歌词那一份可能还是旧的）
+                    let (s, e, l, own) = &syl[k];
                     k += 1;
-                    KaraokeToken { text, start: *s, end: *e }
+                    KaraokeToken { text: own.clone().unwrap_or(text), syllable: l.clone(), start: *s, end: *e }
                 })
                 .collect();
             out.push(KaraokeLine { start: toks[0].start, end: toks.last().map_or(0.0, |t| t.end), tokens: toks });
         }
     } else {
         let mut cur: Vec<KaraokeToken> = Vec::new();
-        for (s, e, text) in syl {
+        // 字数和歌词对不上：按休止分行，显示音符上的字，没写字的显示读音
+        for (s, e, sound, own) in syl {
+            let text = own.unwrap_or_else(|| sound.clone());
             if cur.last().is_some_and(|l| s - l.end > 1.5 * 60.0 / tm.bpm_at(tm.beat_at(l.end))) {
                 out.push(KaraokeLine { start: cur[0].start, end: cur.last().unwrap().end, tokens: std::mem::take(&mut cur) });
             }
-            cur.push(KaraokeToken { text, start: s, end: e });
+            cur.push(KaraokeToken { syllable: sound, text, start: s, end: e });
         }
         if !cur.is_empty() {
             out.push(KaraokeLine { start: cur[0].start, end: cur.last().unwrap().end, tokens: cur });

@@ -181,8 +181,11 @@ impl Grid {
                     fall: 0.0,
                     bend: Vec::new(),
                     lyric: None,
+                    text: None,
                     technique: None,
                     harmonic: None,
+                    vibrato: None,
+                    swell: Vec::new(),
                     articulation: None,
                 });
                 last = Some(notes.len() - 1);

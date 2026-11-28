@@ -426,8 +426,11 @@ mod tests {
             fall: 0.0,
             bend: Vec::new(),
             lyric: None,
+            text: None,
             technique: None,
             harmonic: None,
+            vibrato: None,
+            swell: Vec::new(),
             articulation: None,
         }];
         assert!(grid_from_notes(&off, 1.0, 0.25).unwrap_err().contains("grid"));

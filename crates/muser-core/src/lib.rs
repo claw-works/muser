@@ -340,6 +340,20 @@ impl Project {
                     if note.harmonic.is_some_and(|h| !(2..=8).contains(&h)) {
                         return Err(CoreError::Invalid(format!("track[{ti}].clip[{ci}].note[{ni}].harmonic: node denominator must be 2-8")));
                     }
+                    if note.vibrato.is_some_and(|v| !(0.0..=127.0).contains(&v)) {
+                        return Err(CoreError::Invalid(format!(
+                            "track[{ti}].clip[{ci}].note[{ni}].vibrato: depth in cents, 0-127 (0 sings the note straight)"
+                        )));
+                    }
+                    let mut at_last = 0.0;
+                    for &(at, db) in &note.swell {
+                        if !(at.is_finite() && at >= at_last && (-40.0..=4.0).contains(&db)) {
+                            return Err(CoreError::Invalid(format!(
+                                "track[{ti}].clip[{ci}].note[{ni}].swell: point [{at}, {db}] is invalid: beats must be >= 0 and increasing, dB within -40 … +4"
+                            )));
+                        }
+                        at_last = at;
+                    }
                     let mut last = 0.0;
                     let bend_range = if takes_technique(&track.instrument) { 24.0 } else { 2.0 };
                     for &(at, semis) in &note.bend {
@@ -712,6 +726,10 @@ pub struct Note {
     /// 元音映射到 a e i o u。ABC 里用 `w:` 歌词行按顺序对上音符。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lyric: Option<String>,
+    /// 这个音唱的字，给人看的（汉字"河"、英文词）：卡拉 OK、歌词编辑器显示它；`lyric` 是唱出来的读音（he）。
+    /// 字写在音符上，换音符的位置、加减音符都跟着走，不用再和工程的 `lyrics` 一个字一个字对。可省略：没有就显示 `lyric`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
     /// 弦乐器（古琴）的逐音奏法，覆盖音轨默认值：`"open"` 散音、`"pressed"` 按音、`"harmonic"` 泛音、`"auto"`。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub technique: Option<Technique>,
@@ -722,6 +740,14 @@ pub struct Note {
     /// 这个音用那一组录音提取的音色。没有这个字段就是普通的敲法。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub articulation: Option<String>,
+    /// 这个音揉多深（音分，0-127）：覆盖音轨的揉音深度；0 = 这个音不揉。歌声音源（`ysvocal:`）用，别的乐器不看。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vibrato: Option<f64>,
+    /// 一个音之内的强弱（渐强、渐弱、先强后弱）：`[拍, dB]` 折线，拍相对音符起点、递增，dB 在 -40 … +4 之内（0 是这个音本来的响度）。
+    /// 第一个点之前取第一个点的值，点与点之间直线过渡。渐强：`[[0, -8], [2, 0]]`；先起来再收：`[[0, -6], [1, 0], [3, -10]]`。
+    /// 歌声音源（`ysvocal:`）用，别的乐器不看。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub swell: Vec<(f64, f64)>,
 }
 
 impl Note {
@@ -799,8 +825,11 @@ impl Note {
             fall: 0.0,
             bend: Vec::new(),
             lyric: None,
+            text: None,
             technique: None,
             harmonic: None,
+            vibrato: None,
+            swell: Vec::new(),
             articulation: None,
         }
     }

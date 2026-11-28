@@ -44,6 +44,8 @@ pub(crate) trait Playable {
     fn set_param(&mut self, _name: &str, _value: f64) {}
     /// 下一个音唱的字与这个音的长度（帧）：`yinse.voice.*` 用，其它乐器忽略。
     fn lyric(&mut self, _text: &str, _frames: u64, _lead: u64) {}
+    /// 下一个音唱的字后面是不是紧接着另一个字（一句里连着唱）：歌声音源（ysvocal）用，在 [`lyric`](Self::lyric) 之前给。
+    fn lyric_joins(&mut self, _next: bool) {}
     /// 滑到 `key` 的音高（`frames` 帧里）：`yinse.voice.*` 用，其它乐器忽略。
     fn slide(&mut self, _key: u8, _frames: u64) {}
     /// 一声吸气（`frames` 帧）：`yinse.voice.*` 用，其它乐器忽略。
@@ -113,6 +115,9 @@ impl TrackInstrument {
     pub fn lyric(&mut self, text: &str, frames: u64, lead: u64) {
         self.inner.lyric(text, frames, lead);
     }
+    pub fn lyric_joins(&mut self, next: bool) {
+        self.inner.lyric_joins(next);
+    }
     /// 起音，带音符的掌闷标记（电吉他用，其它乐器忽略）。
     pub fn note_on_muted(&mut self, note: NoteRef, velocity: f32, accent: bool, mute: bool) {
         self.inner.note_on_muted(note, velocity, accent, mute);
@@ -123,6 +128,10 @@ impl TrackInstrument {
     /// 延音踏板踩下/抬起（`channel` 缺省为乐器的通道）。
     pub fn pedal(&mut self, channel: Option<u8>, down: bool) {
         self.inner.midi(MidiMessage::ControlChange { channel: channel.unwrap_or(self.channel), controller: 64, value: if down { 127 } else { 0 } });
+    }
+    /// 控制器（CC1 揉音深度、CC11 表情：歌声音源用）。
+    pub fn control(&mut self, controller: u8, value: u8) {
+        self.inner.midi(MidiMessage::ControlChange { channel: self.channel, controller, value });
     }
     /// 弯音轮（-8192 – 8191，满偏 ±2 半音）。
     pub fn bend(&mut self, channel: Option<u8>, value: i16) {
@@ -316,7 +325,8 @@ impl Playable for Singer {
     fn prepare(&mut self, spec: &ProcessSpec) {
         manguebyte::prelude::Voice::prepare(&mut self.voice, spec);
     }
-    fn note_on(&mut self, note: NoteRef, velocity: f32, _accent: bool) {
+    fn note_on(&mut self, note: NoteRef, velocity: f32, accent: bool) {
+        self.voice.accent_next = accent;
         manguebyte::prelude::Voice::note_on(&mut self.voice, note, velocity);
         self.downs = if self.key == Some(note.key) { self.downs + 1 } else { 1 };
         self.key = Some(note.key);
@@ -335,8 +345,12 @@ impl Playable for Singer {
         manguebyte::prelude::Voice::render(&mut self.voice, buffer);
     }
     fn midi(&mut self, message: MidiMessage) {
-        if let MidiMessage::PitchBend { value, .. } = message {
-            manguebyte::prelude::Voice::pitch_bend(&mut self.voice, f64::from(value) / 8192.0 * 2.0);
+        match message {
+            MidiMessage::PitchBend { value, .. } => manguebyte::prelude::Voice::pitch_bend(&mut self.voice, f64::from(value) / 8192.0 * 2.0),
+            // CC1：下一个音揉多深（音分）；CC11：表情，100 是原来的响度，增益按 (值/100)² 走。和录的歌声音源一样。
+            MidiMessage::ControlChange { controller: 1, value, .. } => self.voice.vib_next = Some(f64::from(value)),
+            MidiMessage::ControlChange { controller: 11, value, .. } => self.voice.expression = (f64::from(value) / 100.0).powi(2),
+            _ => {}
         }
     }
     fn slide(&mut self, key: u8, frames: u64) {
@@ -470,8 +484,8 @@ enum Patch {
     Wind(WindParams, usize),
     Choir(ChoirParams, usize),
     Sfz(std::path::PathBuf, crate::sfz::Options),
-    /// UTAU 音源（`utau:<目录>`，见 [`crate::utau`]）：按歌词拼接录音。
-    Utau(std::path::PathBuf, crate::utau::UtauParams),
+    /// 歌声音源（`ysvocal:<目录>`，见 [`crate::ysvocal`]）：按歌词拼接录音。
+    Ysvocal(std::path::PathBuf, crate::ysvocal::YsvocalParams),
 }
 
 impl Patch {
@@ -523,7 +537,7 @@ impl Patch {
                 *cc = crate::sfz::parse_params(params)?;
                 Ok(())
             }
-            Patch::Utau(_, p) => p.apply(params),
+            Patch::Ysvocal(_, p) => p.apply(params),
         }
     }
 
@@ -620,9 +634,9 @@ impl Patch {
                 ),
             ),
             Patch::Sfz(path, _) => (Vec::new(), sfz_controls_note(path)),
-            Patch::Utau(..) => (
+            Patch::Ysvocal(..) => (
                 Vec::new(),
-                crate::utau::PARAMS.iter().map(|(k, lo, hi, d)| format!("{k} ({lo} – {hi}): {d}")).collect::<Vec<_>>().join("; "),
+                crate::ysvocal::PARAMS.iter().map(|(k, lo, hi, d)| format!("{k} ({lo} – {hi}): {d}")).collect::<Vec<_>>().join("; "),
             ),
         }
     }
@@ -668,7 +682,7 @@ impl Patch {
             }
             Patch::Choir(p, n) => tunable(Synth::with_voices(n, move || ChoirVoice::new(p)), p, params::CHOIR, |v, p| v.set_params(p)),
             Patch::Sfz(path, cc) => sfz_instrument(&path, &cc)?,
-            Patch::Utau(path, p) => TrackInstrument::new(crate::utau::Utau::new(crate::utau::load(&path)?, p), 0),
+            Patch::Ysvocal(path, p) => TrackInstrument::new(crate::ysvocal::Ysvocal::new(crate::ysvocal::load(&path)?, p), 0),
         })
     }
 }
@@ -957,8 +971,8 @@ fn lookup(name: &str) -> Option<(InstrumentInfo, Patch)> {
             Patch::Sfz(path, Default::default()),
         ));
     }
-    if let Some(path) = trimmed.strip_prefix("utau:") {
-        let path = crate::utau::resolve(path);
+    if let Some(path) = trimmed.strip_prefix("ysvocal:") {
+        let path = crate::ysvocal::resolve(path);
         return Some((
             InstrumentInfo {
                 name: trimmed.to_string(),
@@ -966,11 +980,11 @@ fn lookup(name: &str) -> Option<(InstrumentInfo, Patch)> {
                 notes: NoteConvention::Pitched,
                 range: (36, 96),
                 polyphony: 1,
-                description: format!("UTAU voicebank: sings each note's lyric from the recordings in {}", path.display()),
+                description: format!("ysvocal voicebank: sings each note's lyric from the recordings in {}", path.display()),
                 params: Vec::new(),
                 params_note: String::new(),
             },
-            Patch::Utau(path, Default::default()),
+            Patch::Ysvocal(path, Default::default()),
         ));
     }
     if let Some(path) = trimmed.strip_prefix("yinse:").filter(|p| crate::kit::is_kit(p)) {
@@ -1151,8 +1165,8 @@ pub fn check(name: &str, params: &InstrumentParams) -> Result<(), InstrumentErro
             crate::modal::load(path).map_err(|detail| InstrumentError::Load { detail })?;
         }
     }
-    if let Some(path) = trimmed.strip_prefix("utau:") {
-        crate::utau::load(&crate::utau::resolve(path)).map_err(|detail| InstrumentError::Load { detail })?;
+    if let Some(path) = trimmed.strip_prefix("ysvocal:") {
+        crate::ysvocal::load(&crate::ysvocal::resolve(path)).map_err(|detail| InstrumentError::Load { detail })?;
     }
     if let Some(new) = moved_to_library(trimmed) {
         let short = new.trim_start_matches("yinse:");
@@ -1242,7 +1256,7 @@ pub(crate) fn automation_param(
             find(params::PIECE, p, field, params::NEXT_PIECE)
         }
         Patch::Sfz(..) => Err("parameter automation for sfz instruments is not supported yet".into()),
-        Patch::Utau(..) => Err("UTAU voicebank parameters cannot be automated yet".into()),
+        Patch::Ysvocal(..) => Err("ysvocal voicebank parameters cannot be automated yet".into()),
     }
 }
 

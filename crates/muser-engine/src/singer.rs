@@ -187,7 +187,8 @@ impl Onset {
             // 送气的塞音：爆破之后一长段送气（没有它就听成 b d g）。
             Manner::Stop { aspirated: true } => [0.03, 0.01, 0.0, 0.09, 0.0],
             // 不送气的塞擦音（j zh z）：闭住、爆破、很短的一点摩擦就接元音（摩擦长了听成 q ch c，没有爆破听成 x sh s）。
-            Manner::Affricate { aspirated: false } if self.place == Place::Palatal => [0.04, 0.008, 0.028, 0.0, 0.0],
+            // j：摩擦要够长够亮（真人唱的 jia、jing 量出来摩擦有 44–72 ms、重心 4.6–5.4 kHz）。短了、暗了，只听到前面那一下爆破，就成了 gi。
+            Manner::Affricate { aspirated: false } if self.place == Place::Palatal => [0.04, 0.006, 0.05, 0.0, 0.0],
             Manner::Affricate { aspirated: false } => [0.035, 0.008, 0.022, 0.0, 0.0],
             // 送气的（q ch c）：闭住、爆破、一段摩擦，再一段送气。
             Manner::Affricate { aspirated: true } if self.place == Place::Palatal => [0.04, 0.008, 0.06, 0.06, 0.0],
@@ -232,7 +233,14 @@ impl Onset {
             // 塞擦音的摩擦紧接着爆破、一下子起来（这一下"起"是它和擦音的区别：q 不是 x）；擦音慢慢进来。
             let attack = if matches!(self.manner, Manner::Affricate { .. }) { 0.003 } else { 0.045 };
             // 塞擦音的摩擦一出来最响、随后弱下去；擦音是慢慢起来的。
-            let shape = if matches!(self.manner, Manner::Affricate { .. }) { 1.0 - 0.5 * ((t - burst_end) / s[2]).clamp(0.0, 1.0) } else { 1.0 };
+            // j 例外：真人唱的"家"，摩擦是越来越响、一直推到元音出来（3.5–8 kHz 六十毫秒里从 -31 dB 升到 -13 dB）。
+            // 一出来最响、随后弱下去的是一下爆破的样子，后面又接着开口大的元音时，听着像 g。
+            let x = ((t - burst_end) / s[2]).clamp(0.0, 1.0);
+            let shape = match self.manner {
+                Manner::Affricate { aspirated: false } if self.place == Place::Palatal => 0.3 + 0.7 * x,
+                Manner::Affricate { .. } => 1.0 - 0.5 * x,
+                _ => 1.0,
+            };
             shape * noise_gate(t, burst_end, end, attack, 0.025)
         } else if self.manner == Manner::Rhotic {
             0.06 * noise_gate(t, 0.0, lead + 0.015, 0.02, 0.025)
@@ -331,11 +339,13 @@ impl Syllable {
             std::array::from_fn(|k| a[k] + (b[k] - a[k]) * x)
         };
         let nucleus = if self.medial { 1 } else { 0 };
-        // 介音：停 80 ms，再用 200 ms 滑到韵腹（短音上各不超过韵腹部分的 12%、30%）；
+        // 介音：滑到韵腹（短音上不超过韵腹部分的三成）。
         if self.medial {
-            // 没有声母的（y、w 开头）介音就是这个字的开头，要听得出来：停得久一些。
+            // 没有声母的（y、w 开头）介音就是这个字的开头，要听得出来：先停 80 ms，再用 200 ms 滑过去。
+            // 有声母的：介音不停，一出声就往韵腹滑，150 ms 滑到（真人唱的"家"：元音一开始 1–2 kHz 就在往上走，
+            // 60 ms 已经差不多是 a 了）。停住的话，"酒"是"j—衣—哦"，声母和韵腹之间隔着一个单独的"衣"，听着像 gi-o。
             let open = self.onset.manner == Manner::None;
-            let (hold, slide) = if open { (0.08f64.min(0.15 * body), 0.2f64.min(0.25 * body)) } else { (0.08f64.min(0.12 * body), 0.2f64.min(0.3 * body)) };
+            let (hold, slide) = if open { (0.08f64.min(0.15 * body), 0.2f64.min(0.25 * body)) } else { (0.0, 0.15f64.min(0.3 * body)) };
             if t < hold + slide {
                 return blend(self.vowels[0], self.vowels[1], (t - hold) / slide);
             }
@@ -771,6 +781,8 @@ pub(crate) struct SingerVoice {
     /// 最上面那个共振以上的"气"：声源过两级一阶高通，直接出去（那上面的共振又密又宽，合起来差不多是平的）。
     air: [f64; 2],
     asp_lp: f64,
+    /// 元音响度的补偿（见 tick 里的说明），慢慢跟过去。
+    loud: f64,
     /// 上一个样本的声门气流导数（限带修正要改前一个样本，所以晚一个样本出声）。
     glottal: f64,
     // 音节：元音序列与这个音的长度（帧），已唱了几帧。
@@ -804,6 +816,15 @@ pub(crate) struct SingerVoice {
     vib_phase: f64,
     rng: Rng,
     notes: u64,
+    /// 下一个音自己的揉音深度（音分）；起音时拿走。没给就用声部的。
+    pub(crate) vib_next: Option<f64>,
+    vib_note: Option<f64>,
+    /// 下一个音是重音（+2 dB）；起音时拿走。
+    pub(crate) accent_next: bool,
+    /// 表情（一个音之内的强弱）和重音要到的增益、现在的增益（慢慢跟过去，不咔哒）。
+    pub(crate) expression: f64,
+    accent: f64,
+    dynamics: f64,
     /// 下一个音的歌词（`Lyric` 先到，`note_on` 再用）。
     pending: Option<(Syllable, u64, u64)>,
 }
@@ -831,6 +852,7 @@ impl SingerVoice {
             glottal: 0.0,
             air: [0.0; 2],
             asp_lp: 0.0,
+            loud: 1.0,
             syl: Syllable::one(Vowel::A),
             note_frames: 48_000,
             lead_frames: 0,
@@ -852,6 +874,12 @@ impl SingerVoice {
             vib_phase: 0.0,
             rng: Rng(0x9E37_79B9_7F4A_7C15),
             notes: 0,
+            vib_next: None,
+            vib_note: None,
+            accent_next: false,
+            expression: 1.0,
+            accent: 1.0,
+            dynamics: 1.0,
             pending: None,
         }
     }
@@ -872,8 +900,8 @@ impl SingerVoice {
     /// 滑音：在 `frames` 帧里从现在的音高滑到 `key` 的音高（滑进刚起的这个字）。
     pub(crate) fn slide(&mut self, key: u8, frames: u64) {
         self.target_pitch = self.tuning.key_pitch(key);
-        // 指数地滑：`frames` 帧里走完约 86%（听得出是滑上去的）。
-        self.slide_tau = Some(frames as f64 / 2.0);
+        // 指数地滑：`frames` 帧里走完约 86%（听得出是滑上去的）。`frames` 是 0：照平常换音那样过去（一个字唱几个音）。
+        self.slide_tau = (frames > 0).then_some(frames as f64 / 2.0);
     }
 
     /// 下一个音唱的字、这个音（元音部分）有多长、辅音提前了多少（帧）。
@@ -973,7 +1001,7 @@ impl SingerVoice {
         let j = p.jitter.clamp(0.0, 1.0);
         let [drift, faster, deeper] = self.wander.map(|v| (v * unit).clamp(-2.5, 2.5) * j);
         let t = self.at as f64 / sr;
-        let vib_amt = ((t - p.vibrato_delay) / 0.3).clamp(0.0, 1.0) * p.vibrato_depth / 100.0 * (1.0 + 0.5 * deeper);
+        let vib_amt = ((t - p.vibrato_delay) / 0.3).clamp(0.0, 1.0) * self.vib_note.unwrap_or(p.vibrato_depth) / 100.0 * (1.0 + 0.5 * deeper);
         self.vib_phase = (self.vib_phase + p.vibrato_rate * (1.0 + 0.12 * faster) / sr).fract();
         let semis = self.pitch + self.bend + 0.1 * drift + vib_amt * (TAU * self.vib_phase).sin();
         let f0 = 440.0 * ((semis - 69.0) / 12.0).exp2();
@@ -1140,13 +1168,25 @@ impl SingerVoice {
             x = r.tick(x);
         }
         x = (x + air) * murmur_gain;
+        // 元音的响度：共振峰串起来算，第一共振峰低的元音（衣、乌、迂）出来比"啊"轻十三四 dB，真人只差四五 dB。
+        // 轻那么多的话，"米"的 m 比后面的元音还响，"家""酒"里的介音听不见（j 后面像是直接接了 a、o，成了 gia、gio）。
+        // 按第一共振峰补回来（F1 低一半约补 5.5 dB），最多补 9 dB；闭着嘴的哼声（鼻音声母、鼻韵尾）不补。
+        let humming = murmur_gain < 1.0 || (now.phase != Phase::Vowel && cons.voiced());
+        let want = if humming { 1.0 } else { (850.0 * scale / self.formants[0].max(1.0)).clamp(1.0, 3.2).powf(0.9) };
+        self.loud += (want - self.loud) * (1.0 - (-1.0 / (0.015 * sr)).exp());
+        x *= self.loud;
         // 摩擦、爆破：噪声经过各自的带通（舌、唇前面的那一小段腔），不经过整条声道。
         // 带声的（英文的 v z）摩擦轻一半；拼音不送气的塞擦音也轻。
         let level = frication(cons, self.formants[1]).2
             * if cons.voice {
                 0.5
             } else if cons.manner == (Manner::Affricate { aspirated: false }) {
-                0.6
+                // j 的摩擦是它的主体（见 segments），不压；zh、z 轻一些
+                if cons.place == Place::Palatal {
+                    1.6
+                } else {
+                    0.6
+                }
             } else {
                 1.0
             };
@@ -1163,6 +1203,9 @@ impl SingerVoice {
         let burst_gain = match cons.manner {
             _ if cons.voice => 0.8,
             Manner::Affricate { .. } if cons.place != Place::Palatal => 1.8,
+            // j：几乎听不到爆破，舌面一松就是摩擦；q 的爆破也只是摩擦的一个头。重了像塞音（g、d）
+            Manner::Affricate { aspirated: false } => 0.3,
+            Manner::Affricate { .. } => 0.8,
             _ => 1.4,
         };
         x + 0.45 * f + burst_gain * b
@@ -1182,6 +1225,8 @@ impl Voice<f32> for SingerVoice {
         self.carried = self.active;
         // 滑音只管它那个字：新字开始时恢复平常的滑音快慢（要滑的话，紧跟着的 Slide 再设）。
         self.slide_tau = None;
+        self.vib_note = self.vib_next.take();
+        self.accent = if std::mem::take(&mut self.accent_next) { 1.26 } else { 1.0 };
         if !self.active {
             self.pitch = self.target_pitch;
             self.pitch_vel = 0.0;
@@ -1247,8 +1292,10 @@ impl Voice<f32> for SingerVoice {
         let atk = 1.0 / (p.attack.max(0.005) * self.sr);
         let rel = 1.0 / (p.release.max(0.01) * self.sr);
         let gain = p.level * (0.35 + 0.65 * self.velocity);
+        let follow = 1.0 - (-1.0 / (0.012 * self.sr)).exp();
         for i in 0..n {
             let mut y = 0.0;
+            self.dynamics += (self.expression * self.accent - self.dynamics) * follow;
             if self.active {
                 if self.held {
                     self.env = (self.env + atk).min(1.0);
@@ -1259,7 +1306,7 @@ impl Voice<f32> for SingerVoice {
                     }
                 }
                 if self.active {
-                    y = self.sample() * gain * self.env;
+                    y = self.sample() * gain * self.env * self.dynamics;
                     self.at += 1;
                 }
             }
@@ -1279,6 +1326,10 @@ impl Voice<f32> for SingerVoice {
     }
 
     fn pitch_bend(&mut self, semitones: f64) {
+        // 回正：音高不跳。偏着的那一段并进现在的音高里，声部照平常换音的快慢自己滑回去。
+        if semitones == 0.0 {
+            self.pitch += self.bend;
+        }
         self.bend = semitones;
     }
 
@@ -1341,7 +1392,7 @@ fn frication(o: Onset, f2: f64) -> (f64, f64, f64) {
     match o.place {
         Place::Dental => (7_000.0, 3_000.0, 0.28),
         Place::Retroflex => (3_200.0, 1_800.0, 0.5),
-        Place::Palatal => (4_800.0, 2_600.0, 0.4),
+        Place::Palatal => (5_400.0, 2_800.0, 0.4),
         Place::Labial => (5_000.0, 6_000.0, 0.9),
         // h 的摩擦很轻（集中在 F2 附近的一团噪声太响就成了 g k 的爆破）。
         Place::Velar => ((f2 * 1.1).max(1_000.0), 2_000.0, if o.manner == Manner::Fricative { 0.15 } else { 0.9 }),
@@ -1359,7 +1410,7 @@ fn burst_band(o: Onset, f2: f64) -> (f64, f64) {
         Place::Velar => ((f2 * 1.1).clamp(1_200.0, 3_000.0), 900.0),
         Place::Dental => (6_000.0, 3_000.0),
         Place::Retroflex => (3_000.0, 1_800.0),
-        Place::Palatal => (4_200.0, 2_400.0),
+        Place::Palatal => (5_000.0, 2_600.0),
     }
 }
 

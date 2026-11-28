@@ -216,8 +216,11 @@ pub fn transcribe(audio: &AudioBuffer<f32>, sample_rate: u32, opts: HumOptions) 
                         fall: 0.0,
                         bend: Vec::new(),
                         lyric: None,
+                        text: None,
                         technique: None,
                         harmonic: None,
+                        vibrato: None,
+                        swell: Vec::new(),
                         articulation: None,
                     };
                 }
@@ -247,8 +250,11 @@ pub fn transcribe(audio: &AudioBuffer<f32>, sample_rate: u32, opts: HumOptions) 
             fall: 0.0,
             bend: Vec::new(),
             lyric: None,
+            text: None,
             technique: None,
             harmonic: None,
+            vibrato: None,
+            swell: Vec::new(),
             articulation: None,
         });
     }

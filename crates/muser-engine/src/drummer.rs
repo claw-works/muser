@@ -56,8 +56,11 @@ pub fn expand(d: &Drummer, length: f64, seed: u64, dir: Option<&std::path::Path>
         fall: 0.0,
         bend: Vec::new(),
         lyric: None,
+        text: None,
         technique: None,
         harmonic: None,
+        vibrato: None,
+        swell: Vec::new(),
         articulation: None,
     };
 

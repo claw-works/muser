@@ -335,8 +335,11 @@ fn chordal_notes(steps: &[Step], step: f64, loop_len: f64, rep_start: f64, chord
                 fall: 0.0,
                 bend: Vec::new(),
                 lyric: None,
+                text: None,
                 technique: None,
                 harmonic: None,
+                vibrato: None,
+                swell: Vec::new(),
                 articulation: None,
             })
         };

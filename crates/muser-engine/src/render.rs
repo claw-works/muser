@@ -45,6 +45,44 @@ impl Default for RenderSettings {
     }
 }
 
+/// 一个字唱几个音时，字中间的一次换音：在第几拍（相对片段）、换到哪个音高、这个音多长、是不是慢慢滑过去。
+struct Turn {
+    start: f64,
+    length: f64,
+    pitch: u8,
+    slide: bool,
+}
+
+/// 一个字唱几个音：歌词是 `+` 的音符接着唱前面那个字（`holds` 认它是一个拖得住的音节——拼音，或歌声音源里的一段）。
+/// 这些音符并进那个字的音符里（它一直唱到最后一个 `+` 结束，韵尾收在最后），返回字中间的各次换音。
+/// 句尾往下掉、滑向下一个音跟着最后一个 `+` 走。别的 `+`（英文词的下一个音节）不动。
+fn melisma(notes: &mut Vec<muser_core::Note>, holds: impl Fn(&str) -> bool) -> Vec<Turn> {
+    let mut order: Vec<usize> = (0..notes.len()).collect();
+    order.sort_by(|&a, &b| notes[a].start.0.total_cmp(&notes[b].start.0));
+    let (mut head, mut turns, mut gone) = (None::<usize>, Vec::new(), Vec::new());
+    for i in order {
+        match notes[i].lyric.as_deref().map(str::trim) {
+            Some("+") => {
+                let Some(h) = head else { continue };
+                let n = notes[i].clone();
+                turns.push(Turn { start: n.start.0, length: n.length.0, pitch: n.pitch, slide: n.slide });
+                let h = &mut notes[h];
+                h.length = Beats((n.start.0 + n.length.0 - h.start.0).max(h.length.0));
+                h.fall = n.fall;
+                h.slide_out = n.slide_out;
+                gone.push(i);
+            }
+            Some(text) if !text.is_empty() && holds(text) => head = Some(i),
+            _ => head = None,
+        }
+    }
+    gone.sort_unstable();
+    for i in gone.into_iter().rev() {
+        notes.remove(i);
+    }
+    turns
+}
+
 /// 渲染层错误。
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
@@ -91,11 +129,18 @@ pub(crate) enum Act {
         value: i16,
         ch: Option<u8>,
     },
+    /// 控制器：CC1 = 下一个音揉多深（音分），CC11 = 表情（100 是原来的响度，响度按它的平方走）。歌声音源用。
+    Cc {
+        controller: u8,
+        value: u8,
+    },
     /// 下一个音唱的字（`yinse.voice.*`）：在起音的同一帧、起音之前发，`len` 是这个音有多长（帧）。
     Lyric {
         text: crate::lyric::Text,
         len: u32,
         lead: u32,
+        /// 后面紧接着另一个字（连着唱，中间不收声）。
+        joins: bool,
     },
     /// 滑音（`yinse.voice.*`）：从这一帧起，用 `frames` 帧滑到 `key` 的音高（滑进刚起的这个音）。
     Slide {
@@ -192,17 +237,36 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
     let (sr, tm) = (cx.sr, &*cx.tm);
     let mut acts: Vec<(usize, Act)> = Vec::new();
     let mut bent = 0usize;
+    // 歌声只有一个声部、一个弯音轮：上一个音把它留在了哪儿（句尾往下掉、画的曲线没回到 0）。
+    let mut wheel = 0i16;
     let sings = track.instrument.trim().to_lowercase().starts_with("choir.");
-    let utau = crate::utau::is_utau(&track.instrument);
-    let singer = utau || track.instrument.trim().to_lowercase().starts_with("yinse.voice.");
-    // 辅音提前多久：UTAU 音源按那一段的先行发声，muser 的歌声按辅音的模拟
-    let lead_of = |text: &str, key: u8| if utau { crate::utau::lead_seconds(&track.instrument, text, key) } else { crate::singer::lead_seconds(text) };
+    let ysvocal = crate::ysvocal::is_ysvocal(&track.instrument);
+    let singer = ysvocal || track.instrument.trim().to_lowercase().starts_with("yinse.voice.");
+    // 辅音提前多久：歌声音源按那一段的先行发声，muser 的歌声按辅音的模拟
+    let lead_of =
+        |text: &str, key: u8| if ysvocal { crate::ysvocal::lead_seconds(&track.instrument, text, key, sr) } else { crate::singer::lead_seconds(text) };
     // 0.4 只唱元音（哼唱）：辅音的模拟听起来像另一个声音，默认关；`"@consonants"` 给正数时打开（实验）。
     let consonants = track.instrument_params.get("@consonants").and_then(serde_json::Value::as_f64).unwrap_or(0.0) > 0.0;
     let held = track.instrument.strip_prefix("yinse:").is_some_and(crate::held::is_held);
     for (ci, clip) in track.clips.iter().enumerate() {
         // notes 加上 abc、grid、drummer 展开的音符（工程校验时已检查过写法）。
         let mut all = crate::clip_notes(project, ti, ci).unwrap_or_default();
+        // 一个字唱几个音：拼音后面歌词是 `+` 的音符并进那个字里，音高在字的中间换过去。
+        let turns = if singer {
+            let english = match track.instrument_params.get("language") {
+                Some(serde_json::Value::String(s)) => s.eq_ignore_ascii_case("english") || s.eq_ignore_ascii_case("en"),
+                Some(v) => v.as_f64() == Some(1.0),
+                None => false,
+            };
+            melisma(&mut all, |text| ysvocal || (!english && crate::singer::is_pinyin(text)))
+        } else {
+            Vec::new()
+        };
+        // 录的音源：这一段要唱的字先一起读进来（几个线程分着做），不然下面排音符时一个字一个字地读
+        if ysvocal {
+            let sung: Vec<(String, u8)> = all.iter().filter_map(|n| n.lyric.clone().map(|l| (l, n.pitch))).collect();
+            crate::ysvocal::warm(&track.instrument, &sung, sr);
+        }
         // 颤音、虚颤音（笛子的指颤、半孔颤；其它乐器一样）：拆成交替的音 / 写成弯音（按 clip 开头的速度）。
         if all.iter().any(|n| n.trill > 0 || n.half_trill || n.scoop > 0.0 || n.fall > 0.0) {
             all = crate::chinese::expand_trills(&all, tm.bpm_at(clip.start.0) / 60.0, held);
@@ -216,7 +280,8 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
             }
         }
         // 歌声：每个词的音节分到音符上（英文词读成音素、分音节；`+` 接着唱下一个音节；拼音不动）。
-        if singer && all.iter().any(|n| n.lyric.is_some()) {
+        // 歌声音源的歌词是音源里的别名（拼音、`- ba`、`ba+`、借音 `jie>ye`），原样交给它，不按英文拆。
+        if singer && !ysvocal && all.iter().any(|n| n.lyric.is_some()) {
             let english = match track.instrument_params.get("language") {
                 Some(serde_json::Value::String(s)) => s.eq_ignore_ascii_case("english") || s.eq_ignore_ascii_case("en"),
                 Some(v) => v.as_f64() == Some(1.0),
@@ -224,9 +289,9 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
             };
             all = crate::english::spread(&all, english);
         }
-        // UTAU（CVVC 音源）：字和字之间的过渡段、句尾的收尾段
-        if utau {
-            crate::utau::add_transitions(&track.instrument, &mut all, |b| 60.0 / tm.bpm_at(clip.start.0 + b));
+        // 歌声音源（CVVC）：字和字之间的过渡段、句尾的收尾段
+        if ysvocal {
+            crate::ysvocal::add_transitions(&track.instrument, &mut all, |b| 60.0 / tm.bpm_at(clip.start.0 + b));
         }
         // 换气（`yinse.voice.*` 的 `breath`）：前一个音提早收住，空出一口气的时间（约 0.22 秒，在这个字的辅音之前）。
         let mut inhales: Vec<(f64, f64)> = Vec::new();
@@ -345,6 +410,13 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
                         last = Some(v);
                     }
                 }
+                wheel = last.unwrap_or(0);
+            }
+            // 上一个字的弯音没回到 0（句尾往下掉、画的曲线停在别处），这个字自己没写弯音：这个字一开口就回正，
+            // 不然后面的字全跟着偏。和起音在同一帧（排在起音前面）；怎么过渡由声部自己管，这里不另外定一个时间。
+            let home = singer && ch.is_none() && wheel != 0;
+            if home {
+                wheel = 0;
             }
             let mut on_at = on;
             if let Some(text) = note.lyric.as_deref().filter(|_| sings) {
@@ -364,11 +436,11 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
                 acts.push((on - lead, Act::Sing { syl, text: crate::lyric::Text::new(text), lead: lead as u32, len: (off - on) as u32, velocity }));
             }
             if singer {
-                // UTAU 音源（CVVC）：一句开头的字用词首的那一段（`- ba`，从静音起唱），句中的用接着唱的那一段
+                // 歌声音源（CVVC）：一句开头的字用词首的那一段（`- ba`，从静音起唱），句中的用接着唱的那一段
                 let initial;
                 let lyric = match note.lyric.as_deref() {
                     Some(t)
-                        if utau
+                        if ysvocal
                             && !t.trim_start().starts_with('-')
                             && !notes.iter().any(|m| m.start.0 < note.start.0 - 1e-9 && note.start.0 - (m.start.0 + m.length.0) <= 0.25 + 1e-9) =>
                     {
@@ -380,7 +452,24 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
                 if let Some(text) = lyric {
                     // 辅音提前：元音落在拍上，辅音（成阻、爆破、摩擦、送气）在它之前。
                     // 开头来不及提前时，辅音照样唱完（元音晚一点）。
-                    let lead = (lead_of(text, note.pitch) * sr) as usize;
+                    // 唱得快时辅音也短：音源里录的辅音是慢慢唱的长度（擦音、送气音一两百毫秒），原样提前的话前一个字的元音被挤得只剩几十毫秒。
+                    // 辅音至多占它前面那个字的四成五，音源按这个长度把辅音唱快一点。
+                    let slot_of = |m: &muser_core::Note| {
+                        if !ysvocal {
+                            return f64::INFINITY;
+                        }
+                        let slot =
+                            0.45 * notes.iter().filter(|p| p.start.0 < m.start.0 - 1e-9).map(|p| rel(m.start.0) - rel(p.start.0)).fold(f64::INFINITY, f64::min);
+                        // 接在前一个字后面的浊声母（m n l r）、零声母、y / w，录音里声母那一段又几乎没声的：前面的元音一直唱到它，声母只占几十毫秒。
+                        // 有的人唱这种字，开口前有一百多毫秒很轻的哼声，原样放进去，两个字之间就空了一块，听着像换了口气。
+                        let after = notes.iter().any(|p| p.start.0 < m.start.0 - 1e-9 && m.start.0 - (p.start.0 + p.length.0) <= 0.25 + 1e-9);
+                        if after && m.lyric.as_deref().is_some_and(|l| crate::ysvocal::quiet_onset(&track.instrument, l, m.pitch, sr)) {
+                            slot.min(0.06)
+                        } else {
+                            slot
+                        }
+                    };
+                    let lead = (lead_of(text, note.pitch).min(slot_of(note)) * sr) as usize;
                     on_at = on_at.saturating_sub(lead);
                     // 这个字到下一个字的辅音开始为止（下一个字的辅音提前，会占掉这个音的末尾）：韵尾要在那之前收完。
                     let next = notes
@@ -388,12 +477,51 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
                         .filter(|m| m.start.0 > note.start.0 + 1e-9)
                         .map(|m| {
                             ((clip_start + rel(m.start.0) * sr) as usize)
-                                .saturating_sub((m.lyric.as_deref().map_or(0.0, |t| lead_of(t, m.pitch)) * sr) as usize)
+                                .saturating_sub((m.lyric.as_deref().map_or(0.0, |t| lead_of(t, m.pitch).min(slot_of(m))) * sr) as usize)
                         })
                         .min();
                     let len = next.map_or(off - on, |n| off.min(n).saturating_sub(on).max((0.05 * sr) as usize));
-                    acts.push((on_at, Act::Lyric { text: crate::lyric::Text::new(text), len: len as u32, lead: lead as u32 }));
+                    // 后面紧接着另一个字（中间空不到四分之一拍）：这个字不收声，一直唱到下一个字接上
+                    let joins =
+                        notes.iter().any(|m| m.lyric.is_some() && m.start.0 > note.start.0 + 1e-9 && m.start.0 - (note.start.0 + note.length.0) <= 0.25 + 1e-9);
+                    acts.push((on_at, Act::Lyric { text: crate::lyric::Text::new(text), len: len as u32, lead: lead as u32, joins }));
                 }
+            }
+            // 这个音自己的揉音深度、一个音之内的强弱（歌声音源）：揉音在起音之前给；强弱每 5 ms 一个点，
+            // 从这个字的辅音开始（它提前了）到音符结束。前面有音写过强弱、这个音没写：起音前回到原来的响度。
+            if singer {
+                if let Some(cents) = note.vibrato {
+                    acts.push((on_at, Act::Cc { controller: 1, value: cents.round().clamp(0.0, 127.0) as u8 }));
+                }
+                let expression = |db: f64| (100.0 * 10f64.powf(db / 40.0)).round().clamp(0.0, 127.0) as u8;
+                if note.swell.is_empty() {
+                    if notes.iter().any(|m| m.start.0 < note.start.0 && !m.swell.is_empty()) {
+                        acts.push((on_at, Act::Cc { controller: 11, value: 100 }));
+                    }
+                } else {
+                    let at = |beats: f64| {
+                        let s = &note.swell;
+                        match s.iter().position(|p| p.0 > beats) {
+                            Some(0) => s[0].1,
+                            None => s[s.len() - 1].1,
+                            Some(i) => s[i - 1].1 + (s[i].1 - s[i - 1].1) * (beats - s[i - 1].0) / (s[i].0 - s[i - 1].0).max(1e-9),
+                        }
+                    };
+                    let step = ((sr * 0.005) as usize).max(1);
+                    let mut last = None;
+                    for f in (on_at..off).step_by(step) {
+                        let v = expression(at((f as f64 - on as f64).max(0.0) / sr * bps));
+                        if last != Some(v) {
+                            acts.push((f, Act::Cc { controller: 11, value: v }));
+                            last = Some(v);
+                        }
+                    }
+                }
+            }
+            if home {
+                // 这个字的辅音提前开口时，上一个字的曲线还没走完：声部已经归这个字了，剩下的那一截不要
+                acts.retain(|&(at, act)| !(at >= on_at && matches!(act, Act::Bend { .. })));
+                acts.push((on_at, Act::Bend { value: 0, ch: None }));
             }
             acts.push((on_at, Act::On { key: note.pitch, velocity, accent: note.accent, mute: note.mute, ch }));
             // 拖长音的乐器上写的 `tremolo`（震音）和 `flutter` 是一回事：拉弦是弓来回快拉，管乐是花舌。
@@ -427,6 +555,14 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
             }
             acts.push((off, Act::Off { key: note.pitch, ch }));
         }
+        for t in &turns {
+            let at = (clip_start + rel(t.start) * sr) as usize;
+            // 写了 `slide` 的慢慢滑过去（至多 0.4 秒、这个音的一半）；没写的照平常换音的快慢
+            let frames = if t.slide { ((0.4 * sr) as usize).min(((rel(t.start + t.length) - rel(t.start)) * sr) as usize / 2).max(2) } else { 0 };
+            if at < clip_end_frame {
+                acts.push((at, Act::Slide { key: t.pitch, frames: frames as u32 }));
+            }
+        }
         for &(a, b) in &inhales {
             let (from, to) = ((clip_start + rel(a) * sr) as usize, (clip_start + rel(b) * sr) as usize);
             if to > from {
@@ -452,7 +588,7 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
             Act::Off { .. } => 0,
             Act::Pedal { down: false } => 1,
             Act::Pedal { down: true } => 2,
-            Act::Bend { .. } | Act::Tuning(_) => 3,
+            Act::Bend { .. } | Act::Tuning(_) | Act::Cc { .. } => 3,
             Act::Sing { .. } | Act::Lyric { .. } | Act::Inhale { .. } | Act::Technique { .. } => 4,
             // 滑音紧跟在起音之后（起音先定下目标音高，滑音再把滑的快慢放慢）。
             Act::Slide { .. } => 6,
@@ -508,7 +644,7 @@ fn chase(acts: Vec<(usize, Act)>, start: usize) -> Vec<(usize, Act)> {
                 guqin.retain(|(_, g)| !matches!(g, Act::Technique { key: k, ch: c, .. } if *k == key && *c == ch));
                 guqin.push((at, act));
             }
-            Act::Sing { .. } | Act::Lyric { .. } | Act::Slide { .. } | Act::Inhale { .. } => {}
+            Act::Sing { .. } | Act::Lyric { .. } | Act::Slide { .. } | Act::Inhale { .. } | Act::Cc { .. } => {}
         }
     }
     let mut rest: Vec<(usize, Act)> = acts[split..].to_vec();
@@ -666,12 +802,16 @@ impl LiveInstrument {
                         }
                     }
                     Act::Bend { value, ch } => self.inst.bend(ch, value),
+                    Act::Cc { controller, value } => self.inst.control(controller, value),
                     Act::Tuning(i) => {
                         if let Some(t) = self.tunings.get(usize::from(i)) {
                             self.inst.set_tuning(t);
                         }
                     }
-                    Act::Lyric { text, len, lead } => self.inst.lyric(text.as_str(), u64::from(len), u64::from(lead)),
+                    Act::Lyric { text, len, lead, joins } => {
+                        self.inst.lyric_joins(joins);
+                        self.inst.lyric(text.as_str(), u64::from(len), u64::from(lead));
+                    }
                     Act::Slide { key, frames } => self.inst.slide(key, u64::from(frames)),
                     Act::Inhale { frames } => self.inst.inhale(u64::from(frames)),
                     Act::Technique { key, ch, technique } => self.inst.technique(NoteRef::new(ch.unwrap_or(self.channel), key), technique),
@@ -1003,8 +1143,10 @@ fn instrument_key(project: &Project, ti: usize, cx: &Ctx) -> u64 {
         .filter_map(|c| c.audio.as_ref())
         .map(|a| format!("{:?}", std::fs::metadata(crate::audio::resolve(project, &a.file)).and_then(|m| m.modified()).ok()))
         .collect();
+    // 歌声音源可能录了新的字：计入它的版本。
+    let voicebank = t.instrument.trim().strip_prefix("ysvocal:").map(crate::ysvocal::version);
     let ts = project.time_signature;
-    let key = serde_json::json!({ "am": audio_mtimes,
+    let key = serde_json::json!({ "am": audio_mtimes, "vb": voicebank,
         "i": t.instrument, "p": t.instrument_params, "c": t.clips, "h": t.humanize, "a": autos.iter().map(|(i, a)| serde_json::json!([i, a])).collect::<Vec<_>>(),
         "ti": ti, "seed": project.seed, "tempo": project.tempo, "tm": format!("{:?}", cx.tm.points()), "tu": project.tuning, "tt": format!("{:?}", project.tuning_changes()), "tr": project.transpose, "ts": [ts.numerator, ts.denominator],
         "sr": cx.settings.sample_rate, "bs": cx.settings.block_size, "n": cx.total_frames, "st": state_mtime,
@@ -1977,6 +2119,25 @@ pub fn render_stems(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_syllable_held_over_several_notes_becomes_one_note_with_turns() {
+        let note = |pitch: u8, start: f64, lyric: &str| {
+            let mut n = muser_core::Note::new(pitch, start, 1.0);
+            n.lyric = Some(lyric.into());
+            n
+        };
+        let mut notes = vec![note(64, 0.0, "xiang"), note(62, 1.0, "+"), note(59, 2.0, "+"), note(64, 3.0, "love"), note(62, 4.0, "+")];
+        notes[2].fall = 2.0;
+        let turns = super::melisma(&mut notes, crate::singer::is_pinyin);
+        // 乡拖到第三个音结束，句尾往下掉跟着最后一段；英文词后面的 + 不动
+        assert_eq!(
+            notes.iter().map(|n| (n.lyric.clone().unwrap(), n.start.0, n.length.0)).collect::<Vec<_>>(),
+            vec![("xiang".into(), 0.0, 3.0), ("love".into(), 3.0, 1.0), ("+".into(), 4.0, 1.0)]
+        );
+        assert_eq!(notes[0].fall, 2.0);
+        assert_eq!(turns.iter().map(|t| (t.start, t.pitch)).collect::<Vec<_>>(), vec![(1.0, 62), (2.0, 59)]);
+    }
+
     use super::*;
 
     #[test]
