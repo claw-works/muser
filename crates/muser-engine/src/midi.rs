@@ -179,7 +179,7 @@ pub fn export(project: &Project) -> Result<MidiExport, EngineError> {
                     track.push_meta(tick + u64::from(lead), MetaEvent::Lyric(text.as_str().to_string()));
                     continue;
                 }
-                Act::Slide { .. } | Act::Inhale { .. } => continue,
+                Act::Slide { .. } | Act::Lean { .. } | Act::Inhale { .. } => continue,
                 Act::Technique { technique: crate::zither::NoteTag { technique: None, .. }, .. } => continue,
                 Act::Technique { key, technique: crate::zither::NoteTag { technique: Some((technique, harmonic)), .. }, .. } => {
                     track.push_meta(tick, MetaEvent::Text(format!("technique key={key} technique={technique:?} harmonic={harmonic:?}")));

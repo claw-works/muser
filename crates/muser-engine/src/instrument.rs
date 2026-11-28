@@ -48,6 +48,8 @@ pub(crate) trait Playable {
     fn lyric_joins(&mut self, _next: bool) {}
     /// 滑到 `key` 的音高（`frames` 帧里）：`yinse.voice.*` 用，其它乐器忽略。
     fn slide(&mut self, _key: u8, _frames: u64) {}
+    /// 往 `key` 的音高靠过去一小段（`frames` 帧里）：录的歌声音源用，其它乐器忽略。
+    fn lean(&mut self, _key: u8, _frames: u64) {}
     /// 一声吸气（`frames` 帧）：`yinse.voice.*` 用，其它乐器忽略。
     fn inhale(&mut self, _frames: u64) {}
     /// 调律（工程的 `tuning`）。默认忽略（鼓组、插件）。
@@ -108,6 +110,9 @@ impl TrackInstrument {
     /// 下一个音唱的字（`yinse.voice.*`）。
     pub fn slide(&mut self, key: u8, frames: u64) {
         self.inner.slide(key, frames);
+    }
+    pub fn lean(&mut self, key: u8, frames: u64) {
+        self.inner.lean(key, frames);
     }
     pub fn inhale(&mut self, frames: u64) {
         self.inner.inhale(frames);

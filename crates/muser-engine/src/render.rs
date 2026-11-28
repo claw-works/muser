@@ -147,6 +147,11 @@ pub(crate) enum Act {
         key: u8,
         frames: u32,
     },
+    /// 往下一个音靠（录的歌声音源）：从这一帧起，用 `frames` 帧往 `key` 的音高靠过去一小段（不到四分之一），下一个字从那儿接着滑。
+    Lean {
+        key: u8,
+        frames: u32,
+    },
     /// 换气（`yinse.voice.*`）：从这一帧起，`frames` 帧的一声吸气。
     Inhale {
         frames: u32,
@@ -548,6 +553,22 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
                     acts.push((arrive.saturating_sub(frames), Act::Slide { key: next.pitch, frames: frames as u32 }));
                 }
             }
+            // 录的歌声音源：紧接着唱下一个字、音高不一样时，这个字的末尾先往那边靠一点。量真人唱同一首歌：换音前 150 ms 音高就开始动，
+            // 到换音那一刻已经走了两成半（往下走的一成），整个换音用 100 ms 上下；原来是到了下一个字才动、40 ms 走完，像台阶。
+            // 写了滑出的、下一个字自己写了滑音的不加。
+            if ysvocal && !note.slide_out && note.lyric.is_some() {
+                let next = notes.iter().filter(|m| m.start.0 > note.start.0 + 1e-9 && m.lyric.is_some()).min_by(|a, b| a.start.0.total_cmp(&b.start.0));
+                if let Some(next) = next.filter(|m| m.pitch != note.pitch && !m.slide && m.start.0 - (note.start.0 + note.length.0) <= 0.25 + 1e-9) {
+                    // 靠到下一个字开口为止（它的声母提前，这个字的元音到那儿就让出去了）
+                    let arrive = (clip_start + rel(next.start.0) * sr) as usize;
+                    let lead = next.lyric.as_deref().map_or(0.0, |t| lead_of(t, next.pitch)) * sr;
+                    let end = arrive.saturating_sub(lead as usize).max(on + 1);
+                    let frames = ((0.13 * sr) as usize).min(end.saturating_sub(on) * 2 / 5);
+                    if frames > (0.02 * sr) as usize {
+                        acts.push((end - frames, Act::Lean { key: next.pitch, frames: frames as u32 }));
+                    }
+                }
+            }
             if singer && note.slide {
                 // 滑进这个音：从上一个字的音高起，在这个字的开头（至多 0.4 秒、这个音的一半）里滑到自己的音高。
                 let frames = ((0.4 * sr) as usize).min(off.saturating_sub(on) / 2).max(1);
@@ -591,7 +612,7 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
             Act::Bend { .. } | Act::Tuning(_) | Act::Cc { .. } => 3,
             Act::Sing { .. } | Act::Lyric { .. } | Act::Inhale { .. } | Act::Technique { .. } => 4,
             // 滑音紧跟在起音之后（起音先定下目标音高，滑音再把滑的快慢放慢）。
-            Act::Slide { .. } => 6,
+            Act::Slide { .. } | Act::Lean { .. } => 6,
             Act::On { .. } => 5,
         };
         (frame, order)
@@ -644,7 +665,7 @@ fn chase(acts: Vec<(usize, Act)>, start: usize) -> Vec<(usize, Act)> {
                 guqin.retain(|(_, g)| !matches!(g, Act::Technique { key: k, ch: c, .. } if *k == key && *c == ch));
                 guqin.push((at, act));
             }
-            Act::Sing { .. } | Act::Lyric { .. } | Act::Slide { .. } | Act::Inhale { .. } | Act::Cc { .. } => {}
+            Act::Sing { .. } | Act::Lyric { .. } | Act::Slide { .. } | Act::Lean { .. } | Act::Inhale { .. } | Act::Cc { .. } => {}
         }
     }
     let mut rest: Vec<(usize, Act)> = acts[split..].to_vec();
@@ -813,6 +834,7 @@ impl LiveInstrument {
                         self.inst.lyric(text.as_str(), u64::from(len), u64::from(lead));
                     }
                     Act::Slide { key, frames } => self.inst.slide(key, u64::from(frames)),
+                    Act::Lean { key, frames } => self.inst.lean(key, u64::from(frames)),
                     Act::Inhale { frames } => self.inst.inhale(u64::from(frames)),
                     Act::Technique { key, ch, technique } => self.inst.technique(NoteRef::new(ch.unwrap_or(self.channel), key), technique),
                     Act::Sing { syl, lead, len, velocity, .. } => {

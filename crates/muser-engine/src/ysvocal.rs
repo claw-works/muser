@@ -804,7 +804,17 @@ struct Segment {
     hold: bool,
     /// 把声音交给下一个字（见 [`Handoff`]）。
     handoff: Option<Handoff>,
+    /// 这一段是什么时候开始的（样本，声部自己的钟）：音高的慢漂按这个钟走，换了字也接得上。
+    born: f64,
     done: bool,
+}
+
+/// 音高的慢漂（半音）：人唱一个长音，音高不是一条直线——量真人唱的长音，去掉揉音以后还在慢慢地走，中位每秒 50 音分上下、
+/// 起伏十来个音分；录的音源照谱子的音高一丝不动地唱（每秒 9 音分）。三条很慢的正弦（0.47、1.13、2.3 Hz，合起来约 ±12 音分）加在一起，
+/// 按声部自己的钟走，不跟着字重新开始。
+fn wander(clock: f64, sr: f64) -> f64 {
+    let t = clock / sr * std::f64::consts::TAU;
+    0.075 * (0.47 * t + 0.6).sin() + 0.05 * (1.13 * t + 2.1).sin() + 0.03 * (2.3 * t + 4.4).sin()
 }
 
 /// 浊音接浊音（下一个字是 y w m n l r、零声母）：嗓子不停，这个字的元音一直托到下一个字的声音真的起来为止，
@@ -972,6 +982,7 @@ impl Segment {
             }
         }
         k += self.out_base + self.out_now(t);
+        k += p.drift * wander(self.born + t, sr);
         let delay = p.vibrato_delay * sr;
         let t = t + self.vib_offset;
         let depth = self.vib.unwrap_or(p.vibrato_depth);
@@ -993,11 +1004,13 @@ pub struct YsvocalParams {
     pub vibrato_depth: f64,
     pub vibrato_rate: f64,
     pub vibrato_delay: f64,
+    /// 音高的慢漂有多大（1 = 照真人量的那么多，0 = 一丝不动）。
+    pub drift: f64,
 }
 
 impl Default for YsvocalParams {
     fn default() -> Self {
-        Self { glide: 0.07, vibrato_depth: 28.0, vibrato_rate: 5.6, vibrato_delay: 0.35 }
+        Self { glide: 0.07, vibrato_depth: 28.0, vibrato_rate: 5.6, vibrato_delay: 0.35, drift: 1.0 }
     }
 }
 
@@ -1007,6 +1020,12 @@ pub const PARAMS: &[(&str, f64, f64, &str)] = &[
     ("vibrato_depth", 0.0, 150.0, "Vibrato depth in cents either way on held notes; 0 none"),
     ("vibrato_rate", 2.0, 9.0, "Vibrato rate in Hz"),
     ("vibrato_delay", 0.0, 3.0, "Seconds a note is held straight before the vibrato fades in"),
+    (
+        "drift",
+        0.0,
+        3.0,
+        "How much the pitch wanders slowly inside a note, as a singer's does (1 = as measured on a singer, about 12 cents either way; 0 = dead straight)",
+    ),
 ];
 
 impl YsvocalParams {
@@ -1026,6 +1045,7 @@ impl YsvocalParams {
                 "glide" => self.glide = x,
                 "vibrato_depth" => self.vibrato_depth = x,
                 "vibrato_rate" => self.vibrato_rate = x,
+                "drift" => self.drift = x,
                 _ => self.vibrato_delay = x,
             }
         }
@@ -1218,6 +1238,7 @@ impl YsvocalVoice {
                     vib_offset: 0.0,
                     hold: false,
                     handoff: None,
+                    born: self.clock,
                     done: false,
                 });
                 // 从长录音元音里相当于唱到哪儿接上：起头那一遍元音已经唱了的那一段（至多到它元音的四成）
@@ -1248,6 +1269,7 @@ impl YsvocalVoice {
                     vib_offset: t1,
                     hold: joins,
                     handoff: None,
+                    born: self.clock,
                     done: false,
                 });
             }
@@ -1282,6 +1304,7 @@ impl YsvocalVoice {
                     vib_offset: 0.0,
                     hold: joins,
                     handoff: None,
+                    born: self.clock,
                     done: false,
                 });
             }
@@ -1335,6 +1358,22 @@ impl YsvocalVoice {
                 last.0 = key;
             }
             self.slid_to = Some(key);
+        }
+    }
+
+    /// 往下一个字的音高靠过去一小段（往上两成半、往下一成，照真人量的），用 `frames` 这么长；下一个字从靠到的地方接着滑。
+    pub(crate) fn lean(&mut self, key: u8, frames: u64) {
+        let (key, frames) = (f64::from(key), (frames as f64).max(1.0));
+        let mut reached = None;
+        for s in self.segments.iter_mut().filter(|s| s.release.is_none()) {
+            s.out_base += s.out_now(s.t);
+            let gap = key - s.key - s.out_base;
+            let step = gap * if gap > 0.0 { 0.25 } else { 0.1 };
+            s.out = Some((s.t, frames, step));
+            reached = Some(s.key + s.out_base + step);
+        }
+        if let Some(k) = reached {
+            self.slid_to = Some(k);
         }
     }
 
@@ -1509,6 +1548,9 @@ impl crate::instrument::Playable for Ysvocal {
     }
     fn slide(&mut self, key: u8, frames: u64) {
         self.voice.slide(key, frames);
+    }
+    fn lean(&mut self, key: u8, frames: u64) {
+        self.voice.lean(key, frames);
     }
     fn note_off(&mut self, note: NoteRef, _velocity: f32) {
         self.voice.note_off(note);
