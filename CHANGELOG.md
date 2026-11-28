@@ -3,6 +3,17 @@
 Each release's notes on GitHub are the section for its tag below (the release workflow copies it).
 Write the next version's section here before tagging; the heading must be `## vX.Y.Z`.
 
+## v0.7.1
+
+### Singing (recorded voicebanks)
+
+- **The pitch moves the way a singer's does.** Measured on a person singing the same song: before a change of note the pitch has already started towards it (a quarter of the way at the moment of the change when going up, a tenth going down), the whole change takes about 100 ms, and inside a held note the pitch is never a straight line (about 13 cents of slow movement). A voicebank used to hold each note dead straight and step to the next in 40 ms after it began. Now the end of a syllable leans towards the next one before it starts, and the pitch wanders slowly inside a note (`drift`, 1 = as measured, 0 = straight). The measured curve of a change of note now matches the singer's within a few hundredths of the interval.
+
+### Lyric editor
+
+- **A note's settings open beside the note.** Picking a note opens a small window next to it — how the voice gets into the note, how it ends, its vibrato, splitting it — instead of a panel in the left column; "More" holds the exact amounts (slides, accent, breathing gap, scoop, fall, vibrato depth, swell shapes). It stays out of the way while dragging, playing and typing; × or Esc closes it, and the "This note" button in the header turns it off altogether.
+- **A first look around.** The first time the editor opens it walks through six things (notes, words, a note's window, the voice heard, playing, saving); "?" in the header shows it again.
+
 ## v0.7.0
 
 ### Singing
