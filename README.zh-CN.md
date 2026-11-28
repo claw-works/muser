@@ -76,6 +76,9 @@ muser 开源、完全免费。《电子羊》四部曲的每一首，都是 agen
 - `muser view` 播放页：边渲染边播（开头一小段好了就能听），调音量/静音/独奏后从当前位置无缝换上新版本，可保存回工程，当前混音可下载为 WAV、MIDI 或 ABC；
   加 `--device` 直接用本机声卡出声，调音量/静音/独奏即时生效（远程经 SSH 端口转发时用默认的浏览器播放）
 - `muser loop edit` 动机 / loop 编辑器：在卷帘里画动机（或对着麦克风哼一段，不用 AI 自动转成音符）、在步进网格里画鼓型，用 muser 的乐器试听，存到项目的 `loops/` 或分享到全局库——之后 agent 可以直接续写、扩写或使用这些片段（`muser loop show <名字> [--abc]`）
+- `muser studio [工程]` 把给人用的几个页面合在一起：首页可以打开本地工程，顶上一排菜单在混音·录音（`muser view`）、live、歌词编辑、录字之间随时切换，切走的页面保持原样。
+- `muser lyrics edit` 唱词编辑：卷帘上每个音符显示它唱的字，拖一拖就能改字怎么落在旋律上（位置、长短、音高、力度），内置歌声即点即听；`muser lyrics write` 在工程旁边留一份歌词文件。
+- `muser voice record` 歌声录音：在本地网页里录自己的歌声音源，一个字一个字地唱（数拍、给参考音、每条当场检查、自动标注）；可以只录一首歌用到的字（`--for song.muser.json`），也可以录整张普通话音节表。录出来的目录用 `"instrument": "ysvocal:<目录>"` 唱。 把音源都放在一个文件夹里，设 `export MUSER_YSVOCAL_PATH=~/voices`：工程里只写名字就找得到，`"instrument": "ysvocal:me"`。
 - `muser poly edit` 音色编辑器：在本地网页里设计 poly 合成器音色（振荡器、滤波器、包络、LFO、调制矩阵），改完即时试听，存进本机音色库；agent 用 `muser poly show <名字>` 把音色写进工程
 - 给 agent 的简写音符：**ABC 记谱**写旋律（`"abc"`）、步进节奏（`"grid"`）、常见律动的 **loop 库**（`muser loop`）、每小节有变化会打过门的**生成式鼓手**——几行 JSON 代替一长串音符
 - **人性化演奏（humanize）**：时间漂移、力度与时值变化、swing、整体提前/拖后，可写在音轨或 clip 上；种子留住喜欢的一遍，换种子再弹一遍
@@ -258,6 +261,10 @@ muser loop show dnb_two_step --repeat 8
 muser loop edit --project song.muser.json --open
 muser loop show hook --abc
 muser loop hum hum.wav --tempo 96 --name hook     # 哼唱 / 口哨录音转成旋律 loop
+
+# 自己的歌声：照着清单录（本地网页），录出来的目录就是音源
+muser voice record ~/voices/me --for song.muser.json --open    # 只录这首歌唱到的字
+muser voice label ~/voices/phone-takes                         # 别处录好的 <字>.wav
 
 # poly 合成器音色编辑器（本地网页）与本机音色库
 muser poly edit --open

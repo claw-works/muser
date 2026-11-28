@@ -116,6 +116,31 @@ signal chain (effect blocks -> destination, send amounts), and an overall signal
 Changes JSON format: `{"changes": [{"node": "tracks[3]", "gain_db": -9}, {"node": "buses[1]", "muted": true}]}`.
 Sharing your work: share the project JSON (and the plugin state files) or the rendered WAV.
 
+### `muser studio [project]`
+
+All the pages for people in one (local web page, 127.0.0.1 only; default port 8740, `--open` opens the browser): a home page that shows the current project and opens another (browse folders, paste a path, recent ones), and a menu to switch between **mix & record** (`muser view`), **lyrics** (`muser lyrics edit`), **record syllables** (`muser voice record --for <project>` into the voicebank folder chosen with Browse on the home page and remembered) and **live** (an explanation and the command for the agent to run; while a session the agent started is running, its page shows here). Each page is the same server as its own command, started when first opened and kept while you look at another, so unsaved changes stay; opening another project closes them. They exit with the studio.
+
+### `muser lyrics edit|write`
+
+The words and the sung melody.
+- `edit <project> [--port 8743] [--open]`: a local web editor (127.0.0.1 only) for the tracks that sing: a piano roll with the word and syllable on every note. Drag notes (timing, pitch), their right edge (length),
+  double-click (change the syllable, or add a note on empty space), Delete, arrow keys (Shift+←/→ for the length), a loudness strip, ⌘Z. Space plays eight bars from the cursor (or the selection) with a built-in voice or the
+  track's own; other sung tracks are shown faintly and heard unless "This track only" is on. Save (⌘S) writes the project (the edited track becomes one clip of plain notes, sections and ABC are flattened; `<project>.bak` is kept
+  from before the first save) and the lyric file. Pitches are shown as sung (a project `transpose` is taken into account).
+- `write <project>`: writes `<name>.lyrics.txt` next to the project: each lyric line followed by the syllables sung on it. The project's `lyrics` must list every sung line in order (repeat the chorus) for the lines to match.
+
+### `muser voice record|label|list`
+
+Your own singing voicebank (a folder in the UTAU voicebank format that `"instrument": "ysvocal:<folder>"` sings with).
+- `record <folder> [--for <project>]… [--syllables "ba ma"] [--pitch C4] [--name NAME] [--port 8741] [--open]`: a local web recorder (127.0.0.1 only; the browser asks for the microphone).
+  The list is the whole Mandarin syllable table, or the syllables the given projects sing, or the ones given. Per syllable: a four-beat count-in with the guide note, sing from silence on beat one,
+  hold two beats, let it end. The take is checked (silent, clipped, noisy, too short, started early: not saved, with the reason; quiet, off pitch, wavering: saved with a warning), measured and
+  written to `<folder>/<pitch>/<syllable>.wav` + `oto.ini`. Space starts a session and stops it, wherever the focus is: syllables follow one another, a failed take is asked for again without stopping. P plays the take back, G the guide note, ←/→ or a click on the list moves (also during a session). "Sing with what is recorded" renders the first project (or a scale) with the voicebank.
+  Recording continues where it stopped; `--pitch` picks the note everything is sung on (one in the middle of the singer's range; record a second pitch into the same folder for a wider range).
+- `label <folder> [--pitch C4]`: recordings made elsewhere, one syllable per file named `<syllable>.wav`, each sung from silence and held: measures them and writes `oto.ini`; prints each take's verdict.
+- `level <folder>`: brings every recording of the voicebank to the same loudness (vowels at -20 dBFS, less if a take would clip); the recorder does it when a session ends.
+- `list [--for <project>]…`: prints the recording list.
+
 ### `muser poly edit|list|show|schema`
 
 The poly synth's full sound (oscillators, sub / noise, two filters, four envelopes, three LFOs, a 16-slot modulation matrix).

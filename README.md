@@ -77,6 +77,9 @@ muser is open source and free. Every piece of the *Electric Sheep* suite was mad
 - `muser view` player page: playback starts as soon as the first bit is rendered; after changing volume/mute/solo the new version swaps in seamlessly at the current position; changes can be saved back to the project, and the current mix can be downloaded as a WAV, MIDI or ABC file.
   Add `--device` to play through this machine's sound card, with volume/mute/solo taking effect instantly (when working remotely over an SSH port forward, use the default in-browser playback)
 - `muser loop edit` motif & loop editor: draw a motif in a piano roll (or hum it into the microphone — it is transcribed to notes without AI) or a beat in a step grid, preview it with muser's instruments, and save it to the project's `loops/` or share it to your global library — agents then continue, develop or reuse these snippets (`muser loop show <name> [--abc]`)
+- `muser studio [project]` puts the pages for people in one: a home page that opens local projects, and a menu to switch at any time between mixing and recording (`muser view`), live, the lyric editor and the voicebank recorder; a page you leave stays as it was.
+- `muser lyrics edit` lyric editor: a piano roll with the word on every note, for shaping how the lyrics sit on the melody (timing, length, pitch, loudness), with instant previews by a built-in voice; `muser lyrics write` keeps a lyric file next to the project.
+- `muser voice record` voice recorder: record your own singing voicebank in a local web page, one syllable at a time (count-in, guide note, every take checked and labelled automatically); only the syllables a song needs (`--for song.muser.json`) or the whole Mandarin table. The folder sings with `"instrument": "ysvocal:<folder>"`. Put your voicebanks in one folder and set `export MUSER_YSVOCAL_PATH=~/voices`: a project then names one by its folder name alone, `"instrument": "ysvocal:me"`.
 - `muser poly edit` sound editor: design poly-synth sounds (oscillators, filters, envelopes, LFOs, modulation matrix) in a local web page with instant previews, and save them to your sound library; agents put them into projects with `muser poly show <name>`
 - Shorthand notes for agents: melodies in **ABC notation** (`"abc"`), step patterns (`"grid"`), a **loop library** of common grooves (`muser loop`), and a **generative drummer** that varies each bar and plays fills — a few lines of JSON instead of long note lists
 - **Humanize**: timing drift, velocity and length variation, swing and push/lay-back per track or clip; a seed keeps a take you like, a new seed plays it again differently
@@ -257,6 +260,10 @@ muser loop show dnb_two_step --repeat 8
 muser loop edit --project song.muser.json --open
 muser loop show hook --abc
 muser loop hum hum.wav --tempo 96 --name hook     # hummed / whistled recording → melodic loop
+
+# Your own singing voice: a guided recorder (local web page); the folder is a voicebank
+muser voice record ~/voices/me --for song.muser.json --open    # only the syllables this song sings
+muser voice label ~/voices/phone-takes                         # recordings made elsewhere: <syllable>.wav
 
 # Poly-synth sound editor (local web page) and your sound library
 muser poly edit --open
