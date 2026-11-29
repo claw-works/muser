@@ -305,6 +305,12 @@ fn apply_to_project(p: &mut Project, changes: &[Change]) -> Result<(), String> {
             }
         }
         if c.node == "master" {
+            if let Some(g) = c.gain_db {
+                if !(-80.0..=24.0).contains(&g) {
+                    return Err(format!("master.gain_db = {g} is out of range [-80, 24]"));
+                }
+                p.master_gain_db = g;
+            }
             continue;
         }
         let (gain, muted, autos) = fields(p, &c.node)?;
@@ -363,6 +369,9 @@ fn apply_to_json(v: &mut Value, changes: &[Change], working: &Project) -> Result
             }
         }
         if c.node == "master" {
+            if let (Some(g), Some(o)) = (c.gain_db, v.as_object_mut()) {
+                o.insert("master_gain_db".into(), json!(g));
+            }
             continue;
         }
         let autos = fields(&mut working, &c.node).map_err(|e| anyhow!(e))?.2.clone();
@@ -411,7 +420,7 @@ fn diff(file: &Project, working: &Project) -> Vec<Change> {
     for (i, (a, b)) in file.buses.iter().zip(&working.buses).enumerate() {
         push(format!("buses[{i}]"), a.gain_db, b.gain_db, a.muted, b.muted, (&a.effects, &b.effects));
     }
-    push("master".into(), 0.0, 0.0, false, false, (&file.master_effects, &working.master_effects));
+    push("master".into(), file.master_gain_db, working.master_gain_db, false, false, (&file.master_effects, &working.master_effects));
     out
 }
 
@@ -546,6 +555,8 @@ struct Progress {
     /// 已渲染的帧数。
     rendered: usize,
     peaks: Vec<f32>,
+    /// 整首主输出的响度（渲染到结尾才有）。
+    loudness: Option<muser_engine::Level>,
     /// 节点 id（或 "master"）→ 电平。
     meters: BTreeMap<String, Vec<[f32; 2]>>,
     /// 渲染到结尾（或失败、被新请求取代）后不再增长。
@@ -845,6 +856,7 @@ impl Shared {
                 published = true;
             }
             let mut block = AudioBuffer::<f32>::new(2, 8192);
+            let mut loud = muser_engine::SongLoudness::new(f64::from(self.settings.sample_rate));
             let outcome = loop {
                 let n = match r.process(&mut block) {
                     Ok(0) => break Ok(true),
@@ -855,6 +867,7 @@ impl Shared {
                     let mut pr = v.progress.lock().unwrap();
                     let at = pr.rendered;
                     pcm16(&block, n, &mut pr.pcm);
+                    loud.add(&mut block, n);
                     add_peaks(&mut pr.peaks, total, &block, at, n);
                     add_meter(pr.meters.entry("master".into()).or_default(), &block, at, n);
                     pr.rendered = at + n;
@@ -886,6 +899,7 @@ impl Shared {
                     for m in r.meters() {
                         pr.meters.insert(node_id(m.node), m.peaks);
                     }
+                    pr.loudness = Some(loud.level());
                 }
                 pr.done = true;
                 pr.seconds_to_render = t0.elapsed().as_secs_f64();
@@ -1666,6 +1680,8 @@ impl Shared {
                 s["render_seconds"] = json!((pr.seconds_to_render * 10.0).round() / 10.0);
                 s["meters"] = json!(pr.meters.iter().map(|(k, m)| (k.clone(), encode_meter(m))).collect::<BTreeMap<_, _>>());
                 s["meter_window"] = json!(METER_WINDOW);
+                // 整首的响度：积分响度、最响的三秒、峰值
+                s["loudness"] = json!(pr.loudness);
                 s
             }
             None => json!({}),

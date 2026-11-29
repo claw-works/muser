@@ -198,6 +198,7 @@ pub use manguebyte::prelude::AudioBuffer;
 pub use manguebyte::prelude::{wav, WavFormat};
 pub use mix::{mix_report, MixReport, NodeReport};
 pub use params::Automatable;
+pub use render::SongLoudness;
 pub use render::{
     mp3_bytes, render, render_cached, render_loudness, render_metered, render_to_wav, render_to_wav_with_progress, EngineError, Level, Meter, NodeLoudness,
     RenderCache, RenderSettings, Renderer, METER_WINDOW,

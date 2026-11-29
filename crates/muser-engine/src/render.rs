@@ -1290,6 +1290,31 @@ fn level(meter: &LoudnessMeter, peak: f32) -> Level {
     }
 }
 
+/// 边渲染边量整首（主输出）的响度：一块一块喂进去，随时读。
+pub struct SongLoudness {
+    meter: LoudnessMeter,
+    peak: f32,
+}
+
+impl SongLoudness {
+    pub fn new(sample_rate: f64) -> Self {
+        let mut meter = LoudnessMeter::stereo();
+        meter.prepare(&ProcessSpec { sample_rate, max_block_size: 8192, num_channels: 2 });
+        Self { meter, peak: 0.0 }
+    }
+
+    /// `block` 的前 `frames` 帧。
+    pub fn add(&mut self, block: &mut AudioBuffer<f32>, frames: usize) {
+        let frames = frames.min(block.num_frames());
+        self.peak = (0..block.num_channels()).flat_map(|c| block.channel(c)[..frames].iter()).fold(self.peak, |m, x| m.max(x.abs()));
+        block.windowed(0..frames, |b| manguebyte::dsp::Processor::<f32>::process(&mut self.meter, b));
+    }
+
+    pub fn level(&self) -> Level {
+        level(&self.meter, self.peak)
+    }
+}
+
 /// 渲染整首，给出每个节点的响度（按计划顺序，主总线在最后）。复用并更新 `cache` 里的乐器输出。
 pub fn render_loudness(project: &Project, settings: RenderSettings, cache: &mut RenderCache) -> Result<Vec<NodeLoudness>, EngineError> {
     crate::validate(project)?;

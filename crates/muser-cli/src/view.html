@@ -283,6 +283,8 @@
   .shared-item .track-identity { padding-right: 0; }
   .shared-item .chain-cell { padding-left: 4px; }
   .shared-fixed-gain { color: var(--faint); font-size: 9px; }
+  .loudness { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 3px; font-size: 11px; color: var(--dim); white-space: nowrap; }
+  .loudness button { min-height: 20px; padding: 0 8px; font-size: 10.5px; border-radius: 999px; }
   @media (max-width: 1180px) {
     main { grid-template-columns: 1fr; }
     .panel { position: static; }
@@ -525,6 +527,8 @@ const I18N = {
     volumeRouting: "Volume & routing", resetFader: "Double-click the fader to restore the project value",
     processors: (n, output) => `${n} processors · → ${output}`, mainOutput: "Main output",
     masterChain: (n) => `${n} mastering processors`, projectGain: (gain) => `Project gain ${gain}`,
+    loud: (i, s, p) => `${i} LUFS · loudest 3 s ${s} · peak ${p} dB`, loudWait: "loudness: when the render finishes", loudNoRoom: d => `${d} dB under −14 LUFS, and the peak leaves no room`, loudTip: "Loudness of the whole song at the main output: integrated (EBU R128), the loudest three seconds, and the peak",
+    loudFix: (d, to) => `${d} dB → ${to} LUFS`, loudFixTip: "Change the project gain so the whole song sits at −14 LUFS, the level streaming services play at", loudFixCapped: (d, to) => `${d} dB → ${to} LUFS (peak −1)`, loudFixCappedTip: "Raising it all the way to −14 LUFS would push the peak over −1 dBFS, so this goes only as far as the peak allows. For more, tighten the limiter on the master",
     volume: (name) => `${name} volume`, soloHint: "Listen to this channel only (preview only; not saved)",
     muted: " (muted)", peak: (db) => `Peak ${db} dBFS`, saved: "Saved to project file",
     copied: "Copied", copyPrompt: "Copy the JSON below:", nodeChange: (id, name, parts) => `${id} (${name}): ${parts}`,
@@ -595,6 +599,8 @@ const I18N = {
     volumeRouting: "音量与路由", resetFader: "双击推子恢复工程值",
     processors: (n, output) => `${n} 个处理 · → ${output}`, mainOutput: "主输出",
     masterChain: (n) => `${n} 个母带处理`, projectGain: (gain) => `工程增益 ${gain}`,
+    loud: (i, s, p) => `${i} LUFS · 最响的 3 秒 ${s} · 峰值 ${p} dB`, loudWait: "响度：渲染完才有", loudNoRoom: d => `比 −14 LUFS 低 ${d} dB，峰值已经到顶`, loudTip: "整首歌在主输出上的响度：积分响度（EBU R128）、最响的三秒、峰值",
+    loudFix: (d, to) => `${d} dB → ${to} LUFS`, loudFixTip: "改工程的总增益，让整首落在 −14 LUFS（流媒体平台播放的响度）", loudFixCapped: (d, to) => `${d} dB → ${to} LUFS（峰值 −1）`, loudFixCappedTip: "一直调到 −14 LUFS 的话峰值会超过 −1 dBFS，所以只调到峰值允许的地方。还想更响，把母带的限幅器压紧一点",
     volume: (name) => `${name} 音量`, soloHint: "只听这一路（试听用，不写入工程）",
     muted: "（静音）", peak: (db) => `峰值 ${db} dBFS`, saved: "已保存到工程文件",
     copied: "已复制", copyPrompt: "复制下面的 JSON：", nodeChange: (id, name, parts) => `${id}（${name}）: ${parts}`,
@@ -897,8 +903,8 @@ async function refresh() {
     // 同一版本还在渲染：只补上波形与电平。
     data.peaks = st.peaks; data.meters = st.meters; data.rendered = st.rendered; data.render_seconds = st.render_seconds;
     data.takes = st.takes; data.takes_pending = st.takes_pending; data.changes = st.changes; data.lyrics = st.lyrics; data.clip_edits = st.clip_edits;
-    data.transpose = st.transpose; data.transpose_pending = st.transpose_pending;
-    decodeMeters(); renderHeader(); renderChanges(); drawTimeline();
+    data.transpose = st.transpose; data.transpose_pending = st.transpose_pending; data.loudness = st.loudness;
+    paintLoudness(); decodeMeters(); renderHeader(); renderChanges(); drawTimeline();
     return;
   }
   data = st; sr = st.sample_rate; total = st.frames;
@@ -1253,6 +1259,24 @@ function sharedItem(n, number, isChanged) {
   return item;
 }
 
+// 整首的响度（渲染到结尾才有）：积分响度、最响的三秒、峰值；旁边一个按钮把整首调到流媒体常用的 −14 LUFS
+//（改的是工程的总增益，在母带处理之后，所以是整体乘一个数；调上去以后峰值会超过 −1 dBFS 的话只调到峰值 −1 为止）。
+const TARGET_LUFS = -14;
+function paintLoudness() {
+  const box = document.querySelector(".shared-item.master .loudness"); if (!box) return;
+  const l = data && data.loudness; box.innerHTML = "";
+  if (!l || l.lufs == null) { box.textContent = data && data.rendered < total ? t("loudWait") : ""; return; }
+  const text = document.createElement("span"); text.textContent = t("loud", l.lufs.toFixed(1), l.max_short_lufs == null ? "–" : l.max_short_lufs.toFixed(1), l.peak_db == null ? "–" : l.peak_db.toFixed(1)); text.title = t("loudTip"); box.appendChild(text);
+  let delta = TARGET_LUFS - l.lufs; const room = l.peak_db == null ? delta : -1 - l.peak_db, capped = delta > room; if (capped) delta = room;
+  delta = Math.round(delta * 10) / 10;
+  // 想调响、可峰值已经顶到头了：不给按钮（往下调没有意义），说一句怎么办
+  if (capped && delta < 0.3) { const n = document.createElement("span"); n.textContent = t("loudNoRoom", (TARGET_LUFS - l.lufs).toFixed(1)); n.title = t("loudFixCappedTip"); n.style.color = "var(--faint)"; box.appendChild(n); return; }
+  if (Math.abs(delta) < 0.3) return;
+  const b = document.createElement("button"); b.textContent = t(capped ? "loudFixCapped" : "loudFix", (delta > 0 ? "+" : "") + delta.toFixed(1), (l.lufs + delta).toFixed(1));
+  b.title = t(capped ? "loudFixCappedTip" : "loudFixTip");
+  b.onclick = () => post("/api/mix", { changes: [{ node: "master", gain_db: Math.round((data.master_gain_db + delta) * 10) / 10 }] }).catch(() => {});
+  box.appendChild(b);
+}
 function masterItem() {
   const item = document.createElement("div"); item.className = "shared-item master";
   item.innerHTML = `<div class="track-identity">
@@ -1266,6 +1290,8 @@ function masterItem() {
     <div class="chain-cell"></div>`;
   item.querySelector(".track-instrument").textContent = t("mainOutput");
   item.querySelector(".shared-fixed-gain").textContent = t("projectGain", fmtDb(data.master_gain_db));
+  const loud = document.createElement("div"); loud.className = "loudness"; item.querySelector(".track-copy").appendChild(loud);
+  setTimeout(paintLoudness, 0);
   item.querySelector(".chain-cell").appendChild(chainView(data.master_chain, null, {}, "master"));
   return item;
 }
