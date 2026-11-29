@@ -9,9 +9,18 @@ Write the next version's section here before tagging; the heading must be `## vX
 
 - **The pitch moves the way a singer's does.** Measured on a person singing the same song: before a change of note the pitch has already started towards it (a quarter of the way at the moment of the change when going up, a tenth going down), the whole change takes about 100 ms, and inside a held note the pitch is never a straight line (about 13 cents of slow movement). A voicebank used to hold each note dead straight and step to the next in 40 ms after it began. Now the end of a syllable leans towards the next one before it starts, and the pitch wanders slowly inside a note (`drift`, 1 = as measured, 0 = straight). The measured curve of a change of note now matches the singer's within a few hundredths of the interval.
 
+### Sounds that are not on this machine
+
+- **A track whose sound cannot be loaded plays with a built-in stand-in instead of stopping the whole song.** A voicebank that was not copied over, a `yinse:` instrument that is not installed, an SFZ file that is not there, a plugin that is not installed: the track sings with the built-in voice (chosen by its range) or plays with the plainest built-in instrument of its kind (drums, bass, guitar, strings, winds… by the words in its name; a synthesised piano when the kind cannot be told). `muser render` / `validate` / `play` print a WARNING saying what was replaced and why; the mix page marks the track. The project file keeps the sound it names. A misspelt built-in name or a wrong parameter is still an error.
+
 ### Lyric editor
 
 - **A note's settings open beside the note.** Picking a note opens a small window next to it — how the voice gets into the note, how it ends, its vibrato, splitting it — instead of a panel in the left column; "More" holds the exact amounts (slides, accent, breathing gap, scoop, fall, vibrato depth, swell shapes). It stays out of the way while dragging, playing and typing; × or Esc closes it, and the "This note" button in the header turns it off altogether.
+- **A harmony track can follow the lead.** Each track below the lead has a choice: on its own, or following the lead a third below / a third above / a sixth below / an octave below or above. Following, the stretches where the track sings are remade from the lead (same words, same lengths, the pitch moved by steps of the song's scale) every time the lead changes; editing the track by hand puts it back on its own. Which track follows is remembered by the browser; the project holds the notes.
+- **Syllables the voicebank has not recorded are shown.** When a track sings with a recorded voicebank, notes whose syllable is missing get a red outline and the left column lists them with a "Record them" button (in `muser studio` it opens the recorder; alone it gives the command).
+- **Numbers instead of note names.** A header button switches the pitch labels between note names (C4) and numbered notation (1 2 3 = do re mi of the song's key, dots for octaves; rows of the scale are the light ones). The key is estimated from the lead melody.
+- **B** puts a breathing gap before the picked notes (or takes it away); **A** picks the whole phrase around the picked note, so arrow keys move the phrase.
+- **Moving along the song with a mouse.** A scroll bar under the notes (drag it, or click beside the thumb for a screenful), PageUp / PageDown; Shift + wheel as before.
 - **A first look around.** The first time the editor opens it walks through six things (notes, words, a note's window, the voice heard, playing, saving); "?" in the header shows it again.
 
 ## v0.7.0
