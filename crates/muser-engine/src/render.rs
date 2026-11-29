@@ -322,6 +322,23 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
         // 片段里第 `b` 拍（相对片段开头）离片段开头几秒。
         let rel = |b: f64| tm.secs_between(c0, b);
         let clip_start = tm.secs_at(c0) * sr;
+        // 录的歌声音源：一句话的强弱走向（见 phrase_arc）。句子 = 前后挨着的字（中间空不到 0.3 秒、没标气口）。
+        let phrasing = if ysvocal { track.instrument_params.get("phrasing").and_then(serde_json::Value::as_f64).unwrap_or(1.0) } else { 0.0 };
+        let mut phrases: Vec<(f64, f64)> = Vec::new();
+        if phrasing > 0.0 {
+            let mut sung: Vec<&muser_core::Note> = notes.iter().filter(|n| n.lyric.is_some()).collect();
+            sung.sort_by(|a, b| a.start.0.total_cmp(&b.start.0));
+            for n in sung {
+                let (a, b) = (rel(n.start.0), rel(n.start.0 + n.length.0));
+                match phrases.last_mut() {
+                    Some(p) if a - p.1 < 0.3 && !n.breath => p.1 = p.1.max(b),
+                    _ => phrases.push((a, b)),
+                }
+            }
+        }
+        let arc = |secs: f64| -> f64 {
+            phrases.iter().find(|p| secs < p.1 + 1e-6).filter(|p| secs >= p.0 - 0.5).map_or(0.0, |&(a, b)| phrasing * phrase_arc(secs - a, b - a))
+        };
         let clip_len_frames = (rel(clip.length.0) * sr) as usize;
         let clip_end_frame = clip_start as usize + clip_len_frames;
         // 连奏：延长到下一个不同音高的音之后约 40 ms（空隙超过 1/4 拍视为休止，不连）。
@@ -499,13 +516,16 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
                     acts.push((on_at, Act::Cc { controller: 1, value: cents.round().clamp(0.0, 127.0) as u8 }));
                 }
                 let expression = |db: f64| (100.0 * 10f64.powf(db / 40.0)).round().clamp(0.0, 127.0) as u8;
-                if note.swell.is_empty() {
+                if note.swell.is_empty() && phrases.is_empty() {
                     if notes.iter().any(|m| m.start.0 < note.start.0 && !m.swell.is_empty()) {
                         acts.push((on_at, Act::Cc { controller: 11, value: 100 }));
                     }
                 } else {
                     let at = |beats: f64| {
                         let s = &note.swell;
+                        if s.is_empty() {
+                            return 0.0;
+                        }
                         match s.iter().position(|p| p.0 > beats) {
                             Some(0) => s[0].1,
                             None => s[s.len() - 1].1,
@@ -515,7 +535,8 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
                     let step = ((sr * 0.005) as usize).max(1);
                     let mut last = None;
                     for f in (on_at..off).step_by(step) {
-                        let v = expression(at((f as f64 - on as f64).max(0.0) / sr * bps));
+                        // 这个音自己画的强弱，加上它在句子里的位置该有的强弱
+                        let v = expression(at((f as f64 - on as f64).max(0.0) / sr * bps) + arc((f as f64 - clip_start) / sr));
                         if last != Some(v) {
                             acts.push((f, Act::Cc { controller: 11, value: v }));
                             last = Some(v);
@@ -734,6 +755,28 @@ const REST_AFTER: f64 = 1.0;
 
 fn peak(buf: &AudioBuffer<f32>) -> f32 {
     (0..buf.num_channels()).flat_map(|c| buf.channel(c).iter()).fold(0f32, |m, x| m.max(x.abs()))
+}
+
+/// 一句话里唱到第 `t` 秒（整句 `len` 秒）时比这一句的中位响度高 / 低多少 dB。
+///
+/// 量真人唱的 51 句（中位 5.2 秒，每句减掉自己的中位数，看字的峰）：前六成高 1 dB 上下，七成处回到中位，八成 −0.5，九成 −1.6，
+/// 最后一个字松手之前的 0.3 秒里再往下收（−300 ms：−0.9，−150 ms：−2.0 dB）。录的音源原来整句一样响（±0.5 dB），句尾也不收。
+/// 两秒以下的短句没量，只做句尾的收。
+fn phrase_arc(t: f64, len: f64) -> f64 {
+    let x = (t / len.max(1e-6)).clamp(0.0, 1.0);
+    let lerp = |x0: f64, y0: f64, x1: f64, y1: f64| y0 + (y1 - y0) * ((x - x0) / (x1 - x0)).clamp(0.0, 1.0);
+    let place = if len < 2.0 {
+        0.0
+    } else if x <= 0.6 {
+        1.0
+    } else if x <= 0.8 {
+        lerp(0.6, 1.0, 0.8, -0.5)
+    } else {
+        lerp(0.8, -0.5, 0.9, -1.6)
+    };
+    // 句尾：最后 0.4 秒里再收 2.5 dB（短句按比例）
+    let tail = (0.4f64).min(len * 0.5);
+    place - 2.5 * ((t - (len - tail)) / tail).clamp(0.0, 1.0)
 }
 
 fn build_instrument(project: &Project, ti: usize, cx: &Ctx) -> Result<instrument::TrackInstrument, EngineError> {

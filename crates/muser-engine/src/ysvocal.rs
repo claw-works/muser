@@ -806,6 +806,8 @@ struct Segment {
     handoff: Option<Handoff>,
     /// 这一段是什么时候开始的（样本，声部自己的钟）：音高的慢漂按这个钟走，换了字也接得上。
     born: f64,
+    /// 一句的头一个字从低处唱上来：（元音落拍的时刻，低多少半音，用多久唱到）。见 [`YsvocalParams::onset`]。
+    rise: Option<(f64, f64, f64)>,
     done: bool,
 }
 
@@ -983,17 +985,32 @@ impl Segment {
         }
         k += self.out_base + self.out_now(t);
         k += p.drift * wander(self.born + t, sr);
+        if let Some((at, semis, len)) = self.rise {
+            // 落拍之前（声母里）在低处，落拍以后唱上来
+            let x = ((t - at) / len.max(1.0)).clamp(0.0, 1.0);
+            k -= semis * (1.0 - x * x * (3.0 - 2.0 * x));
+        }
         let delay = p.vibrato_delay * sr;
         let t = t + self.vib_offset;
         let depth = self.vib.unwrap_or(p.vibrato_depth);
         if depth > 0.0 && t > delay {
-            let fade = ((t - delay) / (0.3 * sr)).min(1.0);
-            let phase = std::f64::consts::TAU * p.vibrato_rate * (t - delay) / sr;
-            k += depth / 100.0 * fade * phase.sin();
+            // 揉音不是一条齐整的正弦：0.3 秒里起到六成，再用一秒多慢慢到满（越唱越深）；快慢、深浅各自慢慢地晃
+            //（按声部的钟，两个音不会晃得一样）。量过的真人（没学过声乐）长音里基本不揉，只有慢漂——"晃多少"没有他的数可照，
+            // 取的是声乐文献里常说的量级：一个音里快慢差百分之五六，深浅差一两成。
+            let u = (t - delay) / sr;
+            let grow = 0.6 * (u / 0.3).min(1.0) + 0.4 * ((u - 0.3) / 1.2).clamp(0.0, 1.0);
+            let c = (self.born + t) / sr * std::f64::consts::TAU;
+            let uneven = 1.0 + 0.15 * (0.31 * c + 1.3).sin();
+            // 快慢的晃动加在相位上：相位多走、少走 0.05 × 速度 ÷ 0.7 Hz 的一小段，相当于速度 ±5%
+            let phase = std::f64::consts::TAU * p.vibrato_rate * u + 0.05 * p.vibrato_rate / 0.7 * (0.7 * c + 0.4).sin();
+            k += depth / 100.0 * grow * uneven * phase.sin();
         }
         k
     }
 }
+
+/// 一句的头一个字用多久从低处唱到音上（秒）。量真人唱的 37 处句首：嗓音一出来低一两个全音，0.2 秒时还差 40 音分，0.25 秒到。
+const ONSET_S: f64 = 0.25;
 
 /// 歌声音源声部的唱法参数（`instrument_params`）。
 #[derive(Clone, Copy, Debug)]
@@ -1006,11 +1023,13 @@ pub struct YsvocalParams {
     pub vibrato_delay: f64,
     /// 音高的慢漂有多大（1 = 照真人量的那么多，0 = 一丝不动）。
     pub drift: f64,
+    /// 一句的头一个字从低多少半音的地方唱上来（0 = 直接唱在音上）。
+    pub onset: f64,
 }
 
 impl Default for YsvocalParams {
     fn default() -> Self {
-        Self { glide: 0.07, vibrato_depth: 28.0, vibrato_rate: 5.6, vibrato_delay: 0.35, drift: 1.0 }
+        Self { glide: 0.07, vibrato_depth: 28.0, vibrato_rate: 5.6, vibrato_delay: 0.35, drift: 1.0, onset: 1.2 }
     }
 }
 
@@ -1020,6 +1039,18 @@ pub const PARAMS: &[(&str, f64, f64, &str)] = &[
     ("vibrato_depth", 0.0, 150.0, "Vibrato depth in cents either way on held notes; 0 none"),
     ("vibrato_rate", 2.0, 9.0, "Vibrato rate in Hz"),
     ("vibrato_delay", 0.0, 3.0, "Seconds a note is held straight before the vibrato fades in"),
+    (
+        "onset",
+        0.0,
+        4.0,
+        "Semitones below the note that the first syllable of a phrase starts from, rising to the note in a quarter of a second, as singers do (measured on a singer: 1.2 to 2.6); 0 starts on the note. A note with its own scoop, bend or slide is left alone",
+    ),
+    (
+        "phrasing",
+        0.0,
+        2.0,
+        "How much a phrase is shaped in loudness as a singer shapes it: about 1 dB up through its first half, easing down over its last third and into its last note (1 = as measured on a singer, 0 = every note as written)",
+    ),
     (
         "drift",
         0.0,
@@ -1046,6 +1077,9 @@ impl YsvocalParams {
                 "vibrato_depth" => self.vibrato_depth = x,
                 "vibrato_rate" => self.vibrato_rate = x,
                 "drift" => self.drift = x,
+                "onset" => self.onset = x,
+                // 句子的强弱走向在渲染器里做（它看得见整句）
+                "phrasing" => {}
                 _ => self.vibrato_delay = x,
             }
         }
@@ -1140,6 +1174,7 @@ impl YsvocalVoice {
         let cons = if lead > 0 { (a.beat - a.start).min((lead as f64).max((a.beat - a.start) / 2.5)) } else { a.beat - a.start };
         // 紧接着上一个字（中间空不到 0.15 秒）：从上一个字的音高滑进来
         // 上一个字滑出去过（`slide_out`）：已经滑到的那个音高就是起点
+        let fresh = self.slid_to.is_none() && !self.last.is_some_and(|(_, at)| self.clock - at < 0.15 * self.sr);
         let from_key = match self.slid_to.take() {
             Some(k) => Some(k),
             None => self.last.filter(|&(_, at)| self.clock - at < 0.15 * self.sr).map(|(k, _)| k),
@@ -1239,6 +1274,7 @@ impl YsvocalVoice {
                     hold: false,
                     handoff: None,
                     born: self.clock,
+                    rise: None,
                     done: false,
                 });
                 // 从长录音元音里相当于唱到哪儿接上：起头那一遍元音已经唱了的那一段（至多到它元音的四成）
@@ -1270,6 +1306,7 @@ impl YsvocalVoice {
                     hold: joins,
                     handoff: None,
                     born: self.clock,
+                    rise: None,
                     done: false,
                 });
             }
@@ -1305,8 +1342,17 @@ impl YsvocalVoice {
                     hold: joins,
                     handoff: None,
                     born: self.clock,
+                    rise: None,
                     done: false,
                 });
+            }
+        }
+        // 一句的头一个字（前面 0.15 秒以上没有声音）：从低处唱上来。音符自己写了上滑、画了弯音、写了滑音的不加（见 process / slide）
+        if fresh && self.params.onset > 0.0 && self.bend.abs() < 0.01 {
+            let len = (ONSET_S * self.sr).min((total - cons) * 0.4);
+            for s in &mut self.segments[born..] {
+                // 接力的后一段从字的中间开始（它的 t 是负的）：按同一个时刻算
+                s.rise = Some((cons + s.t, self.params.onset, len));
             }
         }
         if !givers.is_empty() {
@@ -1341,6 +1387,7 @@ impl YsvocalVoice {
             // 落拍的时刻：头一段的声母有多长（它的时间映射的第二个拐点）
             let beat = self.segments[n - born].map.get(1).map_or(0.0, |p| p.0);
             for s in &mut self.segments[n - born..] {
+                s.rise = None;
                 s.from_key = from;
                 s.glide = frames;
                 // 接力的后一段从字的中间开始（它的 t 是负的）：按同一个时刻算
@@ -1402,6 +1449,10 @@ impl YsvocalVoice {
             self.acc.resize(keep, 0.0);
         }
         let bend = self.bend;
+        if bend.abs() >= 0.01 {
+            // 这个音自己有弯音（写了上滑、画了曲线）：照它的走，不再加"从低处唱上来"
+            self.segments.iter_mut().for_each(|s| s.rise = None);
+        }
         let sr = self.sr;
         for si in 0..self.segments.len() {
             let params = self.params;

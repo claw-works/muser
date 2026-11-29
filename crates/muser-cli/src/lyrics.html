@@ -508,7 +508,7 @@ let showPitch = true;
 const ease = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
 function voiceParams(tr) {
   const p = tr.params || {}, own = (tr.instrument || "").startsWith("ysvocal:");
-  return { depth: p.vibrato_depth ?? (own ? 28 : 35), rate: p.vibrato_rate ?? 5.6, delay: p.vibrato_delay ?? 0.35, glide: p.glide ?? 0.07 };
+  return { depth: p.vibrato_depth ?? (own ? 28 : 35), rate: p.vibrato_rate ?? 5.6, delay: p.vibrato_delay ?? 0.35, glide: p.glide ?? 0.07, onset: own ? (p.onset ?? 1.2) : 0 };
 }
 // 一个字一组：它的音符和后面接着唱它的 "+"
 function sungGroups(tr) { const out = []; for (const n of tr.notes) { if (n.lyric === "+" && out.length) out[out.length - 1].push(n); else out.push([n]); } return out; }
@@ -531,7 +531,9 @@ function groupPitch(groups, gi, vp, spb) {
     if (outLen) p += (next[0].pitch - last.pitch) * ease(1 - (next[0].start - b) * spb / outLen);
     if (bend) { const x = b - start; let v = bend[bend.length - 1][1]; if (x <= bend[0][0]) v = bend[0][1]; else for (let i = 1; i < bend.length; i++) if (x <= bend[i][0]) { const [x0, v0] = bend[i - 1], [x1, v1] = bend[i]; v = v0 + (v1 - v0) * (x - x0) / Math.max(1e-9, x1 - x0); break; } p += v; }
     const t = (b - start) * spb - vp.delay;
-    if (depth > 0 && t > 0) p += depth / 100 * Math.min(1, t / 0.3) * Math.sin(2 * Math.PI * vp.rate * t);
+    // 录的音源：一句的头一个字从低处唱上来（0.25 秒，至多这个字的四成）；自己写了上滑、弯音、滑音的不加
+    if (vp.onset && !joined && !bend && !head.slide) { const x = Math.max(0, Math.min(1, (b - start) * spb / Math.min(0.25, len * spb * 0.4))); p -= vp.onset * (1 - x * x * (3 - 2 * x)); }
+    if (depth > 0 && t > 0) p += depth / 100 * (0.6 * Math.min(1, t / 0.3) + 0.4 * Math.max(0, Math.min(1, (t - 0.3) / 1.2))) * Math.sin(2 * Math.PI * vp.rate * t);
     return p;
   };
 }
