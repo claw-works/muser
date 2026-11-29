@@ -53,6 +53,10 @@
   #mixbar { display: flex; align-items: center; gap: 12px; padding: 6px 14px; border-top: 1px solid var(--line); }
   #mixbar[hidden] { display: none; }
   #mix { flex: 1; height: 32px; }
+  #unrec { font-size: 12px; line-height: 1.6; color: var(--warn); } #unrec[hidden] { display: none; } #unrec button { min-height: 24px; padding: 0 9px; font-size: 11.5px; margin-top: 4px; display: block; }
+  .trk { flex-wrap: wrap; } .trk select { min-height: 22px; font-size: 11px; padding: 0 4px; margin: 0 0 2px 10px; flex-basis: calc(100% - 10px); color: var(--dim); }
+  #hbar { height: 14px; margin-left: 46px; position: relative; background: #0b0e17; border-top: 1px solid var(--line); cursor: pointer; }
+  #hthumb { position: absolute; top: 2px; height: 9px; min-width: 24px; border-radius: 5px; background: #3a4260; cursor: grab; } #hthumb:hover, #hthumb.drag { background: var(--accent-2); }
   #pop { position: absolute; z-index: 4; width: 312px; padding: 8px 10px 10px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line-hi); box-shadow: 0 10px 30px rgba(0,0,0,.5); }
   #pop[hidden] { display: none; }
   #pop .popHead { display: flex; gap: 6px; align-items: center; margin-bottom: 7px; font-size: 12.5px; } #pop .popHead button { min-height: 22px; padding: 0 8px; font-size: 11.5px; }
@@ -100,6 +104,7 @@
   <button id="zoomOut">−</button><button id="zoomIn">+</button>
   <button id="pitchBtn" class="on" data-i18n="pitchLine">Pitch line</button>
   <button id="popBtn" class="on" data-i18n="noteTitle">This note</button>
+  <button id="labelBtn"></button>
   <label class="small"><span data-i18n="hear">Hear</span>
     <select id="voice"><option value="builtin" data-i18n="builtin">built-in voice</option><option value="own" data-i18n="own">this track's voice</option></select></label>
   <button id="rewind" title="Home">⏮ <span data-i18n="rewind">Start</span></button>
@@ -117,11 +122,13 @@
     <h2 data-i18n="wordsTitle">Lyrics</h2>
     <textarea id="words" spellcheck="false" readonly></textarea>
     <div id="count"></div>
+    <div id="unrec" hidden><span id="unrecText"></span><button id="unrecGo" data-i18n="unrecGo">Record them</button></div>
     <div class="tips" data-i18n="tips"></div>
   </aside>
   <section id="stage">
     <canvas id="ruler"></canvas>
     <div id="rollWrap"><canvas id="roll"></canvas></div>
+    <div id="hbar"><div id="hthumb"></div></div>
     <div id="laneBar"><span data-i18n="laneTitle">Strip below:</span>
       <button data-lane="vel" class="on" data-i18n="laneVel">loudness</button><button data-lane="bend" data-i18n="laneBend">pitch bend</button><button data-lane="swell" data-i18n="laneSwell">swell within the note</button>
       <span id="laneHint"></span></div>
@@ -133,11 +140,11 @@
       <div class="presets"><span data-i18n="pOut">Ending</span><span class="chips" id="pOut"></span></div>
       <div class="presets"><span data-i18n="pVib">Vibrato</span><span class="chips" id="pVib"></span></div>
       <div class="row2"><button id="split" data-i18n="split">Split: the second half holds the syllable</button></div>
+      <div class="row2"><button id="breathBtn" data-i18n="breathKey">Breathing gap before it · B</button><button id="phraseBtn" data-i18n="phraseKey">Pick the whole phrase · A</button></div>
       <div id="techMore" hidden>
       <label class="chk"><input type="checkbox" data-k="slide"><span data-i18n="tSlide">slide in from the note before</span></label>
       <label class="chk"><input type="checkbox" data-k="slide_out"><span data-i18n="tSlideOut">slide out to the next note</span></label>
       <label class="chk"><input type="checkbox" data-k="accent"><span data-i18n="tAccent">accent</span></label>
-      <label class="chk"><input type="checkbox" data-k="breath"><span data-i18n="tBreath">breathing gap before it</span></label>
       <label class="num"><span data-i18n="tScoop">scoop up into it</span><input type="range" min="0" max="2" step="0.1" data-k="scoop"><b></b></label>
       <label class="num"><span data-i18n="tFall">fall at the end</span><input type="range" min="0" max="2" step="0.1" data-k="fall"><b></b></label>
       <label class="num"><span data-i18n="tVibrato">vibrato</span><input type="range" min="-1" max="100" step="1" data-k="vibrato"><b></b></label>
@@ -172,6 +179,12 @@ const I18N = {
     fillNone: "Every note already sings its word.", odd: n => ` ${n} notes sing something that is not a reading of their word (in red).`, several: "This word has several readings: pick one",
     retry: "Try again", bootFailed: "The notes could not be loaded: ",
     split: "Split in two (same syllable) · K",
+    breathKey: "Breathing gap before it · B", phraseKey: "Pick the whole phrase · A", phrasePicked: k => `${k} notes picked: arrow keys move the phrase.`,
+    labelName: "C D E", labelNum: k => "1 = " + k, labelTip: "How pitches are named at the left: note names (C4) or numbers (1 2 3 = do re mi of this song's key; a dot above is an octave up, below an octave down)",
+    unrec: (k, list) => `${k} syllable${k > 1 ? "s are" : " is"} not recorded in this track's voicebank yet (outlined in red): ${list}`, unrecGo: "Record them", unrecHow: (bank, file) => `Run:  muser voice record ${bank} --for ${file}`, unrecErr: e => "voicebank: " + e,
+    independent: "on its own", follows: "follows the lead:", st3d: "a third below", st3u: "a third above", st6d: "a sixth below", st8d: "an octave below", st8u: "an octave above",
+    followTip: "On its own: you write its notes. Follows the lead: where this track sings, its notes are remade from the lead track every time the lead changes.",
+    followOn: name => `${name} now follows the lead; edit the lead and it follows.`, followOff: name => `${name} is on its own again (you edited it).`,
     popMore: "More", popLess: "Less", popMany: n => n + " notes", guideAgain: "Show me around again", guideSkip: "Skip", guideBack: "Back", guideNext: "Next", guideDone: "Start",
     guide: [
       "Each block is one sung note; the word is written in it. Left to right is time, up is higher. Click a block to hear it. Drag it to move it or change its pitch; drag its right edge to make it longer or shorter.",
@@ -188,7 +201,7 @@ const I18N = {
     hintVel: "drag up and down", hintBend: "draw inside a note: ±2 semitones; double-click a note's span to clear", hintSwell: "draw inside a note: +4 … −24 dB; double-click to clear",
     play: "Play", stop: "Stop", tracksTitle: "Sung tracks", wordsTitle: "Lyrics (follows the notes)", render: "Save & render the song", mix: "Whole song",
     renderingSong: "Saving and rendering the whole song…", rendered: (f, s) => `Rendered ${f} in ${s.toFixed(1)} s. Play it below.`,
-    tips: "Click a note to hear it; it sounds again at every new place while you drag. Drag a note: move it or change its pitch. Drag its right edge: length. Double-click a note: change the syllable. Double-click empty space: add a note. Delete removes. Arrow keys nudge, Shift+←/→ change the length. Click the ruler to set where playback starts. Drag in the strip below for loudness.",
+    tips: "Click a note to hear it; it sounds again at every new place while you drag. Drag a note: move it or change its pitch. Drag its right edge: length. Double-click a note: change the syllable. Double-click empty space: add a note. Delete removes. Arrow keys nudge, Shift+←/→ change the length. Click the ruler to set where playback starts. Move along the song: drag the bar under the notes, PageUp / PageDown, or Shift + mouse wheel; Ctrl / ⌘ + wheel zooms. Drag in the strip below for loudness.",
     allText: n => `${n} notes, each with its word. Double-click a note to change the word.`, noText: (k, n) => `${k} of ${n} notes have no word yet (only the syllable): double-click a note and type it.`, wordsLeft: k => `${k} more words than notes after this one: they were not placed.`,
     match: n => `${n} words, ${n} notes: every note has its word.`, mismatch: (w, n) => `${w} words in the lyrics but ${n} sung notes: the words cannot be put on the notes (pinyin is shown).`,
     none: "Nothing selected.", info: (n, name, bar, beat, len, vel) => `${n} · ${name} · bar ${bar} beat ${beat} · ${len} beats · loudness ${vel}`, many: k => `${k} notes selected`,
@@ -207,6 +220,12 @@ const I18N = {
     fillNone: "每个音符唱的都已经是它的字。", odd: n => `有 ${n} 个音符唱的不是它那个字的读音（标红）。`, several: "这个字有几种读法：点一个",
     retry: "重试", bootFailed: "音符没有读出来：",
     split: "切成两段（一个字唱几个音）· K",
+    breathKey: "前面留一个气口 · B", phraseKey: "选中整句 · A", phrasePicked: k => `选中了这一句的 ${k} 个音：按方向键整句挪。`,
+    labelName: "C D E", labelNum: k => "1 = " + k, labelTip: "左边怎么标音高：音名（C4），或者简谱的数字（1 2 3 就是这首歌的 do re mi；上面带点高八度，下面带点低八度）",
+    unrec: (k, list) => `这条轨的音源里还有 ${k} 个字没录（音符上红框标着）：${list}`, unrecGo: "去录这些字", unrecHow: (bank, file) => `在终端里运行：muser voice record ${bank} --for ${file}`, unrecErr: e => "音源：" + e,
+    independent: "独立", follows: "跟随主旋律：", st3d: "低三度", st3u: "高三度", st6d: "低六度", st8d: "低八度", st8u: "高八度",
+    followTip: "独立：它的音符自己写。跟随主旋律：这条轨唱的那几段，音符照主旋律重新排出来，主旋律一改它跟着变。",
+    followOn: name => `${name} 现在跟着主旋律走：改主旋律，它跟着变。`, followOff: name => `${name} 改回独立了（你动了它的音符）。`,
     popMore: "更多", popLess: "收起", popMany: n => n + " 个音", guideAgain: "再看一遍怎么用", guideSkip: "跳过", guideBack: "上一步", guideNext: "下一步", guideDone: "开始用",
     guide: [
       "每个方块是唱的一个音，里面写着唱的字。从左到右是时间，越往上越高。点一下方块就唱出来；拖它：挪位置、改音高；拖右边缘：改长短。",
@@ -223,7 +242,7 @@ const I18N = {
     hintVel: "上下拖", hintBend: "在一个音符的范围里画：上下各两个半音；双击那一段清掉", hintSwell: "在一个音符的范围里画：+4 … −24 dB；双击清掉",
     play: "播放", stop: "停止", tracksTitle: "唱歌的轨", wordsTitle: "歌词（照音符排的）", render: "保存并渲染整首", mix: "整首",
     renderingSong: "正在保存并渲染整首…", rendered: (f, s) => `已渲染 ${f}，用了 ${s.toFixed(1)} 秒。在下面播放。`,
-    tips: "点一下音符就唱出来；拖的时候每到一个新位置再唱一下。拖音符：挪位置、改音高。拖右边缘：改长短。双击音符：改这个字的拼音。双击空白：加一个音符。Delete 删除。方向键微调，Shift+←/→ 改长短。点上面的标尺定从哪儿开始放。下面那一条里上下拖是力度。",
+    tips: "点一下音符就唱出来；拖的时候每到一个新位置再唱一下。拖音符：挪位置、改音高。拖右边缘：改长短。双击音符：改这个字的拼音。双击空白：加一个音符。Delete 删除。方向键微调，Shift+←/→ 改长短。点上面的标尺定从哪儿开始放。左右翻：拖音符下面那条滚动条、PageUp / PageDown 翻一屏，或者按住 Shift 滚滚轮；Ctrl / ⌘ + 滚轮缩放。下面那一条里上下拖是力度。",
     allText: n => `${n} 个音符，每个都有它的字。双击音符改字。`, noText: (k, n) => `${n} 个音符里有 ${k} 个还没有字（只有读音）：双击音符把字打上。`, wordsLeft: k => `后面的音符不够放：多出来的 ${k} 个字没有放。`,
     match: n => `${n} 个字，${n} 个音符：每个音符都有它的字。`, mismatch: (w, n) => `歌词 ${w} 个字，唱的音符 ${n} 个：对不上，音符上只显示拼音。`,
     none: "没有选中音符。", info: (n, name, bar, beat, len, vel) => `${n} · ${name} · 第 ${bar} 小节第 ${beat} 拍 · ${len} 拍 · 力度 ${vel}`, many: k => `选中了 ${k} 个音符`,
@@ -259,6 +278,26 @@ const snap = () => +$("snap").value;
 const q = v => { const s = snap(); return s ? Math.round(v / s) * s : v; };
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const noteName = k => NAMES[((k % 12) + 12) % 12] + (Math.floor(k / 12) - 1);
+// ---------- 这首歌的调（从主旋律估）：简谱的数字、和声低三度都要它 ----------
+// 工程里没写调。十二个大调音阶里取盖住主旋律时间最多的那个；一样多的（几乎没有）取主音、属音唱得更多的。
+const MAJOR = [0, 2, 4, 5, 7, 9, 11];
+let tonic = 0, home = 60, labelMode = "name";
+try { labelMode = localStorage.getItem("muser-lyrics-label") === "num" ? "num" : "name"; } catch (_) {}
+function findKey() {
+  const lead = state.tracks[0].notes, w = new Array(12).fill(0); if (!lead.length) return;
+  for (const n of lead) w[((n.pitch % 12) + 12) % 12] += n.length;
+  let best = -1;
+  for (let k = 0; k < 12; k++) { const v = MAJOR.reduce((a, d) => a + w[(k + d) % 12], 0) + 0.1 * (w[k] + w[(k + 7) % 12]); if (v > best + 1e-9) { best = v; tonic = k; } }
+  // 中间那个八度的 1：不高于主旋律中位音高的最高一个主音
+  const ps = lead.map(n => n.pitch).sort((a, b) => a - b), mid = ps[ps.length >> 1];
+  home = mid - (((mid - tonic) % 12) + 12) % 12;
+}
+// 一个音高在调里是第几级（0–6）、高几个八度、是不是调外的音（调外的算作下面那一级升半音）
+function degreeOf(p) { const d = p - home, oct = Math.floor(d / 12), r = d - oct * 12, i = MAJOR.indexOf(r); return i >= 0 ? { deg: i, oct, sharp: false } : { deg: MAJOR.indexOf(r - 1), oct, sharp: true }; }
+const fromDegree = (deg, oct, sharp) => home + 12 * (oct + Math.floor(deg / 7)) + MAJOR[((deg % 7) + 7) % 7] + (sharp ? 1 : 0);
+const numName = p => { const { deg, oct, sharp } = degreeOf(p); return (sharp ? "#" : "") + (deg + 1) + (oct > 0 ? "\u0307".repeat(Math.min(oct, 2)) : oct < 0 ? "\u0323".repeat(Math.min(-oct, 2)) : ""); };
+const pitchName = p => labelMode === "num" ? numName(p) : noteName(p);
+const inScale = p => !degreeOf(p).sharp;
 const sungChars = line => { const out = []; let sq = 0, rd = 0; for (const c of line) { if (c === "[") sq++; else if (c === "]") sq--; else if (c === "（" || c === "(") rd++; else if (c === "）" || c === ")") rd--; else if (sq > 0 || rd > 0) continue; else if (c.charCodeAt(0) < 128 || /\s/.test(c) || "，。、；：？！…—·「」『』《》“”‘’～".includes(c)) continue; else out.push(c); } return out; };
 
 // ---------- 字写在音符上 ----------
@@ -314,7 +353,8 @@ function mapWords() {
     if (ti === 0 && isSung(n) && !n.text) missing++;
     if (n._py && n._py.length && isSung(n) && !n._py.includes(base(n.lyric))) odd++;
   }));
-  syncSheet();
+  syncSheet(); findKey(); askUnrecorded();
+  $("labelBtn").textContent = labelMode === "num" ? t("labelNum", NAMES[tonic]) : t("labelName"); $("labelBtn").title = t("labelTip"); $("labelBtn").classList.toggle("on", labelMode === "num");
   const lead = leadNotes().length;
   $("count").textContent = (missing ? t("noText", missing, lead) : t("allText", lead)) + (odd ? t("odd", odd) : "");
   $("count").className = missing || odd ? "bad" : "";
@@ -362,6 +402,7 @@ const beatAt = x => scroll + (x - GUT) / pxBeat, pitchAt = y => hi - Math.floor(
 
 function draw() {
   if (!state) return;
+  if (Object.keys(follow).length) refollow();
   const bpb = state.beats_per_bar, W = $("roll").clientWidth;
   // 标尺
   let g = $("ruler").getContext("2d"); g.clearRect(0, 0, W, 26); g.font = "11px sans-serif"; g.fillStyle = "#929aae";
@@ -370,9 +411,15 @@ function draw() {
   // 卷帘
   g = $("roll").getContext("2d"); const H = (hi - lo + 1) * ROW; g.clearRect(0, 0, W, H);
   for (let p = lo; p <= hi; p++) {
-    const black = [1, 3, 6, 8, 10].includes((p % 12 + 12) % 12);
+    const black = labelMode === "num" ? !inScale(p) : [1, 3, 6, 8, 10].includes((p % 12 + 12) % 12);
     g.fillStyle = black ? "#0b0e17" : "#10131e"; g.fillRect(GUT, Y(p), W, ROW - 1);
-    g.fillStyle = black ? "#60687c" : "#929aae"; g.font = "10px ui-monospace, monospace"; g.fillText(noteName(p), 6, Y(p) + 12);
+    g.fillStyle = black ? "#60687c" : "#929aae"; if (labelMode === "num") {      // 简谱：数字，高八度的点在上、低八度的在下（自己画，字体里的附加点太小）
+      const d = degreeOf(p), txt = (d.sharp ? "#" : "") + (d.deg + 1); g.font = "12px sans-serif"; const tw = g.measureText(txt).width, cx = 30 - tw + tw - g.measureText(String(d.deg + 1)).width / 2;
+      g.fillText(txt, 30 - tw, Y(p) + 13);
+      for (let k = 0; k < Math.min(2, Math.abs(d.oct)); k++) { g.beginPath(); g.arc(cx + (Math.abs(d.oct) > 1 ? (k ? 2.2 : -2.2) : 0), d.oct > 0 ? Y(p) + 2 : Y(p) + 15.8, 1.2, 0, 6.3); g.fill(); }
+      continue;
+    }
+    g.font = "10px ui-monospace, monospace"; g.fillText(pitchName(p), 6, Y(p) + 12);
   }
   for (let b = Math.floor(scroll); X(b) < W; b++) { if (X(b) < GUT) continue; const bar = Math.abs(b / bpb - Math.round(b / bpb)) < 1e-6; g.fillStyle = bar ? "#394158" : "#1c2132"; g.fillRect(X(b), 0, 1, H); }
   // 分两遍画：先画音符的块，再画字和记号——中间插进音高线，线在块上面、字在线上面（不然线从字上穿过去，字看不清）
@@ -386,6 +433,7 @@ function draw() {
         g.fillStyle = ghost ? "#9588ff" : on ? "#ffc46b" : "#72e5c2";
         g.beginPath(); g.roundRect(Math.max(x, GUT), y + 1, w - Math.max(0, GUT - x), ROW - 3, 4); g.fill();
       }
+      if (part === "box" && !ghost && tr._missing && isSung(n) && tr._missing.has(n.lyric)) { g.strokeStyle = "#ff5d73"; g.lineWidth = 2; g.beginPath(); g.roundRect(Math.max(x, GUT) + 1, y + 2, w - Math.max(0, GUT - x) - 2, ROW - 5, 4); g.stroke(); }
       if (part === "label" && !ghost && x >= GUT - 2) {
         const wrong = !ghost && n._py && n._py.length && !n._py.includes(base(n.lyric));        // 唱的不是这个字的读音
         g.fillStyle = wrong ? "#b3122a" : "#07130f"; const held = n.lyric === "+", zi = held ? "" : n._zi, py = held ? "～" : (n.lyric || "");
@@ -435,10 +483,10 @@ function draw() {
   }
   // 状态
   const picked = [...sel].map(i => notes()[i]).filter(Boolean);
-  if (picked.length === 1) { const n = picked[0], bar = Math.floor(n.start / bpb) + 1, beat = +(n.start - (bar - 1) * bpb + 1).toFixed(2); $("sel").innerHTML = "<b>" + (n._zi ? n._zi + " " : "") + (n.lyric || "–") + "</b> " + t("info", "", noteName(n.pitch), bar, beat, +n.length.toFixed(3), (n.velocity ?? 0.8).toFixed(2)).slice(3); }
+  if (picked.length === 1) { const n = picked[0], bar = Math.floor(n.start / bpb) + 1, beat = +(n.start - (bar - 1) * bpb + 1).toFixed(2); $("sel").innerHTML = "<b>" + (n._zi ? n._zi + " " : "") + (n.lyric || "–") + "</b> " + t("info", "", pitchName(n.pitch), bar, beat, +n.length.toFixed(3), (n.velocity ?? 0.8).toFixed(2)).slice(3); }
   else $("sel").textContent = picked.length ? t("many", picked.length) : t("none") + (state.transpose ? "  " + t("sounding", state.transpose) : "");
   $("save").classList.toggle("primary", dirty);
-  syncTech(picked); tellPlayhead();
+  syncTech(picked); tellPlayhead(); paintBar();
 }
 // ---------- 嵌在 muser studio 里：光标在哪儿告诉外面（它转给混音页），外面送来的位置照着挪 ----------
 let toldAt = -1, toldTime = 0;
@@ -620,7 +668,14 @@ function render() {
     }
     box.appendChild(r); return r;
   };
-  state.tracks.forEach((tr, i) => row(tr.index, `${tr.name || "track " + tr.index} · ${tr.notes.length}`, () => { cur = i; sel.clear(); render(); }));
+  state.tracks.forEach((tr, i) => {
+    const r = row(tr.index, `${tr.name || "track " + tr.index} · ${tr.notes.length}`, () => { cur = i; sel.clear(); render(); });
+    if (!i) return;
+    const pick = document.createElement("select"); pick.title = t("followTip"); const f = follow[tr.index];
+    pick.innerHTML = `<option value="">${t("independent")}</option>` + STEPS.map(([k, v]) => `<option value="${v}"${f && f.steps === v ? " selected" : ""}>${f && f.steps === v ? "↳ " : ""}${t(k)}</option>`).join("");
+    pick.onchange = () => { setFollow(i, pick.value === "" ? null : +pick.value); pick.blur(); }; r.appendChild(pick);
+  });
+  paintUnrecorded();
   if (backing.state !== "none") {
     const r = row("backing", t("backing"), null);
     if (backing.state === "ready") { const again = document.createElement("button"); again.className = "ms"; again.textContent = "↻"; again.title = t("backingAgain"); again.onclick = async () => { backing = await api("/api/backing", {}); render(); watchBacking(); }; r.appendChild(again); }
@@ -637,8 +692,84 @@ function applyLang() {
 }
 $("language").onclick = () => { lang = lang === "zh" ? "en" : "zh"; try { localStorage.setItem("muser-lyrics-language", lang); } catch (_) {} applyLang(); };
 
+// ---------- 简谱 / 音名 ----------
+$("labelBtn").onclick = () => { labelMode = labelMode === "num" ? "name" : "num"; try { localStorage.setItem("muser-lyrics-label", labelMode); } catch (_) {} mapWords(); draw(); };
+
+// ---------- 音源里没录的字 ----------
+// 轨上设的是录的音源时，问一下它的字都录了没有（音符一变过半秒再问）；没录的在音符上画红框，左边给一个去录的按钮。
+let unrecTimer = 0, unrecAsked = "";
+function askUnrecorded() {
+  clearTimeout(unrecTimer);
+  unrecTimer = setTimeout(async () => {
+    if (!state) return;
+    const want = state.tracks.map(tr => tr.instrument + "|" + tr.notes.filter(isSung).map(n => n.lyric + n.pitch).join(",")).join(";");
+    if (want === unrecAsked) return; unrecAsked = want;
+    for (const tr of state.tracks) {
+      if (!String(tr.instrument).trim().startsWith("ysvocal:")) { tr._missing = null; continue; }
+      try { const r = await api("/api/unrecorded", { instrument: tr.instrument, notes: tr.notes.filter(isSung).map(n => [n.lyric, n.pitch]) }); tr._missing = new Set(r.missing); tr._bank = r.folder; tr._bankErr = r.error || ""; }
+      catch (_) { tr._missing = null; }
+    }
+    paintUnrecorded(); draw();
+  }, 500);
+}
+function paintUnrecorded() {
+  const tr = state.tracks[cur], box = $("unrec"), n = tr._missing ? tr._missing.size : 0;
+  box.hidden = !n && !tr._bankErr; if (box.hidden) return;
+  const list = [...(tr._missing || [])]; $("unrecGo").hidden = !n;
+  $("unrecText").textContent = tr._bankErr ? t("unrecErr", tr._bankErr) : t("unrec", n, list.slice(0, 24).join(" ") + (list.length > 24 ? " …" : ""));
+}
+$("unrecGo").onclick = () => {
+  if (window.parent !== window) return window.parent.postMessage({ muserOpen: "voice" }, "*");
+  const tr = state.tracks[cur]; say(t("unrecHow", tr._bank || "<voicebank>", state.file));
+};
+
+// ---------- 和声轨：独立，或者跟随主旋律 ----------
+// 跟随：这条轨唱的那几段（打开"跟随"时它有音符的地方）里，音符照主旋律排出来——同样的字、同样的长短，音高在调里挪几级；
+// 主旋律每改一下重排一次。直接改这条轨的音符，它就回到独立。哪条轨跟随、挪几级记在浏览器里（工程里存的是排出来的音符）。
+const STEPS = [["st3d", -2], ["st3u", 2], ["st6d", -5], ["st8d", -7], ["st8u", 7]];
+let follow = {};
+const followKey = () => "muser-lyrics-follow:" + state.file;
+function loadFollow() { follow = {}; try { follow = JSON.parse(localStorage.getItem(followKey()) || "{}"); } catch (_) {} for (const k of Object.keys(follow)) if (!state.tracks.some((tr, i) => i && String(tr.index) === k)) delete follow[k]; }
+function keepFollow() { try { localStorage.setItem(followKey(), JSON.stringify(follow)); } catch (_) {} }
+function spansOf(tr) { const out = []; for (const n of tr.notes) { const last = out[out.length - 1]; if (last && n.start - last[1] <= 0.4) last[1] = Math.max(last[1], n.start + n.length); else out.push([n.start, n.start + n.length]); } return out; }
+function refollow() {
+  const lead = state.tracks[0].notes;
+  state.tracks.forEach((tr, i) => {
+    const f = i && follow[tr.index]; if (!f) return;
+    tr.notes = lead.filter(n => f.spans.some(([a, b]) => n.start >= a - 1e-6 && n.start < b - 1e-6)).map(n => {
+      const c = { ...n }, d = degreeOf(n.pitch); c.pitch = Math.max(0, Math.min(127, fromDegree(d.deg + f.steps, d.oct, d.sharp)));
+      c.velocity = +Math.max(0.05, n.velocity * f.level).toFixed(3); return c;
+    });
+  });
+}
+function setFollow(i, steps) {
+  const tr = state.tracks[i]; remember();
+  if (steps == null) delete follow[tr.index];
+  else {
+    const med = a => { const v = a.map(n => n.velocity).sort((x, y) => x - y); return v.length ? v[v.length >> 1] : 0.6; };
+    const old = follow[tr.index];
+    follow[tr.index] = { steps, spans: old ? old.spans : spansOf(tr), level: old ? old.level : Math.min(1, med(tr.notes) / Math.max(0.05, med(state.tracks[0].notes))) };
+    say(t("followOn", tr.name || "track " + tr.index));
+  }
+  keepFollow(); findKey(); refollow(); render();
+}
+
+// ---------- 气口、整句 ----------
+function toggleBreath() { const picked = pickedNotes(); if (!picked.length) return; setTech("breath", !picked.every(n => n.breath)); }
+// 一句：前后挨着的音符（中间的空不到 0.4 拍、没标气口——和歌词分行用的是同一个界）
+function pickPhrase() {
+  const ns = notes(); if (!sel.size) return; let a = Math.min(...sel), b = Math.max(...sel);
+  const joined = (p, n) => n.start - p.start - p.length <= 0.4 && !n.breath;
+  while (a > 0 && joined(ns[a - 1], ns[a])) a--; while (b + 1 < ns.length && joined(ns[b], ns[b + 1])) b++;
+  sel = new Set(); for (let i = a; i <= b; i++) sel.add(i); popShut = [...sel].join(","); draw(); say(t("phrasePicked", sel.size));
+}
+$("breathBtn").onclick = toggleBreath; $("phraseBtn").onclick = pickPhrase;
+
 // ---------- 改动 ----------
-function remember() { undo.push(JSON.stringify(state.tracks.map(tr => tr.notes))); if (undo.length > 200) undo.shift(); dirty = true; }
+function remember() {
+  // 动了一条跟随着主旋律的轨：它回到独立
+  if (cur && follow[state.tracks[cur].index]) { delete follow[state.tracks[cur].index]; keepFollow(); say(t("followOff", state.tracks[cur].name || "")); setTimeout(render, 0); }
+  undo.push(JSON.stringify(state.tracks.map(tr => tr.notes))); if (undo.length > 200) undo.shift(); dirty = true; }
 function back() { const s = undo.pop(); if (!s) return; JSON.parse(s).forEach((n, i) => { state.tracks[i].notes = n; }); sel.clear(); mapWords(); draw(); }
 function sortNotes() { const picked = new Set([...sel].map(i => notes()[i])); notes().sort((a, b) => a.start - b.start); sel = new Set(notes().map((n, i) => picked.has(n) ? i : -1).filter(i => i >= 0)); }
 function hit(x, y) {
@@ -729,6 +860,19 @@ $("stage").addEventListener("wheel", e => {
   else { $("rollWrap").scrollTop += e.deltaY; return; }
   draw();
 }, { passive: false });
+// 左右翻：下面那条滚动条（拖滑块，点空的地方翻一屏）、PageUp / PageDown 翻一屏、Shift + 滚轮、触控板左右滑
+const viewBeats = () => Math.max(1, ($("roll").clientWidth - GUT) / pxBeat);
+const songBeats = () => Math.max(state.length, ...state.tracks.map(tr => tr.notes.length ? tr.notes[tr.notes.length - 1].start + tr.notes[tr.notes.length - 1].length : 0)) + 2 * state.beats_per_bar;
+function paintBar() {
+  const all = Math.max(songBeats(), scroll + viewBeats()), w = $("hbar").clientWidth, th = $("hthumb");
+  th.style.width = Math.max(24, w * viewBeats() / all) + "px"; th.style.left = Math.min(w - th.offsetWidth, w * scroll / all) + "px";
+}
+function page(dir) { scroll = Math.max(0, Math.min(Math.max(0, songBeats() - viewBeats() / 2), scroll + dir * viewBeats() * 0.9)); draw(); }
+let barDrag = null;
+$("hthumb").addEventListener("mousedown", e => { e.preventDefault(); e.stopPropagation(); barDrag = { x: e.clientX, scroll, all: Math.max(songBeats(), scroll + viewBeats()) }; $("hthumb").classList.add("drag"); });
+window.addEventListener("mousemove", e => { if (!barDrag) return; scroll = Math.max(0, Math.min(barDrag.all - viewBeats() / 2, barDrag.scroll + (e.clientX - barDrag.x) / $("hbar").clientWidth * barDrag.all)); draw(); });
+window.addEventListener("mouseup", () => { if (barDrag) { barDrag = null; $("hthumb").classList.remove("drag"); } });
+$("hbar").addEventListener("mousedown", e => { if (e.target === $("hthumb")) return; page(e.clientX < $("hthumb").getBoundingClientRect().left ? -1 : 1); });
 $("zoomIn").onclick = () => { pxBeat = Math.min(160, pxBeat * 1.25); draw(); };
 $("zoomOut").onclick = () => { pxBeat = Math.max(12, pxBeat / 1.25); draw(); };
 $("undo").onclick = back;
@@ -825,11 +969,14 @@ document.addEventListener("keydown", e => {
   if (typing) return;
   if (e.key === "Escape" && !$("pop").hidden) { popShut = [...sel].join(","); draw(); return; }
   if (e.code === "Space") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) play(); return; }
+  if (e.key === "PageDown" || e.key === "PageUp") { e.preventDefault(); page(e.key === "PageDown" ? 1 : -1); return; }
   if (e.key === "Home" && e.target !== $("words") && e.target !== $("edit")) { e.preventDefault(); rewind(); return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); return back(); }
   if (e.target.tagName === "SELECT") return;
   const ns = notes(), picked = [...sel].map(i => ns[i]), s = snap() || 0.25;
   if ((e.key === "k" || e.key === "K") && !e.metaKey && !e.ctrlKey && picked.length) { e.preventDefault(); split(); return; }
+  if ((e.key === "b" || e.key === "B") && !e.metaKey && !e.ctrlKey && picked.length) { e.preventDefault(); toggleBreath(); return; }
+  if ((e.key === "a" || e.key === "A") && !e.metaKey && !e.ctrlKey && picked.length) { e.preventDefault(); pickPhrase(); return; }
   if ((e.key === "Delete" || e.key === "Backspace") && picked.length) { e.preventDefault(); remember(); state.tracks[cur].notes = ns.filter(n => !picked.includes(n)); sel.clear(); mapWords(); draw(); }
   else if (e.key === "Enter" && picked.length === 1) { e.preventDefault(); openEdit([...sel][0]); }
   else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) && picked.length) {
@@ -900,7 +1047,7 @@ async function boot() {
       state = await api("/api/state"); $("words").value = state.words || ""; range(); applyLang(); watchBacking();
       const first = state.tracks[0].notes[0]; if (first) { scroll = Math.max(0, Math.floor(first.start / state.beats_per_bar) * state.beats_per_bar - state.beats_per_bar); playhead = Math.floor(first.start / state.beats_per_bar) * state.beats_per_bar; }
       if (state.mix_exists) showMix(false);
-      seedTexts(); placed = false; render(); offerDraft();
+      seedTexts(); placed = false; loadFollow(); render(); offerDraft();
       // 头一回打开：等页面真的显示出来（嵌在 studio 里可能先藏着）再带着走一遍
       let guided = "1"; try { guided = localStorage.getItem("muser-lyrics-guided"); } catch (_) {}
       if (!guided) { const wait = setInterval(() => { if ($("rollWrap").clientHeight > 0 && !blocked && $("draftBar").hidden) { clearInterval(wait); guide(0); } }, 400); }

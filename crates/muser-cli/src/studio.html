@@ -298,6 +298,7 @@ $("song").onclick = () => show("home");
 // 切到另一页时也把最后的位置给它。位置按秒传。
 let where = null;
 window.addEventListener("message", e => {
+  if (e.data && e.data.muserOpen === "voice" && Object.values(frames).some(f => f.contentWindow === e.source)) return go("voice");   // 歌词编辑里点了"去录字"
   if (!e.data || typeof e.data.muserPlayhead !== "number") return;
   const from = Object.keys(frames).find(k => frames[k].contentWindow === e.source);
   if (!from || from !== tab) return;                 // 只听正看着的那一页的

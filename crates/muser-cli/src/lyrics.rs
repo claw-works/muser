@@ -328,6 +328,29 @@ fn backing_state(backing: &Mutex<Backing>) -> Value {
     }
 }
 
+/// 问一条轨的音源里哪些字还没录：`notes` 是（歌词，音高）。
+#[derive(serde::Deserialize)]
+struct UnrecordedBody {
+    instrument: String,
+    notes: Vec<(String, u8)>,
+}
+
+/// 不是录的音源（内置歌声、别的乐器）：`voicebank` 为 false；音源读不出来：带上原因。
+fn unrecorded(b: &UnrecordedBody) -> Value {
+    use muser_engine::ysvocal;
+    let Some(name) = b.instrument.trim().strip_prefix("ysvocal:") else { return json!({ "voicebank": false, "missing": [] }) };
+    let dir = ysvocal::resolve(name);
+    match ysvocal::load(&dir) {
+        Ok(bank) => {
+            let mut missing: Vec<&str> = b.notes.iter().filter(|(l, k)| !bank.has(l, f64::from(*k))).map(|(l, _)| l.as_str()).collect();
+            missing.sort_unstable();
+            missing.dedup();
+            json!({ "voicebank": true, "folder": dir.display().to_string(), "missing": missing })
+        }
+        Err(e) => json!({ "voicebank": true, "folder": dir.display().to_string(), "missing": [], "error": e }),
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct PinyinBody {
     text: String,
@@ -555,6 +578,10 @@ fn handle(mut req: tiny_http::Request, port: u16, path: &Arc<PathBuf>, lock: &Mu
             Err(e) => err(req, e),
         },
         // 没保存的改动：页面隔几秒送来一份（存在本机缓存目录里），下次打开时问有没有
+        (Method::Post, "/api/unrecorded") => match read_body::<UnrecordedBody>(&mut req) {
+            Ok(b) => respond_json(req, 200, &unrecorded(&b)),
+            Err(e) => respond_json(req, 400, &json!({ "error": e })),
+        },
         (Method::Get, "/api/draft") => {
             let draft = std::fs::read_to_string(draft_file(path)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
             respond_json(req, 200, &json!({ "draft": draft }));
