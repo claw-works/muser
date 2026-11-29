@@ -620,14 +620,43 @@ struct EditSession {
     fx: Option<(String, usize)>,
 }
 
-/// 换了乐器：旧乐器的参数与针对乐器参数的自动化（`target: instrument`）都作废；音量、声像、效果器的自动化保留。
+/// 这次打开混音页以来，每条轨（按轨名）在每件乐器上用过的参数和乐器参数的自动化：换走时记下，换回来时还给它。
+/// （《星河》的尼龙吉他调好的五个参数，就是试了一下别的音色再换回来丢掉的。）
+type Kept = (Option<Value>, Vec<Value>);
+static KEPT: std::sync::LazyLock<Mutex<HashMap<(String, String), Kept>>> = std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// 换了乐器：旧乐器的参数与针对乐器参数的自动化（`target: instrument`）跟着旧乐器走——记下来，从这条轨上拿掉；
+/// 新乐器是这条轨之前用过的，就把它当时的参数和自动化放回来。音量、声像、效果器的自动化一直留着。
 fn switch_instrument(t: &mut serde_json::Map<String, Value>, instrument: &str) {
-    t.insert("instrument".into(), json!(instrument));
-    t.remove("instrument_params");
+    let of_instrument = |x: &Value| x.get("target").and_then(Value::as_str).map(str::trim) == Some("instrument");
+    let name = t.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
+    let old = t.get("instrument").and_then(Value::as_str).unwrap_or_default().trim().to_string();
+    if old == instrument.trim() {
+        return;
+    }
+    let params = t.remove("instrument_params");
+    let mut lanes = Vec::new();
     if let Some(a) = t.get_mut("automation").and_then(Value::as_array_mut) {
-        a.retain(|x| x.get("target").and_then(Value::as_str).map(str::trim) != Some("instrument"));
+        lanes = a.iter().filter(|x| of_instrument(x)).cloned().collect();
+        a.retain(|x| !of_instrument(x));
         if a.is_empty() {
             t.remove("automation");
+        }
+    }
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if params.is_some() || !lanes.is_empty() {
+        kept.insert((name.clone(), old), (params, lanes));
+    }
+    t.insert("instrument".into(), json!(instrument));
+    if let Some((params, lanes)) = kept.get(&(name, instrument.trim().to_string())).cloned() {
+        if let Some(p) = params {
+            t.insert("instrument_params".into(), p);
+        }
+        if !lanes.is_empty() {
+            let a = t.entry("automation").or_insert_with(|| json!([]));
+            if let Some(a) = a.as_array_mut() {
+                a.extend(lanes);
+            }
         }
     }
 }
@@ -2203,6 +2232,25 @@ mod tests {
         assert!(t.get("instrument_params").is_none());
         assert_eq!(t["automation"].as_array().unwrap().len(), 1);
         assert_eq!(t["automation"][0]["target"], "gain_db");
+    }
+
+    #[test]
+    fn switching_back_returns_the_parameters() {
+        let mut t = json!({ "name": "switch-back-test", "instrument": "guitar.nylon", "instrument_params": { "tone": 7500, "decay": 4.5 },
+            "automation": [{ "target": "instrument", "param": "tone", "shape": "points", "points": [[0, 160], [8, 9000]] },
+                           { "target": "gain_db", "shape": "points", "points": [[0, -30], [8, 0]] }] });
+        let t = t.as_object_mut().unwrap();
+        switch_instrument(t, "guitar.steel");
+        assert!(t.get("instrument_params").is_none());
+        assert_eq!(t["automation"].as_array().unwrap().len(), 1);
+        // 在新乐器上调了一个参数，再换回去：两边各自的都在
+        t.insert("instrument_params".into(), json!({ "tone": 5000 }));
+        switch_instrument(t, "guitar.nylon");
+        assert_eq!(t["instrument_params"], json!({ "tone": 7500, "decay": 4.5 }));
+        assert_eq!(t["automation"].as_array().unwrap().len(), 2);
+        switch_instrument(t, "guitar.steel");
+        assert_eq!(t["instrument_params"], json!({ "tone": 5000 }));
+        assert_eq!(t["automation"].as_array().unwrap().len(), 1);
     }
 
     #[test]
