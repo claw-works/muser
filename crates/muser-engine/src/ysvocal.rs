@@ -124,7 +124,12 @@ impl Sample {
     /// 每 10 ms 一帧，看四个频带里能量怎么分（各带的 dB 减去这一帧的平均：只看音色，不看响度），和元音中段的中位数比；
     /// 从后往前找最后一个还像元音中段的帧（差 3 dB 以内、响度也没掉 6 dB 以上），它之后就是韵尾。
     /// 找不到（整段都一个样：a、i、u 这样的单韵母）时取最后两成、至多 80 ms（收声的那一下）。
-    pub fn coda(&self, from: usize, to: usize, sr: f64) -> usize {
+    ///
+    /// `nasal`：这个字的拼音以 -n / -ng 结尾。有的人唱这种字，元音只唱一两百毫秒就合上嘴哼了，哼的那一段占了大半
+    ///（量过一个音源的 cheng、jing、ren、xing、feng：元音 150–600 ms，后面哼 550–1100 ms）——"中段"已经是鼻音，上面的办法
+    /// 拿鼻音当元音去比，整段都"像"，就找不到韵尾；拉长的时候哼的那一段跟着拉长，cheng 唱出来是 chng。
+    /// 知道它有鼻音韵尾，就直接找"前一段是元音、后一段是哼声"的那个分界（见 [`Self::find_nasal`]）。
+    pub fn coda(&self, from: usize, to: usize, sr: f64, nasal: bool) -> usize {
         let to = to.min(self.data.len());
         if to <= from {
             return from;
@@ -132,9 +137,73 @@ impl Sample {
         if let Some(&k) = self.codas.lock().unwrap().get(&(from, to)) {
             return k;
         }
-        let k = self.find_coda(from, to, sr);
+        let k = nasal.then(|| self.find_nasal(from, to, sr)).flatten().unwrap_or_else(|| self.find_coda(from, to, sr));
         self.codas.lock().unwrap().insert((from, to), k);
         k
+    }
+
+    /// 每 10 ms 一帧：四个频带（100–500–1200–2500–5000 Hz）的形状（各带的 dB 减去这一帧的平均）和总响度（dB）。
+    fn bands(&self, from: usize, to: usize, sr: f64) -> Vec<([f64; 4], f64)> {
+        let (size, hop) = (1024usize, (0.01 * sr) as usize);
+        let mut fft = RealFft::<f32>::new(size);
+        let window: Vec<f32> = (0..size).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / size as f32).cos()).collect();
+        let edges = [100.0, 500.0, 1200.0, 2500.0, 5000.0].map(|hz: f64| (hz * size as f64 / sr) as usize);
+        let (mut input, mut out) = (vec![0f32; size], vec![Complex::<f32>::ZERO; fft.spectrum_len()]);
+        (from..to.saturating_sub(size))
+            .step_by(hop.max(1))
+            .map(|at| {
+                input.iter_mut().zip(self.data[at..at + size].iter().zip(&window)).for_each(|(y, (x, w))| *y = x * w);
+                fft.forward(&input, &mut out);
+                let mut band = [0f64; 4];
+                for b in 0..4 {
+                    // 采样率很低的时候（只排时间、不出声的那种）高的几个带超出了频谱：当成没有能量
+                    let (lo, hi) = (edges[b].min(out.len()), edges[b + 1].min(out.len()));
+                    let e: f32 = out[lo..hi].iter().map(|c| c.norm_sqr()).sum();
+                    band[b] = 10.0 * f64::from(e.max(1e-12)).log10();
+                }
+                let total = 10.0 * band.iter().map(|d| 10f64.powf(d / 10.0)).sum::<f64>().log10();
+                let mean = band.iter().sum::<f64>() / 4.0;
+                (band.map(|d| d - mean), total)
+            })
+            .collect()
+    }
+
+    /// 鼻音韵尾从哪儿开始：把这一段（去掉最后轻下去的收声）分成前后两截，取两截各自最"齐"的那个分法
+    ///（每一帧到自己那一截平均形状的距离，平方和最小）。后一截要真的是哼声：能量比前一截更集中在最低的那个带，
+    /// 两截的形状差 3 dB 以上；元音至少 50 ms，哼声至少 40 ms。不是这样的（没合嘴就收了）返回 None，照普通的办法找。
+    fn find_nasal(&self, from: usize, to: usize, sr: f64) -> Option<usize> {
+        let (size, hop) = (1024usize, (0.01 * sr) as usize);
+        if to < from + size + 12 * hop {
+            return None;
+        }
+        let mut frames = self.bands(from, to, sr);
+        let mut levels: Vec<f64> = frames.iter().map(|f| f.1).collect();
+        levels.sort_by(|a, b| a.total_cmp(b));
+        let floor = levels[levels.len() / 2] - 10.0;
+        while frames.last().is_some_and(|f| f.1 < floor) {
+            frames.pop();
+        }
+        let n = frames.len();
+        if n < 12 {
+            return None;
+        }
+        // 前缀和：一截的平方和 = Σx² − (Σx)² / 个数
+        let mut sum = vec![[0f64; 4]; n + 1];
+        let mut sq = vec![0f64; n + 1];
+        for (i, f) in frames.iter().enumerate() {
+            sum[i + 1] = std::array::from_fn(|b| sum[i][b] + f.0[b]);
+            sq[i + 1] = sq[i] + f.0.iter().map(|x| x * x).sum::<f64>();
+        }
+        let spread = |a: usize, b: usize| sq[b] - sq[a] - (0..4).map(|k| (sum[b][k] - sum[a][k]).powi(2)).sum::<f64>() / (b - a) as f64;
+        let mean = |a: usize, b: usize| -> [f64; 4] { std::array::from_fn(|k| (sum[b][k] - sum[a][k]) / (b - a) as f64) };
+        let k = (5..n - 4).min_by(|&a, &b| (spread(0, a) + spread(a, n)).total_cmp(&(spread(0, b) + spread(b, n))))?;
+        let (vowel, hum) = (mean(0, k), mean(k, n));
+        let apart = ((0..4).map(|b| (vowel[b] - hum[b]).powi(2)).sum::<f64>() / 4.0).sqrt();
+        // 哼声：嘴合上了，能量落在最低的带里。形状是减过平均的——最低的带比前一截高出 3 dB 以上；或者（元音本来就低沉的 e、o：
+        // 最低的带已经很强，高不出多少）500–1200 Hz 那一带相对最低的带掉下去 3 dB 以上
+        let low = hum[0] - vowel[0];
+        let first = (hum[0] - hum[1]) - (vowel[0] - vowel[1]);
+        ((low >= 3.0 || first >= 3.0) && apart >= 3.0).then(|| from + k * hop + size / 2)
     }
 
     fn find_coda(&self, from: usize, to: usize, sr: f64) -> usize {
@@ -869,7 +938,10 @@ impl Span {
         let end = (if e.cutoff < 0.0 { start - e.cutoff * ms } else { len - e.cutoff * ms }).clamp(start + 1.0, len);
         let fixed = (start + e.consonant * ms).min(end);
         let beat = (start + e.preutter.max(0.0) * ms).min(fixed);
-        let coda = sample.coda(fixed as usize, end as usize, sr) as f64;
+        // 拼音以 -n / -ng 结尾的字（别名里的字母部分；`- ba`、`ren_C4`、`ni@breathy` 这些标记不算）
+        let letters: String = e.alias.trim_start_matches(['-', ' ']).chars().take_while(char::is_ascii_lowercase).collect();
+        let nasal = letters.len() > 1 && (letters.ends_with('n') || letters.ends_with("ng"));
+        let coda = sample.coda(fixed as usize, end as usize, sr, nasal) as f64;
         let coda = coda.clamp(fixed, end);
         let vowel = &sample.data[fixed as usize..(coda.max(fixed + 0.03 * sr).min(end)) as usize];
         let rms = (vowel.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / vowel.len().max(1) as f64).sqrt();
@@ -1825,12 +1897,12 @@ mod tests {
             })
             .collect();
         let sample = Sample { marks: pitch_marks(&data, sr), data, codas: Mutex::new(HashMap::new()), flats: Mutex::new(HashMap::new()) };
-        let k = sample.coda(0, n, sr) as f64 / sr;
+        let k = sample.coda(0, n, sr, false) as f64 / sr;
         assert!((k - 0.5).abs() < 0.05, "coda found at {k:.3} s");
         // 整段一个样的元音：没有韵尾，只留最后一小段收声
         let flat: Vec<f32> = a.iter().map(|v| *v as f32).collect();
         let plain = Sample { marks: pitch_marks(&flat, sr), data: flat, codas: Mutex::new(HashMap::new()), flats: Mutex::new(HashMap::new()) };
-        let k = plain.coda(0, n, sr) as f64 / sr;
+        let k = plain.coda(0, n, sr, false) as f64 / sr;
         assert!(k > 0.6, "a plain vowel keeps a short ending only ({k:.3} s)");
     }
 
