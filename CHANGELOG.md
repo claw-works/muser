@@ -9,6 +9,14 @@ Write the next version's section here before tagging; the heading must be `## vX
 
 - **The pitch moves the way a singer's does.** Measured on a person singing the same song: before a change of note the pitch has already started towards it (a quarter of the way at the moment of the change when going up, a tenth going down), the whole change takes about 100 ms, and inside a held note the pitch is never a straight line (about 13 cents of slow movement). A voicebank used to hold each note dead straight and step to the next in 40 ms after it began. Now the end of a syllable leans towards the next one before it starts, and the pitch wanders slowly inside a note (`drift`, 1 = as measured, 0 = straight). The measured curve of a change of note now matches the singer's within a few hundredths of the interval.
 
+- **A phrase begins from below.** Measured on 37 phrase beginnings of a singer: the voice comes in one to two whole tones under the note and reaches it a quarter of a second later, four times out of five; a voicebank came in exactly on pitch. The first syllable after a silence now starts 1.2 semitones low and rises in 0.25 s (`onset`, 0 = on the note); a note with its own scoop, bend or slide is left as written.
+- **A phrase has a shape in loudness.** Measured on 51 sung phrases: about 1 dB above the phrase's middle level through its first 60%, back to it at 70%, −1.6 dB at 90%, and another 2 dB down over the last 0.3 s before the last note is let go; a voicebank sang every syllable of a phrase equally loud and held the last one flat to its end. The renderer now shapes each phrase that way on top of any swell drawn on a note (`phrasing`, 1 = as measured, 0 = off).
+- **Vibrato is less mechanical.** It reaches 60% of its depth in 0.3 s and the rest over the next second, and its rate (±5%) and depth (±15%) wander slowly, differently on every note.
+
+### Mixing page
+
+- **Changing a track's sound and changing back gives the parameters back.** Trying another instrument on a track used to throw away the parameters and the parameter automation of the one it had. They are now kept for as long as the page is running and return when the track goes back to that instrument.
+
 ### Sounds that are not on this machine
 
 - **A track whose sound cannot be loaded plays with a built-in stand-in instead of stopping the whole song.** A voicebank that was not copied over, a `yinse:` instrument that is not installed, an SFZ file that is not there, a plugin that is not installed: the track sings with the built-in voice (chosen by its range) or plays with the plainest built-in instrument of its kind (drums, bass, guitar, strings, winds… by the words in its name; a synthesised piano when the kind cannot be told). `muser render` / `validate` / `play` print a WARNING saying what was replaced and why; the mix page marks the track. The project file keeps the sound it names. A misspelt built-in name or a wrong parameter is still an error.
