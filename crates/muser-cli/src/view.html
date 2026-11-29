@@ -520,7 +520,7 @@ const I18N = {
     linkedVersion: (n) => `Linked · Version ${n}`, disconnected: "Disconnected",
     disconnectedMessage: "Connection to muser was lost. Is muser view still running?", failed: "Failed: ",
     meta: (d, tracks, buses, duration) => `${d.tempo} BPM  ·  ${d.time_signature}  ·  ${duration}  ·  ${tracks} tracks / ${buses} buses  ·  rendered in ${d.render_seconds}s`,
-    device: (name) => ` · Audio device: ${name}`, automation: " · Volume automation", sharedBus: "Shared bus",
+    device: (name) => ` · Audio device: ${name}`, automation: " · Volume automation", standIn: w => `⚠ not found — playing ${w}`, sharedBus: "Shared bus",
     mute: (name) => `Mute ${name}`, solo: (name) => `Solo ${name}`, expand: (name) => `Expand mix settings for ${name}`,
     volumeRouting: "Volume & routing", resetFader: "Double-click the fader to restore the project value",
     processors: (n, output) => `${n} processors · → ${output}`, mainOutput: "Main output",
@@ -590,7 +590,7 @@ const I18N = {
     linkedVersion: (n) => `联动 · 版本 ${n}`, disconnected: "已断开",
     disconnectedMessage: "与 muser 的连接断开了（muser view 是否还在运行？）", failed: "失败：",
     meta: (d, tracks, buses, duration) => `${d.tempo} BPM  ·  ${d.time_signature} 拍  ·  ${duration}  ·  ${tracks} 轨 / ${buses} 总线  ·  渲染 ${d.render_seconds}s`,
-    device: (name) => ` · 本机声卡：${name}`, automation: " · 音量自动化", sharedBus: "公共总线",
+    device: (name) => ` · 本机声卡：${name}`, automation: " · 音量自动化", standIn: w => `⚠ 加载不了，先用 ${w}`, sharedBus: "公共总线",
     mute: (name) => `${name} 静音`, solo: (name) => `${name} 独奏`, expand: (name) => `展开 ${name} 的混音设置`,
     volumeRouting: "音量与路由", resetFader: "双击推子恢复工程值",
     processors: (n, output) => `${n} 个处理 · → ${output}`, mainOutput: "主输出",
@@ -1211,6 +1211,8 @@ function channelItem(n, number, isChanged) {
   item.querySelector(".expand-button").setAttribute("aria-label", t("expand", n.name));
   const instrument = item.querySelector(".track-instrument");
   instrument.textContent = sub + (n.label ? " · " + n.label : ""); if (n.kind === "track") instrument.title = n.instrument;
+  // 音色加载不了、用内置的替身在奏：标出来，鼠标停上去看原因
+  if (n.stand_in) { const w = document.createElement("span"); w.textContent = t("standIn", shortInstrument(n.stand_in.with)); w.title = n.instrument + "\n" + n.stand_in.reason; w.style.cssText = "color: var(--warn, #ffc46b); margin-left: 6px;"; instrument.appendChild(w); }
   if (n.kind === "track" && n.instrument !== "audio") {
     const b = document.createElement("button");
     b.className = "expand-button sound-button"; b.textContent = "🎛"; b.title = t("soundHint"); b.setAttribute("aria-label", t("soundHint"));

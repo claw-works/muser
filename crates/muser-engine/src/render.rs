@@ -1467,7 +1467,8 @@ impl Renderer {
         }
         let plan = routing::plan(project).map_err(invalid)?;
         // 先查，查过了才动现有的节点（出错时渲染器保持原样）。
-        let arranged = crate::arrange::arranged(project).map_err(invalid)?;
+        let stood = crate::stand_in::applied(project);
+        let arranged = crate::arrange::arranged(&stood).map_err(invalid)?;
         let p = &*arranged;
         let old: HashMap<&str, &Strip> = self.strips.iter().map(|s| (s.ident.as_str(), s)).collect();
         let buses: Vec<String> = (0..p.buses.len()).map(|i| ident(p, Some(Node::Bus(i)))).collect();
@@ -1537,7 +1538,9 @@ impl Renderer {
         mut reuse: Option<&mut Reuse>,
     ) -> Result<Self, EngineError> {
         // 编曲层（form / parts）展开成普通 clip，之后只看展开后的工程。
-        let arranged = crate::arrange::arranged(project).map_err(invalid)?;
+        // 加载不了的音色先换成内置的替身（[`crate::stand_in`]）
+        let stood = crate::stand_in::applied(project);
+        let arranged = crate::arrange::arranged(&stood).map_err(invalid)?;
         let project = &*arranged;
         let cx = Ctx::new(project, settings);
         let bs = settings.block_size;

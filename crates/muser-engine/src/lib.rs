@@ -174,6 +174,7 @@ mod electric;
 pub mod modal;
 pub mod presets;
 pub mod sfz;
+pub mod stand_in;
 pub mod voice_record;
 pub mod ysvocal;
 mod zither;
@@ -271,7 +272,7 @@ pub fn validate_score(project: &muser_core::Project) -> Result<(), EngineError> 
 /// 不妨碍渲染、但多半不是本意的地方（`muser validate` / `render` 打印，不改退出码）：
 /// ABC 小节时值与拍号对不上、段落里的内容只占一小段且没写 `length`、音符远在乐器推荐音域之外。
 pub fn warnings(project: &muser_core::Project) -> Vec<String> {
-    let mut out = Vec::new();
+    let mut out: Vec<String> = stand_in::find(project).iter().map(ToString::to_string).collect();
     let bar = project.time_signature.beats_per_bar();
     // 段落有自己的拍号时，该段落的 part 按它检查。
     let meter_of = |key: &str| project.sections.get(key.split('#').next().unwrap_or(key)).map_or(bar, |s| project.section_meter(s).beats_per_bar());
@@ -409,6 +410,8 @@ fn note_name(p: u8) -> String {
 }
 
 pub fn validate(project: &muser_core::Project) -> Result<(), EngineError> {
+    // 加载不了的音色（音源、采样、插件不在这台机器上）换成内置的替身再查：不因为它整首出不了声（[`warnings`] 里说换了什么）
+    let project = &*stand_in::applied(project);
     validate_score(project)?;
     tuning::build(project).map_err(|e| EngineError::Core(muser_core::CoreError::Invalid(e)))?;
     for (ti, track) in project.tracks.iter().enumerate() {
@@ -846,11 +849,13 @@ mod tests {
     }
 
     #[test]
-    fn sfz_missing_file_errors_on_validate() {
+    fn sfz_missing_file_is_a_warning_and_a_stand_in() {
+        // 采样不在这台机器上：不报错，换内置的替身，警告里说找不到哪个文件
         let mut p = Project::new("s", 120.0);
         p.tracks.push(Track::new("s", "sfz:/no/such/file.sfz"));
-        let e = crate::validate(&p).unwrap_err().to_string();
-        assert!(e.contains("cannot find SFZ file"), "{e}");
+        assert!(crate::validate(&p).is_ok());
+        let w = crate::warnings(&p).join("\n");
+        assert!(w.contains("cannot find SFZ file") && w.contains("instead"), "{w}");
     }
 
     /// 用本机的 freepats 音色库（MUSER_SFZ_PATH）做真实测试；不存在则跳过。

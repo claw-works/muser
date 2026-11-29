@@ -464,6 +464,8 @@ fn summary(working: &Project, solo: &BTreeSet<String>) -> Value {
         .map(|s| json!({ "name": s.name, "occurrence": s.occurrence, "start": s.start, "length": s.length }))
         .collect();
     let blocks = muser_engine::arrange::part_blocks(working);
+    // 音色加载不了、换了内置替身的轨（页面上标出来）
+    let stood = muser_engine::stand_in::find(working);
     let arranged = muser_engine::arrange::arranged(working);
     let working: &Project = match &arranged {
         Ok(a) => a,
@@ -498,6 +500,7 @@ fn summary(working: &Project, solo: &BTreeSet<String>) -> Value {
             "gain_db": t.gain_db, "muted": t.muted, "solo": solo.contains(&id), "effects": fx(&t.effects), "clips": clips,
             "parts": blocks.get(i).map_or_else(Vec::new, |v| v.iter().map(|(s, l, k)| json!({ "start": s, "length": l, "key": k })).collect::<Vec<_>>()),
             "gain_auto": has_gain_automation(&t.automation), "chain": chain(&t.effects),
+            "stand_in": stood.iter().find(|s| s.track == i).map(|s| json!({ "with": s.with, "reason": s.reason })),
         }));
     }
     for (i, b) in working.buses.iter().enumerate() {
