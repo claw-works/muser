@@ -15,7 +15,10 @@ Write the next version's section here before tagging; the heading must be `## vX
 
 ### Mixing page
 
+- **Loudness of the whole song.** The master row shows the integrated loudness (LUFS, EBU R128), the loudest three seconds and the peak once the render has finished, with a button that changes the project gain to bring the song to −14 LUFS. When the peak leaves no room to go up, it says so instead (tighten the limiter).
 - **Changing a track's sound and changing back gives the parameters back.** Trying another instrument on a track used to throw away the parameters and the parameter automation of the one it had. They are now kept for as long as the page is running and return when the track goes back to that instrument.
+
+- **Syllables ending in -n / -ng keep their vowel.** Some singers close into the hum after a fifth of a second and hold it for the rest of the take; the middle of the recording was then already the hum, no ending was found, and stretching the syllable stretched the hum (`cheng` came out as `chng`). Knowing from the spelling that a nasal ending is there, the boundary between vowel and hum is now looked for directly. In the voicebank measured, all ten syllables that had no ending found now have one (`cheng`: the vowel is 230 ms of a 1.3 s take).
 
 ### Sounds that are not on this machine
 
