@@ -3,6 +3,26 @@
 Each release's notes on GitHub are the section for its tag below (the release workflow copies it).
 Write the next version's section here before tagging; the heading must be `## vX.Y.Z`.
 
+## v0.8.0 (in progress)
+
+### Guitars
+
+- **A guitar amplifier effect, `amp`.** Preamp, tone knobs, power amp and speaker cabinet in the order of a real amp, with an amp's knobs (`gain`, `bass`, `mid`, `treble`, `presence`, 0 to 10, 5 is noon), four models (`clean`, `crunch`, `lead`, `metal`) and four cabinets (`combo`, `stack`, `bass`, `none`). The clean model and the combo cabinet were measured: FreePats publishes the same takes of one guitar recorded direct and through a clean amp, and the difference between the two, band by band, is what the model does (a dip of 8 dB at 1.1 kHz, 2 to 5 dB up from 2.2 to 4.5 kHz, a bump at 125 Hz, nothing above 5.5 kHz). A direct guitar through it is 2.8 dB from the amped recording, band by band; without it 4.7 dB. The other three models follow the usual build of such amps and have not been measured against one. Loudness is compensated: more gain is more dirt, not more volume.
+- **The `metal` amp model is voiced against a real one, note by note.** FreePats also publishes the same takes through a distorted amp: the direct takes through `metal` were compared with them in third-octave bands. The first version lacked 5 to 8 dB from 90 to 140 Hz (no weight, no thump under a palm mute) and had 5 to 7 dB too much from 1.4 to 1.8 kHz; it is now 1.8 dB from the real amp.
+- **A `bass` amp model.** A guitar amp's input cuts everything under 60 Hz: a bass through the clean model lost 8 dB of its lowest octave (the low E is 41 Hz). The bass model keeps the lows down to 30 Hz.
+- **The `lead` amp model is voiced after recorded lead guitars.** Nine lead-guitar recordings on Wikimedia Commons (solos, tapping, tone demonstrations) were measured in third-octave bands; against their median the first version lacked 5 to 7 dB from 280 to 570 Hz (thin), had 6 to 7 dB too much from 1.1 to 1.4 kHz (nasal) and 3 dB too much above 5.7 kHz (fizz). With the knobs at noon it is now 1.5 dB from that median, band by band; the recordings differ from each other by 3 to 4 dB.
+- **Palm mute, dead notes and natural harmonics on every plucked instrument extracted from recordings**, without recordings of them: `"mute": true`, `"articulation": "dead"`, `"articulation": "harmonic"` (with `"harmonic": 2 / 3 / 4` for the 12th, 7th and 5th fret). A hand on the string adds a loss to every partial that grows with its frequency, as in the Telecaster model SONFORM Facet; the amounts are measured where a recording exists (ghost notes of a bass: 0.14 s at the bottom, 0.08 s around 1.5 kHz, 0.03 s around 5 kHz) and for the palm mute start from the 0.4 s of muser's built-in electric guitar. A harmonic keeps the partials of the lower string that have a node under the finger.
+- **Bends of up to two octaves on every instrument of the library** (`yinse:`), as on the guqin, where other instruments stop at 2 semitones: a slide over several frets, or a run on one string where only the first note is picked and the rest are hammered on and pulled off, is one note with a `bend` that steps through the pitches.
+- **Direct electric guitars and a classical guitar in the library** (muser-yinse): `yinse:pluck/freepats/electric-guitar-di` (bridge pickup), `yinse:pluck/karoryfer/emily-guitar-di` (flatwound strings, both pickups, four dynamics), `yinse:pluck/freepats/classical-guitar` (nylon strings), all extracted from CC0 recordings, 0.8 to 1.3 dB from them band by band.
+
+- **Plucked and struck instruments extracted from recordings are level-calibrated**, like held instruments and kits already were: `muser yinse extract` writes a `level_db` that brings the reference phrase to -20 LUFS, the level of the built-in instruments. Libraries record at very different levels (some normalise every note to full scale): a direct guitar came out 10 dB hotter than everything else and overdrove whatever followed it. Instruments extracted before this have no `level_db` and play as they did.
+
+### Fixed
+
+- **A note repeated on the same pitch could be cut off as it began.** With `humanize` timing, the release of the first note could land a few milliseconds after the next one on the same pitch was struck, and the instrument, which knows keys by pitch, let go of the new note: in arpeggios that return to a string it sounded like a damped note. A note is now released no later than the next strike of its pitch.
+- **Computed harmonics on extracted instruments kept the wrong partials.** Version 2 tables leave out partials that could not be measured, and the harmonic was built by position in the list instead of by partial number: the result was inharmonic. (The built-in guzheng's table is complete and was not affected.)
+- **Bends on instruments extracted from plucked or struck recordings were twelve times too large.** A `bend` of 2 semitones on a `yinse:` guitar, piano or harp came out as two octaves: the engine that plays them takes a wheel of ±24 semitones and the renderer scaled the curve for ±2. Slides, pushes, vibrato curves and hammer-ons written as bends now land where they are written.
+
 ## v0.7.1
 
 ### Singing (recorded voicebanks)

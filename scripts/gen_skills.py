@@ -256,6 +256,23 @@ EFFECT_EXTRA = {
             "drive makes the sound louder; use `muser mix-report` to see the post-fader loudness, then adjust gain_db.",
         ],
     },
+    "amp": {
+        "presets": [
+            ("Clean, glassy (arpeggios, funk, pop)", {"type": "amp", "model": "clean", "gain": 4}),
+            ("Clean that breaks up when hit hard (blues)", {"type": "amp", "model": "clean", "gain": 8, "mid": 6}),
+            ("Crunch rhythm (classic rock)", {"type": "amp", "model": "crunch", "gain": 6}),
+            ("Singing lead", {"type": "amp", "model": "lead", "gain": 6, "mid": 7, "treble": 4}),
+            ("Metal rhythm (tight, scooped)", {"type": "amp", "model": "metal", "gain": 6, "bass": 6, "mid": 3}),
+            ("Bass amp, a little grit", {"type": "amp", "model": "bass", "gain": 7}),
+        ],
+        "tips": [
+            "Feed it a direct guitar: `yinse:pluck/freepats/electric-guitar-di` (bridge pickup, bright) or `yinse:pluck/karoryfer/emily-guitar-di` (flatwounds, both pickups, dark), or the built-in `yinse.pluck.electric_guitar` (its own amp is off).",
+            "Do not put it after `yinse.pluck.electric_guitar_clean` or a `distortion` with a cabinet: that is two cabinets.",
+            "Order on a guitar track: compressor / overdrive pedal -> amp -> chorus / delay / reverb. For a tighter metal rhythm put `{ \"type\": \"distortion\", \"mode\": \"overdrive\", \"drive_db\": 6, \"cabinet\": \"none\" }` before a `metal` amp.",
+            "The clean model's tone circuit and the combo cabinet were measured (the same takes recorded direct and through a clean amp). The crunch, lead and metal models and the stack cabinet follow the usual build of such amps and were not measured against one.",
+            "Loudness is compensated: turn `gain` for the amount of dirt, `output_db` or the track's `gain_db` for the level.",
+        ],
+    },
     "distortion": {
         "presets": [
             ("Crunch rhythm guitar (yinse.pluck.electric_guitar)", {"type": "distortion", "mode": "overdrive", "drive_db": 12, "cabinet": "guitar"}),
@@ -1575,7 +1592,7 @@ an extracted instrument is `yinse:strike/grand-piano` (a colon and a path). Use 
 | What it is | A physical / modal model written in muser | Partial tables measured from recordings |
 | Sounds like | The instrument in general | That recording of that instrument (closest to the real thing) |
 | Pitches | Any, and the techniques bend and slide it far (guqin 按音 / 泛音 / 走手音, ±24 semitone bends) | Any (blended between recorded pitches); bends work, but the timbre does not follow a press or slide |
-| Playing techniques | The built-in ones (`technique`, `tremolo`, `trill`, `flutter` …) | Only what was recorded and tagged (`articulation`), plus `tremolo` |
+| Playing techniques | The built-in ones (`technique`, `tremolo`, `trill`, `flutter` …) | What was recorded and tagged (`articulation`), plus `tremolo`, bends, and three that are computed when not recorded: palm mute, dead notes, natural harmonics |
 | Tuning the sound | Many `instrument_params` | Few: the sound is the recording's (`release`, `tremolo_rate`) |
 | Held sounds (flute, erhu, voice) | Yes, with their techniques (flutter, slides, bow changes) | The sustained tone of winds, reeds, organs and strings (`--held`): dynamics, slurs and vibrato, no other techniques; not voice |
 | Where | Always there | A file, or a library on `MUSER_YINSE_PATH` (`muser sounds list --kind yinse`) |
@@ -1662,6 +1679,12 @@ that folder (without `--split`) to rebuild. A solo performance mostly fails the 
 about 1 note in 100 passed and the result was poor): record a sampling take.
 
 ## Articulations (演奏法)
+
+Three techniques need no recording on a plucked instrument (they are computed from the plain notes; a recorded one is used when the instrument has it):
+
+- **Palm mute**: `"mute": true` (or `"articulation": "mute"`) on a note. The palm rests on the strings at the bridge: every partial dies faster, the higher the faster (about 0.3 s low down, tens of milliseconds at 3 kHz), the pick attack stays. Rock and metal rhythm guitar (mute the eighth notes, leave the accents open), muted arpeggios in a pop verse.
+- **Dead note**: `"articulation": "dead"`. The fretting hand lies on the strings without pressing: a click with a trace of pitch (0.14 s low down, as measured on ghost notes of a bass). Funk strumming: sixteenth notes all the way, a few pressed chords, the rest dead.
+- **Natural harmonic**: `"articulation": "harmonic"` with `"harmonic": 2` (12th fret, the default), `3` (7th fret) or `4` (5th fret). Write the pitch that sounds: the open string's pitch plus an octave, an octave and a fifth, or two octaves (on a guitar: E4 B4 E5 on the low E string, and so on). Only the partials that have a node under the finger remain: a pure, bell-like tone that rings long.
 
 Tag recordings in the file name and they become playing techniques of the instrument; a note picks one with
 `"articulation": "<name>"`. `muser instruments yinse:<file>` lists what an instrument has; a name it lacks fails validation.
