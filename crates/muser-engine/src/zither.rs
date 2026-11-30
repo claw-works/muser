@@ -681,8 +681,9 @@ impl Tone {
                     .partials
                     .iter()
                     .enumerate()
-                    .filter(|(i, _)| (i + 1) % node as usize == 0)
-                    .map(|(_, q)| crate::modal::Partial { ratio: q.ratio / node, ..*q })
+                    // 第几次分音：版本 2 的表记着（量不到的分音表里没有，不能按在表里排第几个数）；老的表按排的位置
+                    .filter(|(i, q)| (if q.n > 0 { q.n as usize } else { i + 1 }) % node as usize == 0)
+                    .map(|(_, q)| crate::modal::Partial { ratio: q.ratio / node, n: q.n / node as u32, ..*q })
                     .collect();
                 // 低弦的那几个分音本来不强：整体补到和这个音高的普通音差不多响，略轻。
                 let level = |list: &[crate::modal::Partial]| list.iter().map(|q| (q.amp + q.fast_amp).powi(2)).sum::<f64>().sqrt();
@@ -698,12 +699,15 @@ impl Tone {
             let stretch = if built_in { (s.decay / 9.0).clamp(0.05, 8.0) } else { 1.0 };
             // 表里不在空弦上的音本来就是按着弹的（按音的损耗已经量在里面）：`pressure` 只算比默认（0.65）多按、少按的那一点。
             let press = if built_in && technique == Technique::Pressed { p.profile.contact * (p.pressure - 0.65) } else { 0.0 };
+            // 掌根闷音、哑音（没录过的，算出来）：每个分音按它的频率多耗掉一份，拨的那一下照旧
+            let muted = p.articulation;
+            let hush = |t60: f64, ratio: f64| crate::modal::damped(t60, f0 * ratio, muted);
             tone.modes = [Mode::default(); MODES];
             tone.count = v.partials.len().clamp(1, MODES);
             for (i, q) in v.partials.iter().take(MODES).enumerate() {
                 let beat = q.beat.clamp(0.0, 0.45);
                 // 表里的振幅是包络的对数平均；主弦 1 份、另一根 w/(1-w) 份合起来的对数平均正好是 1。
-                let t60 = q.t60 * stretch * (1.0 - press) / (1.0 + press.max(0.0) * (q.ratio - 1.0).max(0.0) / 6.0);
+                let t60 = hush(q.t60 * stretch * (1.0 - press) / (1.0 + press.max(0.0) * (q.ratio - 1.0).max(0.0) / 6.0), q.ratio);
                 // 起音那一刻的相位（版本 2 的表量了；没量的是 0，从零起振）。
                 let (cos, sin) = (q.start.cos(), q.start.sin());
                 tone.modes[i] = Mode { re: q.amp * cos, im: q.amp * sin, ratio: q.ratio, t60, ..Default::default() };
@@ -728,7 +732,13 @@ impl Tone {
             tone.strength = v.noise.amp / (s.level * s.pluck_noise * 0.035 * pr.knock).max(1e-9);
             tone.noise_hz = v.noise.hz.max(50.0);
             for b in v.bands.iter().filter(|b| b.amp + b.tail > 0.0).take(tone.bands.len()) {
-                tone.bands[tone.bands_on] = Band::new(b, sr);
+                // 闷着的音：音身里的噪声（弦擦品、琴身的余响）也跟着短
+                let b = crate::modal::NoiseBand {
+                    t60: crate::modal::damped(b.t60.max(0.002), b.hz, muted),
+                    tail_t60: crate::modal::damped(b.tail_t60.max(0.002), b.hz, muted),
+                    ..*b
+                };
+                tone.bands[tone.bands_on] = Band::new(&b, sr);
                 tone.bands_on += 1;
             }
         }

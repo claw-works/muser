@@ -1124,7 +1124,8 @@ impl Playable for Held {
 
     fn midi(&mut self, message: MidiMessage) {
         if let MidiMessage::PitchBend { channel, value } = message {
-            self.bend[usize::from(channel & 15)] = f64::from(value) / 8192.0 * 2.0;
+            // 满偏 ±24 半音（渲染器按这个量程送，见 render.rs）：大跨度的滑音也写得了
+            self.bend[usize::from(channel & 15)] = f64::from(value) / 8192.0 * crate::zither::BEND_RANGE;
         }
     }
 

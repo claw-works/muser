@@ -392,6 +392,21 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
                 }
             };
             let on = on + (strums[ni] * sr) as usize;
+            // 同一个音高紧接着再弹一次（分解和弦里常有）：这个音在下一次起音之前松开。两个音各有各的人性化偏移，
+            // 这个音晚几毫秒、下一个早几毫秒，松键就落到了下一次起音之后——乐器按音高认键，把刚弹的那一下松掉了，听着像止音。
+            let again = notes
+                .iter()
+                .enumerate()
+                .filter(|(mi, m)| *mi != ni && m.pitch == note.pitch && m.start.0 > note.start.0 + 1e-9)
+                .map(|(mi, m)| {
+                    let at = match &performed {
+                        None => (clip_start + rel(m.start.0) * sr) as usize,
+                        Some(p) => (clip_start + (rel(p[mi].start) + p[mi].offset_s) * sr).max(0.0) as usize,
+                    };
+                    at + (strums[mi] * sr) as usize
+                })
+                .min();
+            let raw_off = again.map_or(raw_off, |next| raw_off.min(next));
             // 音符结束不超过 clip 边界（被裁剪）。
             let off = raw_off.min(clip_end_frame);
             if off <= on {
@@ -422,7 +437,9 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
                 let mut last = None;
                 for f in (on..off).step_by(step) {
                     let beats = (f - on) as f64 / sr * bps;
-                    let v = if muser_core::takes_technique(&track.instrument) {
+                    // 录音提取的拨弦 / 敲击乐器也是这个引擎在发声（弯音轮满偏 ±24 半音），提取的长音乐器也按这个量程收：按同一个量程换算。
+                    // （原来只认古琴、古筝、琵琶三个名字，提取的乐器上写 2 个半音的弯音出来是两个八度。）
+                    let v = if muser_core::takes_technique(&track.instrument) || table.is_some() || held {
                         bend_value_with_range(bend, beats, crate::zither::BEND_RANGE)
                     } else {
                         bend_value(bend, beats)
@@ -552,10 +569,17 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
             acts.push((on_at, Act::On { key: note.pitch, velocity, accent: note.accent, mute: note.mute, ch }));
             // 拖长音的乐器上写的 `tremolo`（震音）和 `flutter` 是一回事：拉弦是弓来回快拉，管乐是花舌。
             let shake = note.flutter || (note.tremolo && held);
-            if note.damp || shake || note.slide || note.string_technique().is_some() || note.articulation.is_some() {
-                let art = note.articulation.as_deref();
+            if note.damp || shake || note.slide || note.string_technique().is_some() || note.articulation.is_some() || (note.mute && table.is_some()) {
+                // 录音提取的乐器：音符上的 `"mute": true` 就是闷音这个演奏法（录了用录的，没录算出来）
+                let art = note.articulation.as_deref().or((note.mute && table.is_some()).then_some("mute"));
+                // 泛音没录过的：照触弦的道理算，没写在哪儿触弦就是十二品（弦的一半）
+                let computed_harmonic = art == Some("harmonic") && table.is_some_and(|t| !t.articulations().iter().any(|a| a == "harmonic"));
                 let technique = crate::zither::NoteTag {
-                    technique: note.string_technique(),
+                    technique: if computed_harmonic {
+                        Some((muser_core::Technique::Harmonic, Some(note.harmonic.unwrap_or(2))))
+                    } else {
+                        note.string_technique()
+                    },
                     damp: note.damp || art == Some("damp"),
                     flutter: shake,
                     slide: note.slide,
@@ -2637,6 +2661,29 @@ mod tests {
             assert_eq!(cache.len(), if muted { 2 } else { 3 });
             let cached = render_cached(&p, settings, &mut cache).unwrap();
             assert!((0..2).all(|c| cached.channel(c) == offline.channel(c)), "录下的乐器缓存");
+        }
+    }
+    /// 同一个音高紧接着再弹：前一下的松键不落到后一下的起音之后（各自的人性化偏移不一样时曾经会）。
+    #[test]
+    fn a_repeated_pitch_is_released_before_it_is_struck_again() {
+        for seed in 0..40 {
+            let notes: Vec<serde_json::Value> =
+                (0..8).map(|i| serde_json::json!({ "pitch": 60, "start": f64::from(i) * 0.5, "length": 0.5, "velocity": 0.7 })).collect();
+            let p: Project = serde_json::from_value(serde_json::json!({ "name": "again", "tempo": 96, "seed": seed,
+                "tracks": [{ "name": "g", "instrument": "guitar.nylon", "humanize": { "timing_ms": 8 },
+                    "clips": [{ "start": 0, "length": 4, "notes": notes }] }] }))
+            .unwrap();
+            let mut sounding = 0i32;
+            for (_, a) in schedule(&p, 0, &Ctx::new(&p, RenderSettings::default())) {
+                match a {
+                    Act::On { .. } => {
+                        assert_eq!(sounding, 0, "seed {seed}: struck again before the last one was released");
+                        sounding += 1;
+                    }
+                    Act::Off { .. } => sounding -= 1,
+                    _ => {}
+                }
+            }
         }
     }
 }

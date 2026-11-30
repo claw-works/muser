@@ -1818,6 +1818,12 @@ fn cmd_yinse(command: YinseCommand) -> Result<()> {
             }
             trim_to_recordings(&mut table, &files, &output)?;
             std::fs::write(&output, serde_json::to_string(&table)?)?;
+            // 音量校准：参考乐句补到 -20 LUFS（和内置乐器、长音乐器、鼓组一样）。
+            if let Some(lufs) = modal::reference_lufs(&std::fs::canonicalize(&output)?) {
+                table.level_db = (((muser_engine::levels::TARGET_LUFS - lufs) * 10.0).round() / 10.0).clamp(-30.0, 30.0);
+                eprintln!("  level: the reference phrase is {lufs:.1} LUFS as recorded, calibrated by {:+.1} dB", table.level_db);
+                std::fs::write(&output, serde_json::to_string(&table)?)?;
+            }
             let (lo, hi) = table.range();
             let size = std::fs::metadata(&output).map(|m| m.len()).unwrap_or(0);
             println!(

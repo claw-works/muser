@@ -355,7 +355,8 @@ impl Project {
                         at_last = at;
                     }
                     let mut last = 0.0;
-                    let bend_range = if takes_technique(&track.instrument) { 24.0 } else { 2.0 };
+                    // 录音提取的乐器（`yinse:` 库里的）和古琴这几件一样能弯两个八度：滑音、一根弦上连着的击弦勾弦都写成弯音
+                    let bend_range = if takes_technique(&track.instrument) || extracted { 24.0 } else { 2.0 };
                     for &(at, semis) in &note.bend {
                         if !(at.is_finite() && at >= last && semis.abs() <= bend_range) {
                             return Err(CoreError::Invalid(format!(

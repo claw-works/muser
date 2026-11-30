@@ -53,6 +53,25 @@ pub struct ModalTable {
     /// 松开后余音到 -60 dB 的秒数（有制音器的乐器，如钢琴）；没有就是不止音，弦自己响完。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release: Option<f64>,
+    /// 音量校准（dB）：加上它，参考乐句是 -20 LUFS，和内置乐器一样响（见 [`crate::levels`]）。
+    /// 录音的电平各家不一样（有的每个音都拉到满刻度），不校的话直录的吉他比别的乐器响十来 dB，
+    /// 后面接的音箱、压缩被推过了头。老的文件没有这一项，是 0：照录音原来的电平。
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub level_db: f64,
+}
+
+/// 参考乐句（[`crate::levels::phrase`]）在这件乐器上的响度（LUFS，不含校准）。
+pub fn reference_lufs(path: &Path) -> Option<f64> {
+    let (table, _) = load(&path.to_string_lossy()).ok()?;
+    let (lo, hi) = table.range();
+    let project = crate::levels::phrase(&format!("yinse:{}", path.display()), &Default::default(), (lo.round() as u8, hi.round() as u8), false);
+    let l = crate::render::render_loudness(
+        &project,
+        crate::render::RenderSettings { tail_seconds: 1.0, ..Default::default() },
+        &mut crate::render::RenderCache::new(),
+    )
+    .ok()?;
+    Some(l.first()?.output.lufs? - table.level_db)
 }
 
 /// 动作类的演奏法：不是音色，是怎么动。
@@ -1034,7 +1053,7 @@ pub fn extract(inputs: &[PathBuf], name: &str, mut on_note: impl FnMut(&NoteTabl
         vibrato: gestures.vibrato.map(|v| Vibrato { depth: r(v.depth), rate: r(v.rate), delay: r(v.delay) }),
         damp: gestures.damp.map(r),
     };
-    Ok(ModalTable { format: FORMAT.into(), version: VERSION, name: name.into(), resonance: r(resonance), notes, gestures, release: None })
+    Ok(ModalTable { format: FORMAT.into(), version: VERSION, name: name.into(), resonance: r(resonance), notes, gestures, release: None, level_db: 0.0 })
 }
 
 /// 一整条录音里找到的一个音：从第几秒起、多长、量到的音高（MIDI）、起音时多响（dBFS）；留下了（存成的文件）还是为什么没用。
@@ -1787,7 +1806,36 @@ pub(crate) fn articulation_index(table: &ModalTable, name: &str) -> u8 {
     if GESTURES.contains(&name) && !table.notes.iter().any(|n| n.articulation == name) {
         return 0;
     }
-    table.articulations().iter().position(|a| a == name).map_or(0, |i| (i + 1) as u8)
+    match table.articulations().iter().position(|a| a == name) {
+        Some(i) => (i + 1) as u8,
+        // 没录过的闷音、哑音：算出来（见 [`damped`]）
+        None if name == "mute" => PALM_MUTE,
+        None if name == "dead" => DEAD_NOTE,
+        None => 0,
+    }
+}
+
+/// 没有录音也能弹的演奏法（算出来的）：掌根闷音、哑音、泛音。录了的用录的。
+pub const COMPUTED: &[&str] = &["mute", "dead", "harmonic"];
+/// [`articulation_index`] 给这两样的编号（录音里的演奏法从 1 往上数，到不了这儿）。
+pub(crate) const PALM_MUTE: u8 = 254;
+pub(crate) const DEAD_NOTE: u8 = 253;
+
+/// 手压在弦上以后一个分音（`hz`）还能响多久（到 -60 dB 的秒数）：原来的损耗上再加一份，频率越高加得越多。
+///
+/// 哑音（手指虚按着整根弦）是量出来的——Karoryfer 的贝斯里同一把琴的普通音和哑音（ghost）各十几条：
+/// 普通音 40–200 Hz 响 11 秒，哑音 0.14 秒；200–800 Hz 0.11 秒，800 Hz–3 kHz 0.08 秒，3–8 kHz 0.03 秒。
+/// 照"每秒多耗掉多少"算是 49 + 0.03 × 频率（Hz）。
+/// 掌根闷音（手掌只压在琴桥边上）没有可用的录音：低处取 0.4 秒（内置电吉他的闷音用的就是这个数，Facet 的模型低音弦上也是 0.35 秒上下），
+/// 随频率加的那一份和哑音一样（都是肉压在弦上）——3 kHz 处剩 60 毫秒。
+pub(crate) fn damped(t60: f64, hz: f64, code: u8) -> f64 {
+    let ln1000 = 3.0 * 10f64.ln();
+    let base = match code {
+        PALM_MUTE => ln1000 / 0.4,
+        DEAD_NOTE => ln1000 / 0.14,
+        _ => return t60,
+    };
+    ln1000 / (ln1000 / t60.max(1e-3) + base + 0.03 * hz)
 }
 
 /// `yinse:` 后面的路径 → 文件。存在的文件（`~/` 展开）原样用；否则在每个库（[`roots`]）里找
@@ -1969,7 +2017,8 @@ pub fn compare(table_path: &str, files: &[PathBuf], between: bool) -> Result<Vec
             pitch,
             velocity,
             spectral_db: difference(&ga, &gb),
-            level_db: 20.0 * (lb / la).log10(),
+            // 校准是整件乐器加的一个数，和录音比的时候去掉
+            level_db: 20.0 * (lb / la).log10() - table.level_db,
             between_db,
             decay_ref: da,
             decay_ours: db,
@@ -2152,6 +2201,7 @@ mod tests {
             notes: vec![note(0.4, &[1, 2, 4, 5]), note(0.8, &[1, 2, 3, 4, 5])],
             gestures: Gestures::default(),
             release: None,
+            level_db: 0.0,
         };
         let v = t.voice(60.0, 0.6, "");
         let ratios = |v: &Voice| v.partials.iter().map(|p| (p.ratio * 1e6).round() / 1e6).collect::<Vec<_>>();
@@ -2284,6 +2334,7 @@ mod tests {
             notes: vec![note(60.0, 0.4, 0.1), note(60.0, 0.8, 0.3), note(72.0, 0.8, 0.5), muted],
             gestures: Gestures::default(),
             release: None,
+            level_db: 0.0,
         };
         assert!((t.voice(60.0, 0.6, "").partials[0].amp - 0.2).abs() < 1e-9);
         assert!((t.voice(66.0, 0.8, "").partials[0].amp - 0.4).abs() < 1e-9);
@@ -2291,5 +2342,20 @@ mod tests {
         assert!((t.voice(66.0, 0.8, "mute").partials[0].amp - 0.05).abs() < 1e-9, "only the muted recording");
         assert!((t.voice(60.0, 0.8, "vibrato").partials[0].amp - 0.3).abs() < 1e-9, "gestures use the plain notes");
         assert_eq!(t.articulations(), vec!["mute".to_string()]);
+    }
+    /// 算出来的闷音、哑音：照量到的 / 定下的时间；别的演奏法编号不动。
+    #[test]
+    fn a_hand_on_the_string_shortens_every_partial() {
+        // 哑音：量到的是低处 0.14 秒、1.5 kHz 上下 0.08 秒、5 kHz 上下 0.03 秒
+        assert!((damped(10.0, 100.0, DEAD_NOTE) - 0.13).abs() < 0.02);
+        assert!((damped(5.0, 1500.0, DEAD_NOTE) - 0.075).abs() < 0.015);
+        assert!((damped(2.0, 5000.0, DEAD_NOTE) - 0.035).abs() < 0.01);
+        // 掌根闷音：低处 0.4 秒上下，3 kHz 处几十毫秒；比哑音长
+        assert!((damped(10.0, 100.0, PALM_MUTE) - 0.33).abs() < 0.06);
+        assert!(damped(5.0, 3000.0, PALM_MUTE) < 0.08);
+        assert!(damped(10.0, 200.0, PALM_MUTE) > damped(10.0, 200.0, DEAD_NOTE) * 1.5);
+        // 录音里的演奏法（编号 1 起）、普通音（0）不受影响
+        assert_eq!(damped(3.0, 500.0, 0), 3.0);
+        assert_eq!(damped(3.0, 500.0, 2), 3.0);
     }
 }

@@ -1349,6 +1349,8 @@ fn trim_of(info: &InstrumentInfo, patch: &Patch, params: &InstrumentParams) -> f
         // 音色库里的一套鼓：校准写在文件里。
         Patch::Kit(kit, _) => return kit.kit.file.level_db.clamp(-30.0, 30.0),
         Patch::Held(table, _) => return table.level_db.clamp(-30.0, 30.0),
+        // 音色库里录音提取的拨弦 / 敲击乐器：校准写在文件里（内置的古琴、古筝也是这种表，它们照名字查下面的表）
+        Patch::Zither(p) if info.family == "yinse" => return p.table.map_or(0.0, |t| t.level_db.clamp(-30.0, 30.0)),
         _ => Some(info.name.clone()),
     };
     level_name.map_or(0.0, |n| crate::levels::trim_db(&n))

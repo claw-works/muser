@@ -169,6 +169,7 @@ pub fn trace(msg: impl FnOnce() -> String) {
 }
 
 mod accordion;
+pub mod amp;
 mod chinese;
 mod electric;
 pub mod modal;
@@ -438,7 +439,8 @@ pub fn validate(project: &muser_core::Project) -> Result<(), EngineError> {
         let have = table.articulations();
         for ci in 0..track.clips.len() {
             for n in clip_notes(project, ti, ci).unwrap_or_default() {
-                if let Some(a) = n.articulation.as_deref().filter(|a| !have.iter().any(|h| h == a)) {
+                // 闷音、哑音、泛音没录过也能弹（算出来的）
+                if let Some(a) = n.articulation.as_deref().filter(|a| !have.iter().any(|h| h == a) && !modal::COMPUTED.contains(a)) {
                     let list = if have.is_empty() { "none (only plain notes were recorded)".to_string() } else { have.join(", ") };
                     return Err(EngineError::Core(muser_core::CoreError::Invalid(format!(
                         "tracks[{ti}].clips[{ci}]: articulation '{a}' is not in this instrument; it has: {list} (gestures tremolo / vibrato / damp need recordings tagged with them)"
