@@ -241,11 +241,11 @@ pub fn clip_notes(project: &muser_core::Project, ti: usize, ci: usize) -> Result
     }
     if !clip.transform.is_empty() {
         let seed = muser_core::automation::derive_seed(project.seed, Some(ti), 0x5452_0000 + ci);
-        let drums = muser_core::is_drum_kit(&track.instrument);
+        let drums = is_kit(&track.instrument);
         arrange::apply(&clip.transform, &mut notes, &mut clip.length.0.clone(), 0, &[], drums, seed);
     }
     // 整首变调：有音高的轨演奏时移调（鼓组不动）。
-    if project.transpose != 0 && !muser_core::is_drum_kit(&track.instrument) {
+    if project.transpose != 0 && !is_kit(&track.instrument) {
         notes.retain_mut(|n| {
             let p = i32::from(n.pitch) + project.transpose;
             n.pitch = p.clamp(0, 127) as u8;
@@ -403,6 +403,19 @@ fn fmt_beats(b: f64) -> String {
     } else {
         format!("{r}")
     }
+}
+
+/// 这条轨是不是鼓组（音符的 `pitch` 是鼓件的键，不移调）：内置的鼓、音色库里的套件，还有 SFZ 的鼓组
+///（[`sfz::is_percussion`]：每个采样都不随键位变调，或者路径里写着 drums / drumkit / percussion）。
+/// 原来只认前两种：整首移调的时候 SFZ 的鼓被一起挪了键，底鼓落到没有采样的键上不响，军鼓的音符敲成了底鼓。
+pub fn is_kit(instrument: &str) -> bool {
+    if muser_core::is_drum_kit(instrument) {
+        return true;
+    }
+    let Some(path) = instrument.trim().strip_prefix("sfz:") else { return false };
+    static SEEN: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, bool>>> = std::sync::LazyLock::new(Default::default);
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    *seen.entry(path.trim().to_string()).or_insert_with(|| sfz::is_percussion(&sfz::resolve(path.trim())))
 }
 
 /// MIDI 音高 → 音名（C4 = 60）。

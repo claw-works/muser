@@ -204,10 +204,13 @@ fn noise_wav() -> Vec<u8> {
     w
 }
 
-/// 打击乐音色：所有 region 都不随键位变调（`pitch_keytrack=0`），或者路径里写着 drumkit / drums / percussion
+/// 打击乐音色：所有 region 都不随键位变调（`pitch_keytrack=0`），或者路径里写着 drumkit / drum-kit / drums / percussion / …kit
 /// （单数的 drum 不算：steel drum 是有音高的）。读不了文件时只看路径。
 pub fn is_percussion(path: &Path) -> bool {
-    let named = ["drumkit", "drum kit", "drum_kit", "drums", "percussion"].iter().any(|w| path.to_string_lossy().to_ascii_lowercase().contains(w));
+    // "kit" 单独成词的也算（MuldjordKit、full_kit.sfz、tchimera-drum-kit/）：有音高的乐器几乎没有这么起名的
+    let named = ["drumkit", "drum kit", "drum_kit", "drum-kit", "drums", "percussion", "_kit", "kit.sfz", "kit/", "kit\\"]
+        .iter()
+        .any(|w| path.to_string_lossy().to_ascii_lowercase().contains(w));
     named || parse(path).is_ok_and(|(s, _)| !s.regions.is_empty() && s.regions.iter().all(|r| r.pitch_keytrack == 0.0))
 }
 
