@@ -327,6 +327,29 @@ pub enum Effect {
         #[serde(default = "default_tape_mix")]
         mix: f64,
     },
+    /// 吉他音箱：前级（失真从这儿来）、音色旋钮、后级、箱体；旋钮 0 – 10，5 是正中。
+    Amp {
+        /// 机型：`clean` `crunch` `lead` `metal` `bass`
+        #[serde(default = "default_amp_model")]
+        model: String,
+        /// 箱体：`auto`（机型自己的）`combo` `stack` `bass` `none`
+        #[serde(default = "default_amp_cabinet")]
+        cabinet: String,
+        /// 前级增益
+        #[serde(default = "default_five")]
+        gain: f64,
+        #[serde(default = "default_five")]
+        bass: f64,
+        #[serde(default = "default_five")]
+        mid: f64,
+        #[serde(default = "default_five")]
+        treble: f64,
+        #[serde(default = "default_five")]
+        presence: f64,
+        /// 输出（dB），在自动响度补偿之后
+        #[serde(default)]
+        output_db: f64,
+    },
     /// 失真：过载、失真、fuzz、折叠，带音色滤波和箱体模拟，响度自动补偿。
     Distortion {
         /// 类型：`overdrive` `distortion` `fuzz` `fold`
@@ -518,6 +541,15 @@ fn default_multiband_compressor_mid_db() -> f64 {
 }
 fn default_multiband_compressor_high_db() -> f64 {
     0.0
+}
+fn default_amp_model() -> String {
+    "clean".into()
+}
+fn default_amp_cabinet() -> String {
+    "auto".into()
+}
+fn default_five() -> f64 {
+    5.0
 }
 fn default_distortion_mode() -> String {
     "distortion".into()
@@ -964,6 +996,24 @@ pub static EFFECT_SPECS: &[EffectSpec] = &[
         example: r#"{ "type": "tape", "drive_db": 5, "wow_cents": 8 }"#,
     },
     EffectSpec {
+        name: "amp",
+        summary: "Guitar amplifier: preamp (where the distortion comes from), tone knobs, power amp and speaker cabinet, with an amp's own knobs (0-10, 5 is noon). From a clean combo to a high-gain stack; loudness is compensated, so more gain is more dirt, not more volume.",
+        placement: "After a direct (DI) electric guitar or bass: yinse:pluck/freepats/electric-guitar-di + { \"type\": \"amp\", \"model\": \"crunch\", \"gain\": 6 }. It replaces `distortion` + cabinet on a guitar; put delay, chorus and reverb after it, a compressor or an overdrive (`distortion`, mode overdrive, cabinet none) before it.",
+        params: &[
+            p("gain", 0.0, 10.0, 5.0, "", "Preamp gain: how hard the preamp is driven. clean: 0-5 clean, 8+ breaks up on hard strokes; crunch: 3 edge of breakup, 7 classic rock; lead / metal: 5 is already saturated"),
+            p("bass", 0.0, 10.0, 5.0, "", "Bass knob (2 dB a step around the model's own voicing)"),
+            p("mid", 0.0, 10.0, 5.0, "", "Mid knob. Lower scoops the middle (clean sparkle, metal rhythm); higher cuts through a mix (leads)"),
+            p("treble", 0.0, 10.0, 5.0, "", "Treble knob"),
+            p("presence", 0.0, 10.0, 5.0, "", "Presence: the bite around 3 kHz added in the power amp"),
+            p("output_db", -24.0, 12.0, 0.0, "dB", "Output level after the automatic loudness compensation"),
+        ],
+        choices: &[
+            ChoiceSpec { name: "model", choices: &["clean", "crunch", "lead", "metal", "bass"], default: "clean", description: "bass: a bass amp (lows kept down to 30 Hz, the bass cabinet), for bass guitar; the others are guitar amps. clean: one gentle stage and a scooped tone circuit, measured on a clean combo (the same takes recorded direct and through the amp); crunch: two stages, a mid push, the rock rhythm sound; lead: three stages, thick mids, long sustain; metal: four stages, tight lows and scooped mids" },
+            ChoiceSpec { name: "cabinet", choices: &["auto", "combo", "stack", "bass", "none"], default: "auto", description: "Speaker cabinet: auto picks the model's own (clean: combo, the others: stack); combo: an open 1x12 as measured (nothing under 80 Hz, a bump at 125 Hz, steep roll-off above 5.5 kHz); stack: a closed 4x12 (tighter low bump, low-mids eased, roll-off above 6 kHz); bass: for bass guitar; none: no cabinet (for a cabinet plugin or impulse after it)" },
+        ],
+        example: r#"{ "type": "amp", "model": "crunch", "gain": 6, "mid": 6 }"#,
+    },
+    EffectSpec {
         name: "distortion",
         summary: "Distortion modelled on a guitar amp (mid push before two clipping stages, cabinet with presence peak): overdrive, distortion, fuzz or wavefolding; loudness is compensated automatically, so more drive means more grit, not more volume.",
         placement: "On a guitar, bass, organ or synth track for rock / metal / grunge; lightly (overdrive, drive 6-12) on drums or a bus for grit. For a rock guitar: yinse.pluck.electric_guitar + { \"mode\": \"distortion\", \"drive_db\": 24, \"cabinet\": \"guitar\" }; play power chords (root + fifth), not full triads, since distortion turns thirds muddy.",
@@ -1066,6 +1116,7 @@ impl Effect {
             Effect::MultibandCompressor { .. } => "multiband_compressor",
             Effect::Tape { .. } => "tape",
             Effect::Distortion { .. } => "distortion",
+            Effect::Amp { .. } => "amp",
             Effect::Vocoder { .. } => "vocoder",
             Effect::GranularDelay { .. } => "granular_delay",
             Effect::FormantFilter { .. } => "formant_filter",
@@ -1122,6 +1173,9 @@ impl Effect {
                 ("mid_db", mid_db),
                 ("high_db", high_db),
             ],
+            Effect::Amp { gain, bass, mid, treble, presence, output_db, .. } => {
+                vec![("gain", gain), ("bass", bass), ("mid", mid), ("treble", treble), ("presence", presence), ("output_db", output_db)]
+            }
             Effect::Distortion { drive_db, tone_hz, low_cut_hz, output_db, mix, .. } => {
                 vec![("drive_db", drive_db), ("tone_hz", tone_hz), ("low_cut_hz", low_cut_hz), ("output_db", output_db), ("mix", mix)]
             }
@@ -1175,6 +1229,13 @@ impl Effect {
                 let s = shape.trim().to_ascii_lowercase();
                 if !cs.choices.contains(&s.as_str()) {
                     return Err(format!("eq.shape = '{shape}' is invalid; choose one of: {}", cs.choices.join(" / ")));
+                }
+            }
+            Effect::Amp { model, cabinet, .. } => {
+                for (cs, v) in spec.choices.iter().zip([model, cabinet]) {
+                    if !cs.choices.contains(&v.trim().to_ascii_lowercase().as_str()) {
+                        return Err(format!("amp.{} = '{v}' is invalid; choose one of: {}", cs.name, cs.choices.join(" / ")));
+                    }
                 }
             }
             Effect::Distortion { mode, cabinet, .. } => {

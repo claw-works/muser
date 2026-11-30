@@ -51,6 +51,7 @@ pub enum Fx {
     MultibandCompressor(MultibandCompressor<f32>),
     Tape(TapeSaturation<f32>),
     Distortion(crate::distortion::Distortion),
+    Amp(crate::amp::Amp),
     Vocoder(MakeupVocoder),
     GranularDelay(GranularDelay<f32>),
     FormantFilter(FormantFilter<f32>),
@@ -81,6 +82,7 @@ impl Fx {
             Fx::MultibandCompressor(p) => p,
             Fx::Tape(p) => p,
             Fx::Distortion(p) => p,
+            Fx::Amp(p) => p,
             Fx::Vocoder(p) => p,
             Fx::GranularDelay(p) => p,
             Fx::FormantFilter(p) => p,
@@ -163,6 +165,7 @@ impl Fx {
             (Fx::Tape(t), "wow_cents") => t.set_wow_cents(v),
             (Fx::Tape(t), "flutter_cents") => t.set_flutter_cents(v),
             (Fx::Tape(t), "mix") => t.set_mix(v),
+            (Fx::Amp(a), name) => a.set(name, v),
             (Fx::Distortion(d), "drive_db") => d.set_drive_db(v),
             (Fx::Distortion(d), "tone_hz") => d.set_tone_hz(v),
             (Fx::Distortion(d), "low_cut_hz") => d.set_low_cut_hz(v),
@@ -285,6 +288,12 @@ fn build_one(effect: &Effect, spec: &ProcessSpec) -> Result<Fx, EffectError> {
                 .with_flutter_cents(*flutter_cents)
                 .with_mix(*mix),
         ),
+        Effect::Amp { model, cabinet, gain, bass, mid, treble, presence, output_db } => Fx::Amp(crate::amp::Amp::new(
+            model,
+            cabinet,
+            crate::amp::Knobs { gain: *gain, bass: *bass, mid: *mid, treble: *treble, presence: *presence },
+            *output_db,
+        )),
         Effect::Distortion { mode, drive_db, tone_hz, low_cut_hz, cabinet, output_db, mix } => {
             Fx::Distortion(crate::distortion::Distortion::new(mode, *drive_db, *tone_hz, *low_cut_hz, cabinet, *output_db, *mix))
         }
