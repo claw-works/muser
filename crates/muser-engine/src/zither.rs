@@ -212,6 +212,8 @@ pub(crate) struct ZitherParams {
     pub harmonic: f64,
     pub pressure: f64,
     pub slide_time: f64,
+    /// 扫弦：同时起音的三个以上的音，每根弦比前一根晚这么多毫秒（渲染器排的，见 render.rs 的 `strum_offsets`）；0 一起响。
+    pub strum: f64,
     pub slide_noise: f64,
     pub sympathetic: f64,
     pub profile: &'static Profile,
@@ -250,6 +252,7 @@ impl Default for ZitherParams {
             harmonic: 4.0,
             pressure: 0.65,
             slide_time: 0.008,
+            strum: 0.0,
             slide_noise: 0.35,
             sympathetic: 0.18,
             profile: &GUQIN,

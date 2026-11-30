@@ -375,9 +375,16 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
             let lens: Vec<f64> = lengths.iter().map(|l| l.0).collect();
             muser_core::humanize::perform(&h, notes, &lens, clip.start.0, seed)
         });
-        let strums = strum_offsets(notes, c0, crate::electric::strum_seconds(&track.instrument, &track.instrument_params));
-        let vibrato = crate::chinese::vibrato_for(&track.instrument, &track.instrument_params);
         let table = crate::modal::table_of(&track.instrument);
+        // 扫弦：内置的电吉他一直有；别的拨弦乐器写了 `strum`（毫秒）也照同样的办法排（下扫、上扫按拍子定）
+        let strum = if track.instrument.trim().to_lowercase().starts_with("yinse.pluck.electric_guitar") {
+            crate::electric::strum_seconds(&track.instrument, &track.instrument_params)
+        } else {
+            // 有这个参数的乐器（提取的拨弦乐器，古筝、琵琶这几件）：写了才扫，默认一起响
+            track.instrument_params.get("strum").and_then(serde_json::Value::as_f64).unwrap_or(0.0).clamp(0.0, 50.0) / 1000.0
+        };
+        let strums = strum_offsets(notes, c0, strum);
+        let vibrato = crate::chinese::vibrato_for(&track.instrument, &track.instrument_params);
         for (ni, note) in notes.iter().enumerate() {
             let (on, raw_off, velocity) = match &performed {
                 None => {
