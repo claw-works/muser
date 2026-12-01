@@ -172,6 +172,7 @@ mod accordion;
 pub mod amp;
 mod chinese;
 mod electric;
+pub mod japanese;
 pub mod modal;
 pub mod presets;
 pub mod sfz;
@@ -350,7 +351,8 @@ pub fn warnings(project: &muser_core::Project) -> Vec<String> {
         let Some(vb) = t.instrument.trim().strip_prefix("ysvocal:").and_then(|p| ysvocal::load(&ysvocal::resolve(p)).ok()) else { continue };
         let mut missing: Vec<String> = Vec::new();
         for ci in 0..t.clips.len() {
-            for n in clip_notes(project, ti, ci).unwrap_or_default() {
+            // 日语：假名先拆成一拍一拍（和渲染时一样）
+            for n in japanese::spread_kana(&clip_notes(project, ti, ci).unwrap_or_default()) {
                 // 借音（`jie>ye`）：字头和借的那个字都得有。`+`（接着唱前面那个字）不是一个字
                 if let Some(l) = n
                     .lyric

@@ -29,9 +29,12 @@ pub enum VoiceCommand {
         /// Record only the syllables these projects sing (their notes' lyrics): a few minutes instead of the whole table.
         #[arg(long = "for", value_name = "PROJECT")]
         projects: Vec<String>,
-        /// Record only these syllables (pinyin, separated by spaces or commas).
+        /// Record only these syllables (pinyin or kana, separated by spaces or commas).
         #[arg(long)]
         syllables: Option<String>,
+        /// Which table to record when no project and no syllables are given: mandarin (about 400 syllables) or japanese (about 120 morae, in kana).
+        #[arg(long, default_value = "mandarin")]
+        language: String,
         /// The note to sing every syllable on (C3 … C5). Pick one in the middle of your comfortable range.
         #[arg(long, default_value = "C4")]
         pitch: String,
@@ -54,15 +57,22 @@ pub enum VoiceCommand {
     },
     /// Bring every recording of a voicebank to the same loudness (the recorder does this when a session ends).
     Level { dir: PathBuf },
-    /// Print the recording list: the whole Mandarin table, or the syllables of the given projects.
+    /// Print the recording list: the whole Mandarin table (or the Japanese one, --language japanese), or the syllables of the given projects.
     List {
         #[arg(long = "for", value_name = "PROJECT")]
         projects: Vec<String>,
+        #[arg(long, default_value = "mandarin")]
+        language: String,
     },
 }
 
 /// 录音清单：给了工程就是工程里唱到的字，给了 `--syllables` 就是那些，都没给是整张音节表。
-fn reclist(projects: &[String], syllables: Option<&str>) -> Result<Vec<String>> {
+fn reclist(projects: &[String], syllables: Option<&str>, language: &str) -> Result<Vec<String>> {
+    let japanese = match language.trim().to_ascii_lowercase().as_str() {
+        "mandarin" | "pinyin" | "zh" | "chinese" => false,
+        "japanese" | "ja" | "jp" | "kana" => true,
+        other => return Err(anyhow!("--language {other}: mandarin or japanese")),
+    };
     let mut list: Vec<String> = Vec::new();
     for p in projects {
         let text = std::fs::read_to_string(p).with_context(|| format!("failed to read the project file: {p}"))?;
@@ -81,7 +91,7 @@ fn reclist(projects: &[String], syllables: Option<&str>) -> Result<Vec<String>> 
         }
     }
     if projects.is_empty() && syllables.is_none() {
-        list = vr::mandarin();
+        list = if japanese { muser_engine::japanese::table().into_iter().map(str::to_string).collect() } else { vr::mandarin() };
     }
     if list.is_empty() {
         return Err(anyhow!("nothing to record: the projects have no lyrics (notes with \"lyric\")"));
@@ -112,11 +122,11 @@ fn words_of(projects: &[String]) -> HashMap<String, (Vec<(String, String)>, usiz
 
 pub fn run(command: VoiceCommand) -> Result<()> {
     match command {
-        VoiceCommand::Record { dir, projects, syllables, pitch, name, port, open } => {
+        VoiceCommand::Record { dir, projects, syllables, language, pitch, name, port, open } => {
             let key = vr::parse_note(&pitch)
                 .filter(|k| (36.0..=84.0).contains(k))
                 .ok_or_else(|| anyhow!("--pitch {pitch}: write a note name between C2 and C6, like C4 or A3"))?;
-            let list = reclist(&projects, syllables.as_deref())?;
+            let list = reclist(&projects, syllables.as_deref(), &language)?;
             let name = name.unwrap_or_else(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "my voice".into()));
             // 页面上显示在录哪首歌：工程的名字（没写名字用文件名）
             let titles: Vec<String> = projects
@@ -171,8 +181,8 @@ pub fn run(command: VoiceCommand) -> Result<()> {
             );
             Ok(())
         }
-        VoiceCommand::List { projects } => {
-            let list = reclist(&projects, None)?;
+        VoiceCommand::List { projects, language } => {
+            let list = reclist(&projects, None, &language)?;
             println!("{}", list.join(" "));
             eprintln!("{} syllables", list.len());
             Ok(())
@@ -204,7 +214,9 @@ impl State {
             "note": vr::note_name(self.pitch),
             "list": self.list.iter().map(|s| {
                 let (line, at) = self.words.get(s.split('@').next().unwrap_or(s)).map_or((Value::Null, Value::Null), |(l, k)| (json!(l), json!(k)));
-                json!({ "s": s, "done": done.contains_key(s), "on": done.get(s).map(|k| vr::note_name(*k)), "line": line, "at": at })
+                // 日语的一拍：旁边带上罗马字
+                let romaji = muser_engine::japanese::is_kana_text(s).then(|| muser_engine::japanese::morae(s).map(|m| m.join(""))).flatten();
+                json!({ "s": s, "done": done.contains_key(s), "on": done.get(s).map(|k| vr::note_name(*k)), "line": line, "at": at, "romaji": romaji })
             }).collect::<Vec<_>>(),
             "bank": done.len(),
             "projects": self.projects,
@@ -284,6 +296,24 @@ fn try_sing(st: &State) -> Result<Vec<u8>, String> {
     Ok(wav_bytes(&crate::poly::pcm16(&audio), sr, 2))
 }
 
+/// 示范：内置歌声在要录的音高上把这个字唱一遍（机器声，听个发音和音高的大概）。假名按日语唱，拼音按拼音唱。
+fn say(st: &State, syllable: &str) -> Result<Vec<u8>, String> {
+    let voice = match st.pitch as i64 {
+        ..=52 => "yinse.voice.bass",
+        53..=62 => "yinse.voice.tenor",
+        63..=69 => "yinse.voice.alto",
+        _ => "yinse.voice.soprano",
+    };
+    let lyric = syllable.split('@').next().unwrap_or(syllable);
+    let v = json!({ "name": "say", "tempo": 60, "tracks": [{ "name": "voice", "instrument": voice, "instrument_params": { "vibrato_depth": 0 },
+        "clips": [{ "start": 0, "length": 2.0, "notes": [{ "pitch": st.pitch as i64, "start": 0.15, "length": 1.1, "velocity": 0.8, "lyric": lyric }] }] }] });
+    let project: muser_core::Project = serde_json::from_value(v).map_err(|e| e.to_string())?;
+    let sr = 48_000u32;
+    let audio =
+        muser_engine::render(&project, RenderSettings { sample_rate: sr, tail_seconds: 0.3, ..RenderSettings::default() }).map_err(|e| format!("{e}"))?;
+    Ok(wav_bytes(&crate::poly::pcm16(&audio), sr, 2))
+}
+
 /// 16 位 PCM 包成一个 wav 文件。
 pub(crate) fn wav_bytes(pcm: &[u8], sr: u32, channels: u16) -> Vec<u8> {
     let mut out = Vec::with_capacity(pcm.len() + 44);
@@ -319,7 +349,7 @@ fn handle(mut req: tiny_http::Request, port: u16, state: &Mutex<State>) {
     let q = query(&url);
     let err = |req: tiny_http::Request, e: String| respond_json(req, 400, &json!({ "error": e }));
     // 清单里有的字才收（文件名由它来，不让网页随便写文件）
-    let syllable = |st: &State| q.get("s").and_then(|s| vr::syllable(&s.replace("%40", "@"))).filter(|s| st.list.contains(s));
+    let syllable = |st: &State| q.get("s").and_then(|s| vr::syllable(&crate::poly::percent_decode(s))).filter(|s| st.list.contains(s));
     match (req.method(), path.as_str()) {
         (Method::Get, "/") => {
             let r = tiny_http::Response::from_string(PAGE)
@@ -364,6 +394,14 @@ fn handle(mut req: tiny_http::Request, port: u16, state: &Mutex<State>) {
                 false => false,
             };
             respond_json(req, 200, &json!({ "take": take, "saved": saved, "seconds": x.len() as f64 / f64::from(sr) }));
+        }
+        (Method::Get, "/api/say") => {
+            let s = req.url().split_once("s=").map(|(_, v)| v.split('&').next().unwrap_or(v).to_string()).unwrap_or_default();
+            let s = crate::poly::percent_decode(&s);
+            match say(&state.lock().unwrap(), &s) {
+                Ok(bytes) => respond_wav(req, bytes),
+                Err(e) => respond_json(req, 400, &json!({ "error": e })),
+            }
         }
         (Method::Get, "/api/wav") => {
             let st = state.lock().unwrap();
@@ -464,8 +502,12 @@ mod tests {
 
     #[test]
     fn the_list_comes_from_syllables_or_the_table() {
-        assert_eq!(reclist(&[], Some("Ba1, ma zhong")).unwrap(), vec!["ba", "ma", "zhong"]);
-        assert!(reclist(&[], None).unwrap().len() > 400);
+        assert_eq!(reclist(&[], Some("Ba1, ma zhong"), "mandarin").unwrap(), vec!["ba", "ma", "zhong"]);
+        assert!(reclist(&[], None, "mandarin").unwrap().len() > 400);
+        // 日语：整张表是假名；片假名也收，存成平假名
+        let ja = reclist(&[], None, "japanese").unwrap();
+        assert!(ja.len() > 110 && ja.contains(&"きゃ".to_string()) && ja[0] == "あ");
+        assert_eq!(reclist(&[], Some("カ き ん"), "japanese").unwrap(), vec!["か", "き", "ん"]);
     }
 
     #[test]

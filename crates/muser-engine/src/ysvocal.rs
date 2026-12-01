@@ -424,14 +424,47 @@ fn split_pitch(alias: &str) -> (String, Option<f64>) {
     (alias.to_string(), None)
 }
 
-/// 文本解码：UTF-8（可带 BOM）；不是 UTF-8 时只认 ASCII 部分，别的字节换成 `?`。
-/// shortcut: 不解 Shift-JIS / GBK，这种音源的非 ASCII 文件名找不到；遇到再加编码表（或先用 iconv 转成 UTF-8）。
+/// 文本解码：UTF-8（可带 BOM）；不是 UTF-8 的按 Shift-JIS 读（日语音源的 oto.ini、character.txt 多半是它）。
+/// Shift-JIS 只认假名、长音符号、全角字母数字这些——音源里录音的名字和别名用的就是它们；汉字（多在音源的名字里）换成 `?`。
+/// 第二个值：是不是全都认出来了。
+/// shortcut: GBK 不解（中文的 UTAU 音源有用它的）；遇到再加，或先用 iconv 转成 UTF-8。
 fn decode(bytes: &[u8]) -> (String, bool) {
     let b = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-    match std::str::from_utf8(b) {
-        Ok(s) => (s.to_string(), true),
-        Err(_) => (b.iter().map(|&c| if c.is_ascii() { c as char } else { '?' }).collect(), false),
+    if let Ok(s) = std::str::from_utf8(b) {
+        return (s.to_string(), true);
     }
+    let (mut out, mut whole, mut i) = (String::with_capacity(b.len()), true, 0);
+    while i < b.len() {
+        let c = b[i];
+        if c.is_ascii() {
+            out.push(c as char);
+            i += 1;
+        } else if (0xA1..=0xDF).contains(&c) {
+            // 半角片假名
+            out.push(char::from_u32(0xFF61 + u32::from(c - 0xA1)).unwrap_or('?'));
+            i += 1;
+        } else {
+            let t = b.get(i + 1).copied().unwrap_or(0);
+            let ch = match (c, t) {
+                (0x82, 0x9F..=0xF1) => char::from_u32(0x3041 + u32::from(t - 0x9F)),
+                (0x83, 0x40..=0x7E) => char::from_u32(0x30A1 + u32::from(t - 0x40)),
+                (0x83, 0x80..=0x96) => char::from_u32(0x30A1 + u32::from(t - 0x41)),
+                (0x82, 0x4F..=0x58) => char::from_u32(0xFF10 + u32::from(t - 0x4F)),
+                (0x82, 0x60..=0x79) => char::from_u32(0xFF21 + u32::from(t - 0x60)),
+                (0x82, 0x81..=0x9A) => char::from_u32(0xFF41 + u32::from(t - 0x81)),
+                (0x81, 0x5B) => Some('ー'),
+                (0x81, 0x40) => Some('　'),
+                (0x81, 0x45) => Some('・'),
+                (0x81, 0x60) => Some('〜'),
+                (0x81, 0x7C) => Some('－'),
+                _ => None,
+            };
+            whole &= ch.is_some();
+            out.push(ch.unwrap_or('?'));
+            i += 2;
+        }
+    }
+    (out, whole)
 }
 
 impl Voicebank {
@@ -533,6 +566,10 @@ impl Voicebank {
                 "voicebank '{}': oto.ini is not UTF-8 (probably Shift-JIS or GBK) and its file names cannot be read; convert it first, e.g. `iconv -f GBK -t UTF-8`",
                 root.display()
             ));
+        }
+        // oto.ini 里列了、文件夹里没有的录音（只装了音源的一部分）不要：同一个字别的录音在的话用在的那条，不然这个字就是没录
+        if entries.iter().any(|e| e.wav.exists()) {
+            entries.retain(|e| e.wav.exists());
         }
         let mut by_alias: HashMap<String, Vec<usize>> = HashMap::new();
         for (i, e) in entries.iter().enumerate() {

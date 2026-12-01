@@ -481,7 +481,7 @@ pub fn karaoke(project: &muser_core::Project) -> Vec<KaraokeLine> {
         })
         // 一句一行：逗号、句号也换行。
         .flat_map(|l| l.split(['，', ',', '。', '；', ';', '！', '？']))
-        .map(tokens)
+        .map(spaced_tokens)
         .filter(|t| !t.is_empty())
         .collect();
     let total: usize = lines.iter().map(Vec::len).sum();
@@ -495,9 +495,36 @@ pub fn karaoke(project: &muser_core::Project) -> Vec<KaraokeLine> {
                     // 音符上写了字的用音符上的（它跟着音符走；在音符上改过字以后，歌词那一份可能还是旧的）
                     let (s, e, l, own) = &syl[k];
                     k += 1;
-                    KaraokeToken { text: own.clone().unwrap_or(text), syllable: l.clone(), start: *s, end: *e }
+                    let gap = if text.ends_with(' ') { " " } else { "" };
+                    KaraokeToken { text: own.clone().unwrap_or_else(|| text.trim_end().to_string()) + gap, syllable: l.clone(), start: *s, end: *e }
                 })
                 .collect();
+            out.push(KaraokeLine { start: toks[0].start, end: toks.last().map_or(0.0, |t| t.end), tokens: toks });
+        }
+    } else if let Some(split) = lines_by_text(&lines, &syl) {
+        // 个数对不上，但音符上的字连起来就是歌词（一个音符唱了两个字：ぴー）：照歌词的行分
+        let mut k = 0;
+        for (n, line) in split.into_iter().zip(&lines) {
+            // 歌词里词和词之间的空格留着：音符上的字正好到一个词的词尾，后面就空一格
+            let mut ends = Vec::new();
+            let mut at = 0;
+            for t in line {
+                at += t.trim_end().len();
+                if t.ends_with(' ') {
+                    ends.push(at);
+                }
+            }
+            let mut at = 0;
+            let toks: Vec<KaraokeToken> = syl[k..k + n]
+                .iter()
+                .map(|(s, e, l, own)| {
+                    let own = own.clone().unwrap_or_default();
+                    at += own.len();
+                    let gap = if ends.contains(&at) { " " } else { "" };
+                    KaraokeToken { text: own + gap, syllable: l.clone(), start: *s, end: *e }
+                })
+                .collect();
+            k += n;
             out.push(KaraokeLine { start: toks[0].start, end: toks.last().map_or(0.0, |t| t.end), tokens: toks });
         }
     } else {
@@ -517,6 +544,40 @@ pub fn karaoke(project: &muser_core::Project) -> Vec<KaraokeLine> {
     out
 }
 
+/// 每一行歌词是几个音符：音符上的字一个一个连起来，正好在行尾断开才算数（否则 None）。
+fn lines_by_text(lines: &[Vec<String>], syl: &[(f64, f64, String, Option<String>)]) -> Option<Vec<usize>> {
+    let mut k = 0;
+    let mut out = Vec::new();
+    for line in lines {
+        let want: String = line.iter().map(|t| t.trim_end()).collect();
+        let (mut have, from) = (String::new(), k);
+        while have.len() < want.len() {
+            have.push_str(syl.get(k)?.3.as_deref()?);
+            k += 1;
+        }
+        if have != want {
+            return None;
+        }
+        out.push(k - from);
+    }
+    (k == syl.len()).then_some(out)
+}
+
+/// [`tokens`]，假名的词后面有空格的把空格留在那一拍后面（假名的歌词靠空格分词，字幕上要看得出来）。
+fn spaced_tokens(line: &str) -> Vec<String> {
+    let words: Vec<Vec<String>> = line.split_whitespace().map(tokens).filter(|t| !t.is_empty()).collect();
+    let n = words.len();
+    let mut out = Vec::new();
+    for (i, mut w) in words.into_iter().enumerate() {
+        let kana = w.last().is_some_and(|t| t.chars().last().is_some_and(|c| matches!(c as u32, 0x3041..=0x30FF)));
+        if kana && i + 1 < n {
+            w.last_mut().unwrap().push(' ');
+        }
+        out.extend(w);
+    }
+    out
+}
+
 /// 一行歌词拆成要唱的单位：汉字（和其它 CJK 字）一个一个，其余按词；标点、括号去掉。
 fn tokens(line: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -527,7 +588,12 @@ fn tokens(line: &str) -> Vec<String> {
             if !word.is_empty() {
                 out.push(std::mem::take(&mut word));
             }
-            if cjk {
+            // 假名一拍一个：きゅ、ゔぁ 是一拍，っ 跟着前一拍
+            let joins = "ゃゅょぁぃぅぇぉゎっャュョァィゥェォヮッ".contains(c)
+                && out.last().is_some_and(|l: &String| l.chars().last().is_some_and(|p| matches!(p as u32, 0x3041..=0x30FF)));
+            if joins {
+                out.last_mut().unwrap().push(c);
+            } else if cjk {
                 out.push(c.to_string());
             }
         } else {
@@ -543,6 +609,24 @@ fn tokens(line: &str) -> Vec<String> {
 #[cfg(test)]
 mod karaoke_tests {
     use super::*;
+
+    /// 假名的歌词：一拍一个音符，一行一句；一个音符唱了 ぴー 也照歌词的行分。
+    #[test]
+    fn kana_lines_follow_the_sheet() {
+        assert_eq!(tokens("はいきゅー みやぶって"), ["は", "い", "きゅ", "ー", "み", "や", "ぶっ", "て"]);
+        let note = |i: usize, l: &str, t: &str| serde_json::json!({ "pitch": 60, "start": i as f64 * 0.5, "length": 0.5, "lyric": l, "text": t });
+        let notes: Vec<_> =
+            [("わ", "わ"), ("ん", "ん"), ("ぴ", "ぴー"), ("す", "す"), ("つ", "つ"), ("か", "か"), ("め", "め"), ("つ", "つ"), ("か", "か"), ("め", "め")]
+                .iter()
+                .enumerate()
+                .map(|(i, (l, t))| note(i, l, t))
+                .collect();
+        let p: muser_core::Project = serde_json::from_value(serde_json::json!({ "tempo": 120, "lyrics": "[A]\nわんぴーす つかめ\nつかめ",
+            "tracks": [{ "name": "v", "instrument": "yinse.voice.tenor", "clips": [{ "start": 0, "length": 8, "notes": notes }] }] }))
+        .unwrap();
+        let lines: Vec<String> = karaoke(&p).iter().map(|l| l.tokens.iter().map(|t| t.text.as_str()).collect()).collect();
+        assert_eq!(lines, ["わんぴーす つかめ", "つかめ"]);
+    }
 
     #[test]
     fn characters_follow_the_sung_syllables() {

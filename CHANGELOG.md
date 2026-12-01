@@ -5,6 +5,15 @@ Write the next version's section here before tagging; the heading must be `## vX
 
 ## v0.8.0 (in progress)
 
+### Singing
+
+- **The built-in voice sings Japanese.** Kana on the notes are sung as Japanese with no setting; `"language": "japanese"` reads romaji too (Hepburn and kunrei). A mora is a consonant and one of five vowels (う, え and お have their own formants: う is unrounded, with its second formant near 1.3 kHz where the Mandarin u has it at 700 Hz), ん is a hummed mora, っ a mora of silence, ー holds the vowel; a note carrying several morae is divided. Voiced stops are voiced, the r is a tap.
+
+- **Recorded voicebanks sing Japanese.** Kana on the notes are looked up in the voicebank as hiragana, one mora at a time (a note with several is divided; ー holds the vowel, っ is a mora of silence), so a Japanese UTAU voicebank sings them as it is, and an `oto.ini` in Shift-JIS is read (kana, long mark and full-width letters; kanji in a name come out as `?`). A voicebank can hold pinyin and kana recordings side by side.
+- **Recording Japanese**: `muser voice record <folder> --for song.muser.json` asks for the morae the song sings, in kana with the romaji beside them; `--language japanese` walks through the whole table (122 morae). "Hear it sung" (H) plays the syllable on the note to sing, by the built-in voice. Takes are saved as `か.wav` with the alias `- か_A3`.
+- A voicebank whose `oto.ini` lists recordings that are not in the folder (only part of it installed) uses the ones that are there.
+- **Kana lyrics in the lyric editor and the subtitles.** A lyric sheet in kana is put on the notes one mora per note (きゅ and ゔぁ are one, っ goes with the mora before it), so the words sit on their notes in `muser lyrics edit` and the subtitles in the mix page break where the lines of the sheet do (they ran on as one long line: the count never matched and only rests split them). A note that sings two morae (ぴー) still follows the sheet; the spaces between the words of a kana line are kept in the subtitle. ー is no longer listed as a syllable to record.
+
 ### Guitars
 
 - **A guitar amplifier effect, `amp`.** Preamp, tone knobs, power amp and speaker cabinet in the order of a real amp, with an amp's knobs (`gain`, `bass`, `mid`, `treble`, `presence`, 0 to 10, 5 is noon), four models (`clean`, `crunch`, `lead`, `metal`) and four cabinets (`combo`, `stack`, `bass`, `none`). The clean model and the combo cabinet were measured: FreePats publishes the same takes of one guitar recorded direct and through a clean amp, and the difference between the two, band by band, is what the model does (a dip of 8 dB at 1.1 kHz, 2 to 5 dB up from 2.2 to 4.5 kHz, a bump at 125 Hz, nothing above 5.5 kHz). A direct guitar through it is 2.8 dB from the amped recording, band by band; without it 4.7 dB. The other three models follow the usual build of such amps and have not been measured against one. Loudness is compensated: more gain is more dirt, not more volume.

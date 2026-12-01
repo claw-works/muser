@@ -89,6 +89,10 @@ pub fn mandarin() -> Vec<String> {
 ///
 /// 唱法（`ni@breathy` 气声、`ni@falsetto` 假声，`@` 后面随便起名）留着：同一个字换一种唱法是另一条录音。
 pub fn syllable(lyric: &str) -> Option<String> {
+    // 日语的一拍（平假名 / 片假名）：录音的名字是平假名
+    if let Some(m) = crate::japanese::kana_morae(lyric).filter(|m| m.len() == 1 && !["っ", "ー"].contains(&m[0])) {
+        return Some(m[0].to_string());
+    }
     let s: String = lyric.trim().trim_start_matches('-').trim().to_lowercase().chars().filter(|c| !c.is_ascii_digit()).collect();
     let s = s.replace('ü', "v").replace("u:", "v");
     let (word, style) = s.split_once('@').map_or((s.as_str(), None), |(w, st)| (w, Some(st)));
@@ -103,7 +107,7 @@ pub fn syllables_of(project: &muser_core::Project) -> Vec<String> {
     let mut found: Vec<(f64, String)> = Vec::new();
     for (ti, t) in project.tracks.iter().enumerate() {
         for (ci, c) in t.clips.iter().enumerate() {
-            let notes = crate::clip_notes(project, ti, ci).unwrap_or_else(|_| c.notes.clone());
+            let notes = crate::japanese::spread_kana(&crate::clip_notes(project, ti, ci).unwrap_or_else(|_| c.notes.clone()));
             // 借音的写法（`jie>ye`）：两个字都要录
             for n in &notes {
                 for s in n.lyric.as_deref().into_iter().flat_map(|l| l.split('>')).filter_map(syllable) {
@@ -134,6 +138,13 @@ enum Initial {
 }
 
 fn initial(syllable: &str) -> Initial {
+    if crate::japanese::is_kana_text(syllable) {
+        return match crate::japanese::onset_kind(syllable) {
+            (true, _) => Initial::Unvoiced,
+            (_, true) => Initial::Voiced,
+            _ => Initial::None,
+        };
+    }
     let two = syllable.get(..2).unwrap_or("");
     let one = syllable.get(..1).unwrap_or("");
     if ["zh", "ch", "sh"].contains(&two) || "bpfdtgkhjqxzcs".contains(one) && !one.is_empty() {

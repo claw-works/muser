@@ -416,7 +416,8 @@ pub fn syllables(text: &str, english: bool) -> Vec<String> {
             return syllabify(&tokens).iter().map(|s| s.join("-")).collect();
         }
     }
-    if !english && crate::singer::is_pinyin(text) {
+    // 日语的一拍（已经拆好的）原样不动
+    if text.starts_with(crate::japanese::MARK) || (!english && crate::singer::is_pinyin(text)) {
         return vec![text.to_string()];
     }
     syllabify(&phonemes(text)).iter().map(|s| s.join("-")).collect()

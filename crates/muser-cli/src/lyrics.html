@@ -298,7 +298,7 @@ const fromDegree = (deg, oct, sharp) => home + 12 * (oct + Math.floor(deg / 7)) 
 const numName = p => { const { deg, oct, sharp } = degreeOf(p); return (sharp ? "#" : "") + (deg + 1) + (oct > 0 ? "\u0307".repeat(Math.min(oct, 2)) : oct < 0 ? "\u0323".repeat(Math.min(-oct, 2)) : ""); };
 const pitchName = p => labelMode === "num" ? numName(p) : noteName(p);
 const inScale = p => !degreeOf(p).sharp;
-const sungChars = line => { const out = []; let sq = 0, rd = 0; for (const c of line) { if (c === "[") sq++; else if (c === "]") sq--; else if (c === "（" || c === "(") rd++; else if (c === "）" || c === ")") rd--; else if (sq > 0 || rd > 0) continue; else if (c.charCodeAt(0) < 128 || /\s/.test(c) || "，。、；：？！…—·「」『』《》“”‘’～".includes(c)) continue; else out.push(c); } return out; };
+const sungChars = line => { const out = []; let sq = 0, rd = 0; for (const c of line) { if (c === "[") sq++; else if (c === "]") sq--; else if (c === "（" || c === "(") rd++; else if (c === "）" || c === ")") rd--; else if (sq > 0 || rd > 0) continue; else if (c.charCodeAt(0) < 128 || /\s/.test(c) || "，。、；：？！…—·「」『』《》“”‘’～".includes(c)) continue; else if ("ゃゅょぁぃぅぇぉゎっャュョァィゥェォヮッ".includes(c) && out.length && /[\u3041-\u30ff]$/.test(out[out.length - 1])) out[out.length - 1] += c; else out.push(c); } return out; };   // 假名：一拍一个（きゅ、ゔぁ 是一拍；っ 跟着前一拍）
 
 // ---------- 字写在音符上 ----------
 // 每个音符自己带着它唱的字（note.text，给人看的）和读音（note.lyric，唱出来的）。字跟着音符走：挪、加、删音符，字不会错位；
@@ -332,6 +332,7 @@ function syncSheet() {
   const lead = leadNotes(); if (!lead.length || lead.some(n => !n.text)) return;
   const want = lead.map(n => n.text), box = $("words"), have = sheetChars(box.value);
   if (have.length === want.length && have.every((h, i) => h[0] === want[i])) return;
+  if (have.map(h => h[0]).join("") === want.join("")) return;      // 字一样、只是分法不同（一个音符唱 ぴー）：不动
   if (!have.length) {             // 还没有歌词：按气口分行排出来
     let out = "", prev = null; for (const n of lead) { if (prev && n.start - prev.start - prev.length > 0.4) out += "\n"; out += n.text; prev = n; }
     box.value = out; return;

@@ -221,18 +221,25 @@ fn sung_chars(line: &str) -> Vec<char> {
     out
 }
 
+/// 一行歌词要几个音符：汉字一字一个；假名一拍一个（きゅ、ゔぁ 是一拍，っ 跟着前一拍）。
+fn sung_count(line: &str) -> usize {
+    let chars = sung_chars(line);
+    let joins = |i: usize| i > 0 && "ゃゅょぁぃぅぇぉゎっャュョァィゥェォヮッ".contains(chars[i]) && ('\u{3041}'..='\u{30ff}').contains(&chars[i - 1]);
+    (0..chars.len()).filter(|&i| !joins(i)).count()
+}
+
 /// 歌词文件的内容：每行汉字下面一行它唱的音节（按第一条唱歌的轨的顺序对上；字数对不上时把音节整个列在最后）。
 fn lyric_text(state: &Value) -> String {
     let words = state["words"].as_str().unwrap_or_default();
     let sung: Vec<&str> =
         state["tracks"][0]["notes"].as_array().into_iter().flatten().filter_map(|n| n["lyric"].as_str()).filter(|l| *l != "_" && *l != "+").collect();
-    let total: usize = words.lines().map(|l| sung_chars(l).len()).sum();
+    let total: usize = words.lines().map(sung_count).sum();
     let mut out =
         format!("# {}\n# 每行歌词下面是它唱的音节（拼音）。改了字以后用 `muser lyrics edit` 把音符对上。\n\n", state["name"].as_str().unwrap_or_default());
     if total == sung.len() && total > 0 {
         let mut at = 0;
         for line in words.lines() {
-            let n = sung_chars(line).len();
+            let n = sung_count(line);
             out.push_str(line);
             out.push('\n');
             if n > 0 {
@@ -342,7 +349,16 @@ fn unrecorded(b: &UnrecordedBody) -> Value {
     let dir = ysvocal::resolve(name);
     match ysvocal::load(&dir) {
         Ok(bank) => {
-            let mut missing: Vec<&str> = b.notes.iter().filter(|(l, k)| !bank.has(l, f64::from(*k))).map(|(l, _)| l.as_str()).collect();
+            // 假名：一拍一拍地查（ー 是接着唱、っ 是空一拍，都不用录）
+            let each: Vec<(String, f64)> = b
+                .notes
+                .iter()
+                .flat_map(|(l, k)| match muser_engine::japanese::kana_morae(l) {
+                    Some(list) => list.into_iter().filter(|m| !matches!(*m, "ー" | "っ")).map(|m| (m.to_string(), f64::from(*k))).collect(),
+                    None => vec![(l.clone(), f64::from(*k))],
+                })
+                .collect();
+            let mut missing: Vec<&str> = each.iter().filter(|(l, k)| !bank.has(l, *k)).map(|(l, _)| l.as_str()).collect();
             missing.sort_unstable();
             missing.dedup();
             json!({ "voicebank": true, "folder": dir.display().to_string(), "missing": missing })
@@ -706,6 +722,8 @@ mod tests {
     #[test]
     fn lines_get_their_syllables() {
         assert_eq!(sung_chars("[主歌] 江湖远，路还长（哼）"), vec!['江', '湖', '远', '路', '还', '长']);
+        assert_eq!(sung_count("[A] はいきゅー たかく"), 7);
+        assert_eq!(sung_count("みやぶって ぽけっとに"), 8);
         let notes: Vec<Value> = ["jiang", "hu", "yuan", "lu", "hai", "chang"].iter().map(|l| json!({ "lyric": l })).collect();
         let state = json!({ "name": "t", "words": "[副歌]\n江湖远，路还长", "tracks": [{ "notes": notes }] });
         let text = lyric_text(&state);

@@ -256,14 +256,25 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
     for (ci, clip) in track.clips.iter().enumerate() {
         // notes 加上 abc、grid、drummer 展开的音符（工程校验时已检查过写法）。
         let mut all = crate::clip_notes(project, ti, ci).unwrap_or_default();
+        // 内置歌声唱日语：假名（设了 `"language": "japanese"` 的话罗马字也算）先拆成一拍一拍（见 crate::japanese）。
+        let language = match track.instrument_params.get("language") {
+            Some(serde_json::Value::String(s)) => {
+                crate::singer::LANGUAGE_NAMES.iter().position(|n| n.eq_ignore_ascii_case(s) || n[..2].eq_ignore_ascii_case(s)).unwrap_or(0)
+            }
+            Some(v) => v.as_f64().unwrap_or(0.0) as usize,
+            None => 0,
+        };
+        if singer && !ysvocal {
+            all = crate::japanese::spread(&all, language == 2);
+        }
+        // 录的音源：假名拆成一拍一拍的平假名（音源里录音的名字），长音接着唱、促音空着
+        if ysvocal {
+            all = crate::japanese::spread_kana(&all);
+        }
         // 一个字唱几个音：拼音后面歌词是 `+` 的音符并进那个字里，音高在字的中间换过去。
         let turns = if singer {
-            let english = match track.instrument_params.get("language") {
-                Some(serde_json::Value::String(s)) => s.eq_ignore_ascii_case("english") || s.eq_ignore_ascii_case("en"),
-                Some(v) => v.as_f64() == Some(1.0),
-                None => false,
-            };
-            melisma(&mut all, |text| ysvocal || (!english && crate::singer::is_pinyin(text)))
+            let english = language == 1;
+            melisma(&mut all, |text| ysvocal || text.starts_with(crate::japanese::MARK) || (!english && crate::singer::is_pinyin(text)))
         } else {
             Vec::new()
         };
@@ -287,12 +298,7 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
         // 歌声：每个词的音节分到音符上（英文词读成音素、分音节；`+` 接着唱下一个音节；拼音不动）。
         // 歌声音源的歌词是音源里的别名（拼音、`- ba`、`ba+`、借音 `jie>ye`），原样交给它，不按英文拆。
         if singer && !ysvocal && all.iter().any(|n| n.lyric.is_some()) {
-            let english = match track.instrument_params.get("language") {
-                Some(serde_json::Value::String(s)) => s.eq_ignore_ascii_case("english") || s.eq_ignore_ascii_case("en"),
-                Some(v) => v.as_f64() == Some(1.0),
-                None => false,
-            };
-            all = crate::english::spread(&all, english);
+            all = crate::english::spread(&all, language == 1);
         }
         // 歌声音源（CVVC）：字和字之间的过渡段、句尾的收尾段
         if ysvocal {

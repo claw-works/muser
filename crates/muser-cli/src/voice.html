@@ -23,6 +23,7 @@
   header .grow { flex: 1; }
   #song { font-weight: 650; padding: 3px 12px; border-radius: 999px; background: rgba(149,136,255,.14); border: 1px solid rgba(149,136,255,.35); }
   #song:empty { display: none; }
+  #romaji { display: inline-block; font-size: 22px; color: var(--dim); vertical-align: middle; margin-left: 14px; font-family: ui-monospace, monospace; }
   #style { display: inline-block; font-size: 20px; font-weight: 700; vertical-align: middle; margin-left: 14px; padding: 2px 14px; border-radius: 999px; color: #07130f; background: var(--warn); }
   #style:empty { display: none; }
   button.stop { color: #fff; border-color: var(--err); background: var(--err); font-weight: 700; }
@@ -121,7 +122,7 @@
     </div>
     <div class="card" id="stage" hidden>
       <div id="phrase"></div>
-      <div><span id="syl">–</span><span id="style"></span></div>
+      <div><span id="syl">–</span><span id="style"></span><span id="romaji"></span></div>
       <div id="grow" hidden></div>
       <div id="hint"></div>
       <div id="beats"><i>1</i><i>2</i><i>3</i><i>4</i><i class="sing">●</i><i class="sing">●</i><i class="sing">○</i></div>
@@ -130,6 +131,7 @@
         <button class="primary big" id="rec"><span id="rec-label">Start</span><kbd>Space</kbd></button>
         <button id="play" disabled><span data-i18n="playback">Play it back</span><kbd>P</kbd></button>
         <button id="guide"><span data-i18n="guide">Guide note</span><kbd>G</kbd></button>
+        <button id="say"><span data-i18n="say">Hear it sung</span><kbd>H</kbd></button>
         <button id="prev">←</button><button id="next">→</button>
         <button id="del" disabled data-i18n="delete">Delete</button>
       </div>
@@ -168,7 +170,7 @@ const I18N = {
     tip4: "Finish the syllable: let -n and -ng close, let ai / ao / ou reach their last vowel.",
     tip5: "A quiet room, the microphone a hand's width away and slightly to the side.",
     micTitle: "Microphone", micBody: "The page needs your microphone. Nothing leaves this computer: takes are saved in the voicebank folder.",
-    enable: "Turn the microphone on", playback: "Play it back", guide: "Guide note", delete: "Delete",
+    enable: "Turn the microphone on", playback: "Play it back", guide: "Guide note", say: "Hear it sung", delete: "Delete",
     phones: "I am wearing headphones (keep the click while I sing)",
     group: "Several in a row (faster): one count-in, then six syllables, four beats each (sing two, rest two), without stopping",
     groupDone: (ok, n) => `${ok} of ${n} saved.` + (ok < n ? " The others come round again at the end." : ""), groupStuck: "These did not pass twice in a row; record them one by one (untick \"several in a row\"): ",
@@ -198,7 +200,7 @@ const I18N = {
     tip4: "把字唱完：-n、-ng 要收到鼻音，ai / ao / ou 要唱到最后那个元音。",
     tip5: "找个安静的屋子，话筒离嘴一掌宽、稍微偏一点。",
     micTitle: "麦克风", micBody: "这个页面要用你的麦克风。录音不会离开这台电脑，都存在音源目录里。",
-    enable: "打开麦克风", playback: "回放", guide: "参考音", delete: "删除",
+    enable: "打开麦克风", playback: "回放", guide: "参考音", say: "听示范", delete: "删除",
     phones: "我戴着耳机（唱的时候也放拍子）",
     group: "连着录（快）：数一次拍，接着六个字一口气录下去，每个字四拍（唱两拍、歇两拍），中间不停",
     groupDone: (ok, n) => `${n} 个里存了 ${ok} 个。` + (ok < n ? "没过的排到最后再来。" : ""), groupStuck: "这几个连着两遍没过，请一个一个录（去掉\"连着录\"的勾）：",
@@ -285,6 +287,7 @@ function render() {
   const [word, style] = it.s.split("@");
   $("syl").textContent = word; showPhrase(it);
   $("style").textContent = style ? styleName(style) : "";
+  $("romaji").textContent = it.romaji || "";
   $("song").textContent = (state.titles || []).join(" · ");
   $("rec-label").textContent = t(running ? "stop" : "start");
   $("rec").className = running ? "stop big" : "primary big";
@@ -307,7 +310,9 @@ function showPhrase(x) {
 function matches(x, q) {
   if (!q) return true;
   const w = x.s.split("@")[0];
-  if (/^[a-zü:]+$/i.test(q)) return w.startsWith(q.toLowerCase().replace("ü", "v"));
+  // 假名的清单：打罗马字找（ka → か），打假名也行
+  if (/^[a-zü:]+$/i.test(q)) return (x.romaji || w).startsWith(q.toLowerCase().replace("ü", "v"));
+  if (x.romaji) return w.startsWith(q);
   return !!han(x) && [...q].includes(han(x));
 }
 function filterList() {
@@ -375,6 +380,14 @@ function click(at, strong, dest) {
 }
 const hzOf = k => 440 * Math.pow(2, (k - 69) / 12);
 function playGuide() { if (ctx) tone(ctx.currentTime + 0.05, hzOf(state.pitch), 1.0, 0.2); }
+// 示范：内置歌声在这个音高上把这个字唱一遍（机器声：听发音和音高的大概；录的时候不放）
+let saying = null;
+function playSay() {
+  const it = state && state.list[cur]; if (!it || running) return;
+  if (saying) saying.pause();
+  saying = new Audio("/api/say?s=" + encodeURIComponent(it.s) + "&p=" + state.pitch + "&t=" + Date.now()); saying.play().catch(() => {});
+}
+$("say").onclick = playSay;
 $("guide").onclick = playGuide;
 
 // ---------- 录音：按一下开始，一个接一个往下录，再按一下停 ----------
@@ -432,7 +445,7 @@ function takeGroup(idxs) {
   take = { cancel: () => { clear(); $("cue").textContent = ""; finish(null); } };
   const row = $("grow"); row.hidden = false; row.innerHTML = "";
   idxs.forEach(i => { const sp = document.createElement("span"); const x = state.list[i]; sp.innerHTML = (han(x) ? `<b>${han(x)}</b>` : "") + x.s.split("@")[0]; row.appendChild(sp); });
-  row.children[0].classList.add("cur"); showPhrase(state.list[idxs[0]]); $("syl").textContent = state.list[idxs[0]].s.split("@")[0];
+  row.children[0].classList.add("cur"); showPhrase(state.list[idxs[0]]); $("syl").textContent = state.list[idxs[0]].s.split("@")[0]; $("romaji").textContent = state.list[idxs[0]].romaji || "";
   $("result").innerHTML = ""; drawWave(null);
   for (let b = 0; b < 4; b++) click(t0 + b * BEAT, b === 0, out);
   tone(t0, hzOf(state.pitch), 2.6 * BEAT, 0.2, out);
@@ -446,7 +459,7 @@ function takeGroup(idxs) {
   };
   idxs.forEach((i, k) => {
     const b0 = 4 + k * CELL, it = state.list[i];
-    at(b0 - 0.4, () => { cur = i; $("syl").textContent = it.s.split("@")[0]; showPhrase(it); [...row.children].forEach((sp, j) => sp.classList.toggle("cur", j === k)); });
+    at(b0 - 0.4, () => { cur = i; $("syl").textContent = it.s.split("@")[0]; $("romaji").textContent = it.romaji || ""; showPhrase(it); [...row.children].forEach((sp, j) => sp.classList.toggle("cur", j === k)); });
     [0, 1, 2].forEach(d => at(b0 + d, () => { dots.forEach(x => x.classList.remove("on")); dots[4 + d].classList.add("on"); }));
     at(b0, () => cue("sing", "sing")); at(b0 + 1, () => cue("sing", "hold")); at(b0 + 2, () => cue("wait", "end"));
     at(b0 + 3, () => dots.forEach(x => x.classList.remove("on")));
@@ -589,6 +602,7 @@ document.addEventListener("keydown", e => {
   else if (e.key === "ArrowRight") go(cur + 1);
   else if (e.key === "p" || e.key === "P") $("play").click();
   else if (e.key === "g" || e.key === "G") playGuide();
+  else if (e.key === "h" || e.key === "H") playSay();
 }, true);
 document.addEventListener("keyup", e => { if (e.code === "Space") { e.preventDefault(); e.stopPropagation(); } }, true);
 load().catch(e => { document.body.insertAdjacentHTML("beforeend", `<p style="color:var(--err);padding:20px">${e.message}</p>`); });

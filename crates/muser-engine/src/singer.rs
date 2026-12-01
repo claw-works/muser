@@ -47,6 +47,12 @@ pub enum Vowel {
     Ae,
     Uh,
     Ah,
+    /// 日语的 う（[ɯ]：不圆唇，舌头比普通话的 u 靠前）、え、お。
+    Ju,
+    Je,
+    Jo,
+    /// 闭着嘴哼（日语单独成拍的 ん）。
+    Hum,
 }
 
 /// 男声（成人）的 F1–F5（Hz）：汉语普通话元音的常见测量值，F4、F5 取典型值。
@@ -70,6 +76,11 @@ fn male(v: Vowel) -> [f64; 5] {
         Vowel::Ae => [660.0, 1720.0, 2410.0, 3500.0, 4500.0],
         Vowel::Uh => [440.0, 1020.0, 2240.0, 3300.0, 4300.0],
         Vowel::Ah => [640.0, 1190.0, 2390.0, 3400.0, 4400.0],
+        // 日语五个元音里和普通话差得多的三个（成年男声的常见测量值）：う 的 F2 在 1.3 kHz 上下（普通话的 u 是 700），え、お 是中元音
+        Vowel::Ju => [340.0, 1300.0, 2400.0, 3400.0, 4400.0],
+        Vowel::Je => [480.0, 1880.0, 2500.0, 3500.0, 4500.0],
+        Vowel::Jo => [490.0, 860.0, 2500.0, 3400.0, 4400.0],
+        Vowel::Hum => [270.0, 1300.0, 2400.0, 3300.0, 4300.0],
     }
 }
 
@@ -101,7 +112,7 @@ const PARTS: [Part; 5] = [
     Part { formants: 1.28, open: 0.62, breath: 0.07 },
 ];
 pub(crate) const PART_NAMES: &[&str] = &["soprano", "alto", "tenor", "bass", "child"];
-pub(crate) const LANGUAGE_NAMES: &[&str] = &["pinyin", "english"];
+pub(crate) const LANGUAGE_NAMES: &[&str] = &["pinyin", "english", "japanese"];
 
 // —— 拼音 ——
 
@@ -323,6 +334,13 @@ impl Syllable {
     fn tail_seconds(&self, note: f64) -> f64 {
         self.tails[..self.n_tail].iter().map(Onset::tail_len).sum::<f64>().min(0.6 * note)
     }
+    /// 一个元音的音节 / 介音滑到韵腹的音节（给 [`crate::japanese`] 用）。
+    pub(crate) fn single(v: Vowel) -> Self {
+        Self::one(v)
+    }
+    pub(crate) fn glide(a: Vowel, b: Vowel) -> Self {
+        Self::two(a, b, true)
+    }
     fn two(a: Vowel, b: Vowel, glide_first: bool) -> Self {
         Self { vowels: [a, b, b], n: 2, medial: glide_first, offglide: !glide_first, ..Self::one(a) }
     }
@@ -368,6 +386,10 @@ pub fn lead_seconds(text: &str) -> f64 {
 
 /// 拼音（或英文拼法）→ 音节。
 pub fn syllable(text: &str) -> Syllable {
+    // 日语的一拍（渲染器拆好的 `ja:ka`，见 crate::japanese）
+    if let Some(mora) = text.trim().strip_prefix(crate::japanese::MARK) {
+        return crate::japanese::syllable(mora).unwrap_or_else(|| Syllable::one(Vowel::Schwa));
+    }
     if let Some(syl) = from_phonemes(text) {
         return syl;
     }
@@ -503,7 +525,7 @@ fn finals(text: &str) -> Option<Syllable> {
 
 /// 拼写是不是一个拼音音节（不是的按英文读）。
 pub fn is_pinyin(text: &str) -> bool {
-    !text.chars().any(|c| c.is_ascii_uppercase()) && finals(text).is_some()
+    !text.starts_with(crate::japanese::MARK) && !text.chars().any(|c| c.is_ascii_uppercase()) && finals(text).is_some()
 }
 
 /// 音素串（ARPAbet，用 `-` 连起来：`S-T-R-IY-T`，全大写）→ 音节；不是音素串就是 None。
@@ -1055,6 +1077,10 @@ impl SingerVoice {
         let mut murmur_gain = 1.0;
         if now.phase != Phase::Vowel && cons.manner == Manner::Nasal {
             murmur_gain = if tail { 0.6 } else { 0.75 };
+        }
+        // 日语的 ん：整拍都是哼声
+        if now.phase == Phase::Vowel && self.syl.n == 1 && self.syl.vowels[0] == Vowel::Hum {
+            murmur_gain = 0.6;
         }
         if !in_lead && self.syl.coda != Coda::None {
             let v = self.at - self.lead_frames;
