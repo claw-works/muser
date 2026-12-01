@@ -99,6 +99,21 @@ fn reclist(projects: &[String], syllables: Option<&str>, language: &str) -> Resu
     Ok(list)
 }
 
+/// 细的那一遍（可选）：歌里紧接着唱的两拍（日语的连续音，`a か`）。先把一拍一拍的录完就能唱；
+/// 再录这些，字和字之间用的是录下来的过渡，更连。
+fn links(projects: &[String]) -> Vec<String> {
+    let mut list: Vec<String> = Vec::new();
+    for p in projects {
+        let Some(project) = std::fs::read_to_string(p).ok().and_then(|t| muser_core::Project::from_json(&t).ok()) else { continue };
+        for s in vr::links_of(&project) {
+            if !list.contains(&s) {
+                list.push(s);
+            }
+        }
+    }
+    list
+}
+
 /// 工程里每个唱到的音节第一次出现在哪一句歌词里（工程的 `lyrics` 和音符对得上的时候才有汉字）。
 fn words_of(projects: &[String]) -> HashMap<String, (Vec<(String, String)>, usize)> {
     let mut out = HashMap::new();
@@ -126,7 +141,8 @@ pub fn run(command: VoiceCommand) -> Result<()> {
             let key = vr::parse_note(&pitch)
                 .filter(|k| (36.0..=84.0).contains(k))
                 .ok_or_else(|| anyhow!("--pitch {pitch}: write a note name between C2 and C6, like C4 or A3"))?;
-            let list = reclist(&projects, syllables.as_deref(), &language)?;
+            let mut list = reclist(&projects, syllables.as_deref(), &language)?;
+            list.extend(links(&projects));
             let name = name.unwrap_or_else(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "my voice".into()));
             // 页面上显示在录哪首歌：工程的名字（没写名字用文件名）
             let titles: Vec<String> = projects
@@ -184,6 +200,10 @@ pub fn run(command: VoiceCommand) -> Result<()> {
         VoiceCommand::List { projects, language } => {
             let list = reclist(&projects, None, &language)?;
             println!("{}", list.join(" "));
+            let fine = links(&projects);
+            if !fine.is_empty() {
+                println!("\noptional, for smoother joins ({} pairs sung one into the other):\n{}", fine.len(), fine.join(", "));
+            }
             eprintln!("{} syllables", list.len());
             Ok(())
         }
@@ -216,6 +236,13 @@ impl State {
                 let (line, at) = self.words.get(s.split('@').next().unwrap_or(s)).map_or((Value::Null, Value::Null), |(l, k)| (json!(l), json!(k)));
                 // 日语的一拍：旁边带上罗马字
                 let romaji = muser_engine::japanese::is_kana_text(s).then(|| muser_engine::japanese::morae(s).map(|m| m.join(""))).flatten();
+                // 连着唱的两拍（`a か`）：页面上显示要唱的「あか」，旁边是罗马字；它是可选的
+                if let Some((v, mora)) = vr::link(s) {
+                    let show = format!("{}{mora}", vr::vowel_kana(v));
+                    let romaji = muser_engine::japanese::morae(&mora).map(|m| format!("{}·{}", if v == 'n' { "n".to_string() } else { v.to_string() }, m.join("")));
+                    return json!({ "s": s, "done": done.contains_key(s), "on": done.get(s).map(|k| vr::note_name(*k)), "line": Value::Null, "at": Value::Null,
+                        "romaji": romaji, "link": true, "show": show });
+                }
                 json!({ "s": s, "done": done.contains_key(s), "on": done.get(s).map(|k| vr::note_name(*k)), "line": line, "at": at, "romaji": romaji })
             }).collect::<Vec<_>>(),
             "bank": done.len(),
@@ -305,8 +332,14 @@ fn say(st: &State, syllable: &str) -> Result<Vec<u8>, String> {
         _ => "yinse.voice.soprano",
     };
     let lyric = syllable.split('@').next().unwrap_or(syllable);
+    // 连着唱的两拍：前一拍半秒，后一拍拖住
+    let notes = match vr::link(syllable) {
+        Some((v, mora)) => json!([{ "pitch": st.pitch as i64, "start": 0.15, "length": 0.5, "velocity": 0.8, "lyric": vr::vowel_kana(v) },
+            { "pitch": st.pitch as i64, "start": 0.65, "length": 1.1, "velocity": 0.8, "lyric": mora }]),
+        None => json!([{ "pitch": st.pitch as i64, "start": 0.15, "length": 1.1, "velocity": 0.8, "lyric": lyric }]),
+    };
     let v = json!({ "name": "say", "tempo": 60, "tracks": [{ "name": "voice", "instrument": voice, "instrument_params": { "vibrato_depth": 0 },
-        "clips": [{ "start": 0, "length": 2.0, "notes": [{ "pitch": st.pitch as i64, "start": 0.15, "length": 1.1, "velocity": 0.8, "lyric": lyric }] }] }] });
+        "clips": [{ "start": 0, "length": 2.5, "notes": notes }] }] });
     let project: muser_core::Project = serde_json::from_value(v).map_err(|e| e.to_string())?;
     let sr = 48_000u32;
     let audio =
@@ -349,7 +382,7 @@ fn handle(mut req: tiny_http::Request, port: u16, state: &Mutex<State>) {
     let q = query(&url);
     let err = |req: tiny_http::Request, e: String| respond_json(req, 400, &json!({ "error": e }));
     // 清单里有的字才收（文件名由它来，不让网页随便写文件）
-    let syllable = |st: &State| q.get("s").and_then(|s| vr::syllable(&crate::poly::percent_decode(s))).filter(|s| st.list.contains(s));
+    let syllable = |st: &State| q.get("s").and_then(|s| vr::entry(&crate::poly::percent_decode(s).replace('+', " "))).filter(|s| st.list.contains(s));
     match (req.method(), path.as_str()) {
         (Method::Get, "/") => {
             let r = tiny_http::Response::from_string(PAGE)

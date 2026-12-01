@@ -50,6 +50,8 @@
   #phrase span.same { color: var(--accent-2); }
   #find { width: 100%; box-sizing: border-box; margin: 0 0 10px; font: inherit; color: var(--text); min-height: 32px; padding: 0 10px; background: #171b29; border: 1px solid var(--line-hi); border-radius: 9px; }
   #list span.hide { display: none; }
+  #list span.link { border-style: dashed; }
+  #list i.sep { flex-basis: 100%; font: 12px system-ui, sans-serif; font-style: normal; color: var(--dim); margin-top: 6px; }
   #syl { font-size: 96px; font-weight: 750; line-height: 1.05; letter-spacing: .02em; }
   #hint { min-height: 22px; color: var(--dim); }
   #grow { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 10px 0 2px; }
@@ -184,6 +186,9 @@ const I18N = {
     tryScale: "Sings the first recorded syllables up and down a scale.", rendering: "Rendering…",
     saveAs: "Save as…", save: "Save", cancel: "Cancel", saving: "Saving…", savedTo: (p, s) => `Saved: ${p} (${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")})`,
     vnote: "v is ü: nv = nü (女), lve = lüe (略)", error: "Error: ",
+    fine: (d, n) => `· optional joins ${d} / ${n}`, fineHead: "Optional: two syllables sung one into the other. The song already sings without them; with them the joins are the recorded ones, smoother.",
+    sing1: "First syllable", sing2: "Second, and hold",
+    linkHint: "Sing the two one into the other without a break: the first for one beat, then hold the second for two.",
     onOther: n => `already recorded on ${n}; record again to add a take on this note`,
   },
   zh: {
@@ -214,6 +219,9 @@ const I18N = {
     tryScale: "把录好的头几个字顺着音阶唱一遍。", rendering: "渲染中…",
     saveAs: "另存为…", save: "保存", cancel: "取消", saving: "正在保存…", savedTo: (p, s) => `已保存：${p}（${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}）`,
     vnote: "v 就是 ü：nv = nü（女），lve = lüe（略）", error: "出错了：",
+    fine: (d, n) => `· 可选的连唱 ${d} / ${n}`, fineHead: "可选：两拍连着唱。不录这些歌也能唱；录了，字和字之间用的是录下来的过渡，更连。",
+    sing1: "唱前一拍", sing2: "后一拍，拖住",
+    linkHint: "两拍连着唱，中间不断开：前一拍唱一拍，后一拍拖住两拍。",
     onOther: n => `以前在 ${n} 上录过了；再录一遍会在现在这个音高上多存一条`,
   },
 };
@@ -224,6 +232,8 @@ const ZH_MSG = [
   ["the sound starts at the very beginning", "录音一开头就有声音：等数完拍再唱，声母可能被切掉了"], ["still sounding", "录音结束时还在唱：在最后一拍之前收住"],
   ["held for only", "拖得太短：拖住两拍"], ["noisy", "噪声偏大：人声只比环境噪声高一点（高 40 dB 以上才好）"], ["quiet", "偏轻：把输入音量调大，或者离话筒近一点"],
   ["sung on", "音高偏了（和参考音差得多）"], ["the pitch wavers", "音高在晃：唱一个平稳的音，不要揉"], ["the recording is shorter", "录音太短"],
+  ["the two syllables could not be told apart", "两拍分不出来：一拍一拍唱清楚，前一拍唱够一拍"], ["the first syllable is too short", "前一拍太短：唱够一拍再进后一拍"],
+  ["the second syllable was held", "后一拍拖得太短：拖住两拍"], ["too short: sing the first", "太短：前一拍唱一拍，后一拍拖住两拍"],
 ];
 let lang = "en";
 try { lang = localStorage.getItem("muser-voice-language") || ((navigator.language || "").startsWith("zh") ? "zh" : "en"); } catch (_) {}
@@ -275,23 +285,27 @@ $("pitch").onchange = async e => { state = await api("/api/pitch?note=" + encode
 
 function render() {
   if (!state) return;
-  const done = state.list.filter(x => x.done).length;
-  $("count").textContent = done; $("total").textContent = state.list.length; $("left").textContent = t("left", state.list.length - done);
-  $("bar").firstElementChild.style.width = (100 * done / state.list.length) + "%";
+  // 粗的那一遍（一拍一拍）算进度；细的（连着唱的两拍，可选）单独报个数
+  const base = state.list.filter(x => !x.link), fine = state.list.filter(x => x.link);
+  const done = base.filter(x => x.done).length;
+  $("count").textContent = done; $("total").textContent = base.length;
+  $("left").textContent = t("left", base.length - done) + (fine.length ? "  " + t("fine", fine.filter(x => x.done).length, fine.length) : "");
+  $("bar").firstElementChild.style.width = (100 * done / base.length) + "%";
   $("bank").textContent = `${state.name} · ${state.dir}`;
   const list = $("list"); list.innerHTML = "";
-  state.list.forEach((x, i) => { const s = document.createElement("span"); const [w, st] = x.s.split("@"); s.textContent = (han(x) ? han(x) + " " : "") + (st ? `${w}·${styleName(st)}` : w); if (x.done) s.classList.add("done"); if (i === cur) s.classList.add("cur"); s.onclick = () => go(i); list.appendChild(s); });
+  state.list.forEach((x, i) => { if (x.link && !(state.list[i - 1] || {}).link) { const h = document.createElement("i"); h.className = "sep"; h.textContent = t("fineHead"); list.appendChild(h); }
+    const s = document.createElement("span"); const [w, st] = x.s.split("@"); s.textContent = x.link ? x.show : (han(x) && han(x) !== w ? han(x) + " " : "") + (st ? `${w}·${styleName(st)}` : w); if (x.link) s.classList.add("link"); if (x.done) s.classList.add("done"); if (i === cur) s.classList.add("cur"); s.onclick = () => go(i); list.appendChild(s); });
   filterList();
   const c = list.querySelector(".cur"); if (c) c.scrollIntoView({ block: "nearest" });
   const it = state.list[cur];
   const [word, style] = it.s.split("@");
-  $("syl").textContent = word; showPhrase(it);
+  $("syl").textContent = it.link ? it.show : word; showPhrase(it);
   $("style").textContent = style ? styleName(style) : "";
   $("romaji").textContent = it.romaji || "";
   $("song").textContent = (state.titles || []).join(" · ");
   $("rec-label").textContent = t(running ? "stop" : "start");
   $("rec").className = running ? "stop big" : "primary big";
-  $("hint").textContent = (style ? (t("styleHint")[style] || styleName(style)) + "  " : "") + (/v/.test(it.s) ? t("vnote") + "  " : "") + (it.done && it.on && it.on !== state.note ? t("onOther", it.on) : "");
+  $("hint").textContent = (it.link ? t("linkHint") + "  " : "") + (style ? (t("styleHint")[style] || styleName(style)) + "  " : "") + (/v/.test(it.s) ? t("vnote") + "  " : "") + (it.done && it.on && it.on !== state.note ? t("onOther", it.on) : "");
   $("play").disabled = !it.done; $("del").disabled = !it.done;
   $("done").hidden = done === 0;
   $("spec").textContent = `"instrument": "ysvocal:${state.dir}"`;
@@ -309,7 +323,7 @@ function showPhrase(x) {
 // 搜索：拼音（开头对上）或汉字（这个字或它那一句里有）；回车跳到第一个
 function matches(x, q) {
   if (!q) return true;
-  const w = x.s.split("@")[0];
+  const w = x.link ? x.show : x.s.split("@")[0];
   // 假名的清单：打罗马字找（ka → か），打假名也行
   if (/^[a-zü:]+$/i.test(q)) return (x.romaji || w).startsWith(q.toLowerCase().replace("ü", "v"));
   if (x.romaji) return w.startsWith(q);
@@ -412,8 +426,10 @@ function takeOnce() {
   at(0, () => cue("wait", "listen")); at(3, () => cue("wait", "ready"));
   // 第四拍的咔嗒声过去以后再开始录（不戴耳机时它会漏进话筒）
   at(3.3, () => { chunks = []; capturing = true; });
-  at(4, () => cue("sing", "sing")); at(5, () => cue("sing", "hold")); at(6, () => cue("wait", "end"));
-  at(7.4, async () => {
+  // 连着唱的两拍：拍 4 唱前一拍，拍 5 进后一拍、拖到拍 7
+  if (it.link) { at(4, () => cue("sing", "sing1")); at(5, () => cue("sing", "sing2")); at(7, () => cue("wait", "end")); }
+  else { at(4, () => cue("sing", "sing")); at(5, () => cue("sing", "hold")); at(6, () => cue("wait", "end")); }
+  at(it.link ? 8.0 : 7.4, async () => {
     clear(); cue("", "checking");
     const n = chunks.reduce((a, c) => a + c.length, 0), x = new Float32Array(n);
     let o = 0; for (const c of chunks) { x.set(c, o); o += c.length; }
@@ -444,8 +460,8 @@ function takeGroup(idxs) {
   const clear = () => { timers.forEach(clearTimeout); capturing = false; out.gain.value = 0; dots.forEach(x => x.classList.remove("on")); };
   take = { cancel: () => { clear(); $("cue").textContent = ""; finish(null); } };
   const row = $("grow"); row.hidden = false; row.innerHTML = "";
-  idxs.forEach(i => { const sp = document.createElement("span"); const x = state.list[i]; sp.innerHTML = (han(x) ? `<b>${han(x)}</b>` : "") + x.s.split("@")[0]; row.appendChild(sp); });
-  row.children[0].classList.add("cur"); showPhrase(state.list[idxs[0]]); $("syl").textContent = state.list[idxs[0]].s.split("@")[0]; $("romaji").textContent = state.list[idxs[0]].romaji || "";
+  idxs.forEach(i => { const sp = document.createElement("span"); const x = state.list[i]; sp.innerHTML = (han(x) ? `<b>${han(x)}</b>` : "") + (x.link ? x.show : x.s.split("@")[0]); row.appendChild(sp); });
+  row.children[0].classList.add("cur"); showPhrase(state.list[idxs[0]]); $("syl").textContent = state.list[idxs[0]].link ? state.list[idxs[0]].show : state.list[idxs[0]].s.split("@")[0]; $("romaji").textContent = state.list[idxs[0]].romaji || "";
   $("result").innerHTML = ""; drawWave(null);
   for (let b = 0; b < 4; b++) click(t0 + b * BEAT, b === 0, out);
   tone(t0, hzOf(state.pitch), 2.6 * BEAT, 0.2, out);

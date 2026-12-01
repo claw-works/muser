@@ -57,6 +57,8 @@ pub struct Voicebank {
     /// prefix.map：唱这个音高（MIDI 整数）时用录在哪个音高上的那一套。音源作者定的分界（哪一套在哪个音区听着最好），
     /// 不一定是离得最近的那一套。
     prefer: HashMap<i32, f64>,
+    /// 见 [`is_vcv`](Self::is_vcv)
+    vcv: bool,
 }
 
 /// 读入的一个 wav（单声道），连同基音分析。
@@ -613,7 +615,8 @@ impl Voicebank {
             let set: Vec<f64> = affixes.iter().filter(|a| &a.0 == pre && &a.1 == suf).map(|a| a.2).collect();
             prefer.insert(*key as i32, named.unwrap_or(set.iter().sum::<f64>() / set.len() as f64));
         }
-        Ok(Voicebank { root: root.to_path_buf(), name, entries, by_alias, samples: Mutex::new(HashMap::new()), vowel_of, consonant_of, prefer })
+        let vcv = by_alias.keys().any(|a| is_link_alias(a));
+        Ok(Voicebank { root: root.to_path_buf(), name, entries, by_alias, samples: Mutex::new(HashMap::new()), vowel_of, consonant_of, prefer, vcv })
     }
 
     /// 一个字（拼音）接到下一个字时的过渡（CVVC 的 VC 段）：这个字的韵母类 + 下一个字的声母类（`guang` 接 `zai`：`ang z`），
@@ -634,6 +637,11 @@ impl Voicebank {
     /// 是不是 CVVC 音源（带 presamp.ini：字和字之间有录好的过渡段）。不是的话每个字只有从静音起唱的一遍，字和字怎么连由引擎来做。
     pub fn is_cvvc(&self) -> bool {
         !self.vowel_of.is_empty()
+    }
+
+    /// 是不是连续音的音源（VCV）：有 `a か` 这样"前一拍的元音 + 空格 + 假名"的别名。
+    pub fn is_vcv(&self) -> bool {
+        self.vcv
     }
 
     /// 这个字照写的那样有没有录（唱法 `ni@breathy` 没录时 [`find`](Self::find) 会退回平常唱的 `ni`，这里不退）。
@@ -1275,6 +1283,8 @@ impl YsvocalVoice {
             )
         });
         // 每个字只有从静音起唱的一遍的音源（不是 CVVC）：声母前面那段空白不唱（见 Span::audible），渲染器给的提前量也是按这个算的
+        // 连续音的那一段（`a か`）也这样：清辅音成阻的那一下静之前是前一拍的元音，留着它的话前一个字要提早让出来、
+        // 一个字里多一次换录音（量过：响度一下跳 3 dB 以上的从每秒 1.0 次到 2.4 次）；浊辅音、元音开头的没有那一下静，前一拍的元音本来就留着
         if !self.bank.is_cvvc() {
             a.start = a.audible;
         }
@@ -1818,6 +1828,44 @@ pub fn add_transitions(instrument: &str, notes: &mut Vec<muser_core::Note>, spb:
     }
     notes.extend(extra);
     notes.sort_by(|a, b| a.start.0.total_cmp(&b.start.0));
+}
+
+/// 是不是连续音的那种别名：前一拍的元音（a i u e o n）+ 空格 + 假名（`a か`）。
+fn is_link_alias(alias: &str) -> bool {
+    let mut c = alias.chars();
+    matches!((c.next(), c.next(), c.next()), (Some(v), Some(' '), Some(k)) if "aiueon".contains(v) && ('\u{3041}'..='\u{3096}').contains(&k))
+}
+
+/// 连续音的音源（日语 VCV：别名 `a か`，录的是从前一拍的元音唱进这一拍）：紧接着前一拍唱的假名改用这一段，
+/// 前一拍的元音到这一拍的辅音是录下来的过渡，不是两段从静音起唱的录音硬接。前面是空的（一句的开头、促音之后）、
+/// 或音源没录这一对的，照旧用从静音起唱的那一遍（`- か` / `か`）。`gap` 是"紧接着"至多隔多少拍。
+pub fn add_vcv(instrument: &str, notes: &mut [muser_core::Note], gap: f64) {
+    let Some(vb) = instrument.trim().strip_prefix("ysvocal:").and_then(|p| load(&resolve(p)).ok()) else { return };
+    if !vb.is_vcv() {
+        return;
+    }
+    let mut order: Vec<usize> = (0..notes.len()).collect();
+    order.sort_by(|&a, &b| notes[a].start.0.total_cmp(&notes[b].start.0));
+    // 前一拍：唱到哪儿（拍）、它的元音
+    let mut prev: Option<(f64, char)> = None;
+    for i in order {
+        let Some(l) = notes[i].lyric.clone() else { continue };
+        let end = notes[i].start.0 + notes[i].length.0;
+        if l.trim() == "+" {
+            if let Some(p) = prev.as_mut() {
+                p.0 = p.0.max(end);
+            }
+            continue;
+        }
+        let vowel = crate::japanese::morae(&l).filter(|m| m.len() == 1 && crate::japanese::kana_morae(&l).is_some()).and_then(|m| m[0].chars().last());
+        if let (Some((at, v)), Some(_)) = (prev, vowel) {
+            let alias = format!("{v} {}", l.trim());
+            if notes[i].start.0 - at <= gap + 1e-9 && vb.by_alias.contains_key(&alias) {
+                notes[i].lyric = Some(alias);
+            }
+        }
+        prev = vowel.filter(|c| "aiueon".contains(*c)).map(|c| (end, c));
+    }
 }
 
 /// `lyric` 这个字是不是软声母、而且录音里声母那一段几乎没声（见 [`Span`]）：接在别的字后面时，它的声母只占几十毫秒。

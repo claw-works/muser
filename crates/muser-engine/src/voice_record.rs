@@ -126,6 +126,77 @@ pub fn syllables_of(project: &muser_core::Project) -> Vec<String> {
     seen
 }
 
+/// 连着唱的两拍里的后一拍（日语的连续音，别名 `a か`）：前一拍的元音（a i u e o，或 n = ん）、这一拍的平假名。
+/// 前后是同一个元音、这一拍又没有辅音的（`a あ`）不算：那就是把元音拖长，没有过渡可录。
+pub fn link(lyric: &str) -> Option<(char, String)> {
+    let (v, mora) = lyric.trim().split_once(' ')?;
+    let v = v.chars().next().filter(|c| v.len() == 1 && "aiueon".contains(*c))?;
+    let mora = syllable(mora).filter(|m| crate::japanese::is_kana_text(m))?;
+    let same = crate::japanese::morae(&mora).is_some_and(|m| m[0].len() == 1 && m[0].starts_with(v));
+    (!same).then_some((v, mora))
+}
+
+/// 录音清单里的一项：一个字（[`syllable`]）或连着唱的两拍（[`link`]，写成 `a か`）。
+pub fn entry(lyric: &str) -> Option<String> {
+    link(lyric).map(|(v, m)| format!("{v} {m}")).or_else(|| syllable(lyric))
+}
+
+/// 前一拍的元音唱出来是哪个假名（给人看：`a か` 要唱「あか」）。
+pub fn vowel_kana(v: char) -> &'static str {
+    match v {
+        'a' => "あ",
+        'i' => "い",
+        'u' => "う",
+        'e' => "え",
+        'o' => "お",
+        _ => "ん",
+    }
+}
+
+/// 工程里紧接着前一拍唱的假名（隔不到 0.1 秒），写成 `a か`：按第一次出现的先后，不重复。连续音要录的就是这些。
+pub fn links_of(project: &muser_core::Project) -> Vec<String> {
+    let arranged = crate::arrange::arranged(project);
+    let project = arranged.as_deref().unwrap_or(project);
+    let tm = project.tempo_map();
+    let mut found: Vec<(f64, String)> = Vec::new();
+    for (ti, t) in project.tracks.iter().enumerate() {
+        for (ci, c) in t.clips.iter().enumerate() {
+            let mut notes = crate::japanese::spread_kana(&crate::clip_notes(project, ti, ci).unwrap_or_else(|_| c.notes.clone()));
+            notes.sort_by(|a, b| a.start.0.total_cmp(&b.start.0));
+            // 前一拍：唱到哪儿（秒）、它的元音
+            let mut prev: Option<(f64, char)> = None;
+            for n in &notes {
+                let Some(l) = n.lyric.as_deref() else { continue };
+                let (at, end) = (tm.secs_at(c.start.0 + n.start.0), tm.secs_at(c.start.0 + n.start.0 + n.length.0));
+                if l.trim() == "+" {
+                    if let Some(p) = prev.as_mut() {
+                        p.0 = p.0.max(end);
+                    }
+                    continue;
+                }
+                let Some(mora) = syllable(l).filter(|m| crate::japanese::is_kana_text(m)) else {
+                    prev = None;
+                    continue;
+                };
+                if let Some((_, v)) = prev.filter(|p| at - p.0 <= 0.1 + 1e-9) {
+                    if let Some(e) = entry(&format!("{v} {mora}")) {
+                        found.push((at, e));
+                    }
+                }
+                prev = crate::japanese::morae(&mora).and_then(|m| m[0].chars().last()).filter(|c| "aiueon".contains(*c)).map(|c| (end, c));
+            }
+        }
+    }
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut seen = Vec::new();
+    for (_, s) in found {
+        if !seen.contains(&s) {
+            seen.push(s);
+        }
+    }
+    seen
+}
+
 /// 声母是哪一类：元音从哪一刻算起不一样。
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Initial {
@@ -216,6 +287,9 @@ pub fn parse_note(s: &str) -> Option<f64> {
 
 /// 量一条录音（单声道）。`target`：要求唱的音高（MIDI）。
 pub fn analyze(x: &[f32], sr: f64, syllable: &str, target: Option<f64>) -> Take {
+    if let Some((_, mora)) = link(syllable) {
+        return analyze_link(x, sr, syllable, &mora, target);
+    }
     let hop = (0.005 * sr) as usize;
     let win = 4 * hop;
     let db = |e: f64| 10.0 * e.max(1e-12).log10();
@@ -401,6 +475,222 @@ pub fn analyze(x: &[f32], sr: f64, syllable: &str, target: Option<f64>) -> Take 
     take
 }
 
+/// 量一条连着唱两拍的录音（`a か`：唱「あか」，后一拍拖长）：找出后一拍的辅音从哪儿开始、元音从哪儿落拍，
+/// 写成连续音的那一行——左边界在前一拍的元音里（留一段和前面的字交叉淡化），先行发声到后一拍的元音。
+///
+/// 两拍的交界怎么找：
+/// - 后一拍是清辅音（k s t h p…）：两段嗓音之间断开的那一段就是辅音，后一段嗓音一开始就是元音；
+/// - 浊辅音（g z d b m n r…）：嗓音不断，响度在辅音那里凹下去——凹的两边就是辅音的头和尾；
+/// - 没有辅音（あ→い、あ→ん）或凹得很浅（y、w）：高处的响度相对整体的响度（音色）从前一拍的样子变到后一拍的样子，变到一半的地方。
+fn analyze_link(x: &[f32], sr: f64, name: &str, mora: &str, target: Option<f64>) -> Take {
+    let hop = (0.005 * sr) as usize;
+    let win = 4 * hop;
+    let db = |e: f64| 10.0 * e.max(1e-12).log10();
+    let mut y = x.to_vec();
+    let r = (1.0 - std::f64::consts::TAU * 60.0 / sr) as f32;
+    let (mut px, mut py) = (y.first().copied().unwrap_or(0.0), 0f32);
+    for v in y.iter_mut() {
+        let o = *v - px + r * py;
+        px = *v;
+        py = o;
+        *v = o;
+    }
+    let frames = y.len().saturating_sub(win) / hop.max(1);
+    let energy = |v: &[f32], i: usize| db(v[i * hop..i * hop + win].iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / win as f64);
+    let level: Vec<f64> = (0..frames).map(|i| energy(&y, i)).collect();
+    let peak_db = 20.0 * f64::from(x.iter().fold(0f32, |m, v| m.max(v.abs()))).max(1e-9).log10();
+    let mut take = Take {
+        syllable: name.to_string(),
+        peak_db,
+        noise_db: -120.0,
+        level_db: -120.0,
+        snr_db: 0.0,
+        start_ms: 0.0,
+        vowel_ms: 0.0,
+        end_ms: 0.0,
+        pitch: None,
+        note: None,
+        cents_off: None,
+        wobble_cents: None,
+        problems: Vec::new(),
+        warnings: Vec::new(),
+        oto: [0.0; 5],
+    };
+    if frames < 120 {
+        take.problems.push("the recording is shorter than 0.6 s".into());
+        return take;
+    }
+    let pct = |v: &[f64], p: f64| {
+        let mut s = v.to_vec();
+        s.sort_by(|a, b| a.total_cmp(b));
+        s[((s.len() - 1) as f64 * p) as usize]
+    };
+    let (noise, loud) = (pct(&level, 0.1), pct(&level, 0.9));
+    take.noise_db = noise;
+    take.level_db = loud;
+    take.snr_db = loud - noise;
+    if peak_db < -40.0 || loud < -55.0 {
+        take.problems.push(format!("almost silent (peak {peak_db:.0} dBFS): check the microphone and its input level"));
+        return take;
+    }
+    if take.snr_db < 15.0 {
+        take.problems.push(format!("no clear sound above the background ({:.0} dB): sing louder or closer, or find a quieter room", take.snr_db));
+        return take;
+    }
+    let ms = |frame: usize| (frame * hop) as f64 / sr * 1000.0 + 10.0;
+    let on = |i: usize| level[i] > noise + 8.0;
+    let Some(start) = (0..frames - 3).find(|&i| on(i) && on(i + 1) && on(i + 2)) else {
+        take.problems.push("no sound found".into());
+        return take;
+    };
+    let end = (0..frames).rev().find(|&i| on(i)).unwrap_or(frames - 1);
+    let voiced: Vec<Option<f64>> =
+        (0..frames).map(|i| if i % 2 == 0 { crate::ysvocal::period_at(&y, i * hop, sr).map(|p| sr / p as f64) } else { None }).collect();
+    let is_voiced = |i: usize| voiced[i - i % 2].is_some() && level[i] > loud - 25.0;
+    // 交界在哪儿找：前一拍至少唱了 80 ms 之后，后一拍至少还剩 150 ms
+    let (lo, hi) = (start + 16, end.saturating_sub(30));
+    if hi <= lo + 4 {
+        take.problems.push("too short: sing the first syllable for a beat, then hold the second for about two beats".into());
+        return take;
+    }
+    let smooth = |v: &[f64], i: usize| (v[i.saturating_sub(1)] + v[i] + v[(i + 1).min(frames - 1)]) / 3.0;
+    let (unvoiced, _) = crate::japanese::onset_kind(mora);
+    // 清辅音：最长的一段没有嗓音的
+    let mut gap: Option<(usize, usize)> = None;
+    let mut run: Option<usize> = None;
+    for i in lo..=hi {
+        match (is_voiced(i), run) {
+            (false, None) => run = Some(i),
+            (true, Some(a)) => {
+                if i - a >= 3 && gap.is_none_or(|(g0, g1)| i - a > g1 - g0) {
+                    gap = Some((a, i));
+                }
+                run = None;
+            }
+            _ => {}
+        }
+    }
+    // 音色：四个频段（400 Hz 以下、到 1 kHz、到 2.5 kHz、以上）各占多少（dB，相对整体）。前一拍（出声后 20–70 ms）和后一拍（后一半）各是什么样
+    let shape: Vec<[f64; 4]> = {
+        let lp = |cut: f64| {
+            let a = (1.0 - (-std::f64::consts::TAU * cut / sr).exp()) as f32;
+            let (mut s1, mut s2) = (0f32, 0f32);
+            y.iter()
+                .map(|v| {
+                    s1 += a * (v - s1);
+                    s2 += a * (s1 - s2);
+                    s2
+                })
+                .collect::<Vec<f32>>()
+        };
+        let (l1, l2, l3) = (lp(400.0), lp(1000.0), lp(2500.0));
+        let b2: Vec<f32> = l2.iter().zip(&l1).map(|(a, b)| a - b).collect();
+        let b3: Vec<f32> = l3.iter().zip(&l2).map(|(a, b)| a - b).collect();
+        let b4: Vec<f32> = y.iter().zip(&l3).map(|(a, b)| a - b).collect();
+        (0..frames).map(|i| [energy(&l1, i) - level[i], energy(&b2, i) - level[i], energy(&b3, i) - level[i], energy(&b4, i) - level[i]]).collect()
+    };
+    let median_shape = |r: std::ops::Range<usize>| {
+        let mut out = [0.0; 4];
+        for (k, o) in out.iter_mut().enumerate() {
+            *o = pct(&r.clone().map(|i| shape[i][k]).collect::<Vec<_>>(), 0.5);
+        }
+        out
+    };
+    let dist = |a: &[f64; 4], b: &[f64; 4]| a.iter().zip(b).map(|(x, y)| (x - y).powi(2)).sum::<f64>().sqrt();
+    let (first, second) = (median_shape(start + 4..start + 14), median_shape(start + (end - start) / 2..end));
+    // 音色从前一拍的样子变到后一拍的样子是在哪儿：从后往前，最后一处离前一拍更近的地方之后
+    let turn = (dist(&first, &second) >= 4.0)
+        .then(|| {
+            (lo..=hi).rev().find(|&i| {
+                dist(&shape[i], &first) < dist(&shape[i], &second) && dist(&shape[i.saturating_sub(2)], &first) < dist(&shape[i.saturating_sub(2)], &second)
+            })
+        })
+        .flatten()
+        .map(|i| i + 1);
+    let (c0, p) = match gap.filter(|_| unvoiced) {
+        Some(g) => g,
+        None => {
+            // 响度凹下去的地方（浊辅音）：音色变了的那一刻前后 120 ms 里找；两拍是同一个元音（音色没变）时整段里找
+            let (from, to) = match turn {
+                Some(t) => (t.saturating_sub(24).max(lo), (t + 12).min(hi)),
+                None => (lo, hi),
+            };
+            let m = (from..=to).min_by(|&a, &b| smooth(&level, a).total_cmp(&smooth(&level, b))).unwrap_or(from);
+            let before = pct(&level[start..m.max(start + 1)], 0.7);
+            let after = pct(&level[m..=end], 0.7);
+            let dip = before.min(after) - smooth(&level, m);
+            match turn {
+                _ if dip >= 3.0 => {
+                    let c0 = (lo..m).rev().find(|&i| level[i] >= before - 2.0).map_or(lo, |i| i + 1);
+                    let p = (m..=hi).find(|&i| level[i] >= after - 3.0).unwrap_or(hi);
+                    (c0, p)
+                }
+                // 没有凹（元音接元音、y、w）：音色变过去的那一刻；辅音算它前面 40 ms
+                Some(t) => (t.saturating_sub(8).max(lo), t),
+                None => {
+                    take.problems.push("the two syllables could not be told apart: sing them clearly one after the other, the first for a beat".into());
+                    return take;
+                }
+            }
+        }
+    };
+    take.start_ms = ms(c0);
+    take.vowel_ms = ms(p);
+    take.end_ms = ms(end);
+    let total_ms = x.len() as f64 / sr * 1000.0;
+    // 后一拍的元音中段：音高
+    let mid = p + (end - p) * 4 / 10..p + (end - p) * 7 / 10;
+    let hz: Vec<f64> = mid.filter_map(|i| voiced[i - i % 2]).collect();
+    if hz.len() >= 4 {
+        let med = pct(&hz, 0.5);
+        let mut key = 69.0 + 12.0 * (med / 440.0).log2();
+        if let Some(t) = target {
+            for octave in [-12.0, 12.0] {
+                if (key - octave - t).abs() < 1.5 {
+                    key -= octave;
+                }
+            }
+        }
+        let cents: Vec<f64> = hz.iter().map(|h| 1200.0 * (h / med).log2()).collect();
+        take.pitch = Some(key);
+        take.note = Some(note_name(key));
+        take.wobble_cents = Some((cents.iter().map(|c| c * c).sum::<f64>() / cents.len() as f64).sqrt());
+        take.cents_off = target.map(|t| (key - t) * 100.0);
+    }
+    if peak_db > -0.3 {
+        take.problems.push("clipped (the loudest part hit full scale): turn the input level down or step back".into());
+    }
+    if ms(start) < 40.0 {
+        take.problems.push("the sound starts at the very beginning of the recording: wait for the count-in".into());
+    }
+    if take.end_ms > total_ms - 40.0 {
+        take.problems.push("still sounding when the recording ended: let the note end before the last beat".into());
+    }
+    if ms(c0) - ms(start) < 120.0 {
+        take.problems.push("the first syllable is too short: sing it for a beat before going into the second".into());
+    }
+    if take.end_ms - take.vowel_ms < 400.0 {
+        take.problems.push(format!("the second syllable was held for only {:.1} s: hold it for about two beats", (take.end_ms - take.vowel_ms) / 1000.0));
+    }
+    if take.snr_db < 30.0 {
+        take.warnings.push(format!("noisy: the voice is only {:.0} dB above the background (40 dB and more is good)", take.snr_db));
+    }
+    if let Some(off) = take.cents_off {
+        if off.abs() > 150.0 {
+            take.warnings.push(format!("sung on {} ({off:+.0} cents from the guide note)", take.note.clone().unwrap_or_default()));
+        }
+    }
+    // oto：左边界在前一拍的元音里（辅音之前至多 130 ms，离前一拍出声至少 40 ms）；重叠是这一段元音里和前面的字交叉淡化的长度
+    let offset = (take.start_ms - 130.0).max(ms(start) + 40.0).min(take.start_ms - 30.0).max(0.0);
+    let preutter = take.vowel_ms - offset;
+    let overlap = (take.start_ms - offset - 20.0).clamp(10.0, 80.0).min(preutter * 0.6);
+    let consonant = preutter + ((take.end_ms - take.vowel_ms) * 0.2).clamp(30.0, 80.0);
+    let length = (take.end_ms + 30.0).min(total_ms) - offset;
+    let round = |v: f64| (v * 10.0).round() / 10.0;
+    take.oto = [round(offset), round(consonant), round(-length), round(preutter), round(overlap)];
+    take
+}
+
 /// 音源目录里某个音高的那一套放在哪儿。
 pub fn set_dir(root: &Path, pitch: f64) -> PathBuf {
     root.join(note_name(pitch).replace('#', "s"))
@@ -408,7 +698,9 @@ pub fn set_dir(root: &Path, pitch: f64) -> PathBuf {
 
 /// oto.ini 里一个字的那一行。别名是 `- 字_音名`：从静音起唱的一遍，录在这个音高上。
 fn oto_line(syllable: &str, pitch: f64, oto: &[f64; 5]) -> String {
-    format!("{syllable}.wav=- {syllable}_{},{},{},{},{},{}", note_name(pitch), oto[0], oto[1], oto[2], oto[3], oto[4])
+    // 连着唱的两拍（`a か`）不是从静音起唱的：别名前面没有 `- `
+    let head = if link(syllable).is_some() { "" } else { "- " };
+    format!("{syllable}.wav={head}{syllable}_{},{},{},{},{},{}", note_name(pitch), oto[0], oto[1], oto[2], oto[3], oto[4])
 }
 
 /// 读一套里已经有的行（文件名 → 那一行）。
@@ -581,7 +873,7 @@ pub fn label(dir: &Path, pitch: Option<f64>) -> Result<(f64, Vec<Take>), String>
     }
     let mut takes = Vec::new();
     for f in &files {
-        let Some(s) = f.file_stem().and_then(|n| n.to_str()).and_then(syllable) else { continue };
+        let Some(s) = f.file_stem().and_then(|n| n.to_str()).and_then(entry) else { continue };
         let (x, sr) = read(f)?;
         takes.push(analyze(&x, f64::from(sr), &s, pitch));
     }

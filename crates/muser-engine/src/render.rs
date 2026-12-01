@@ -270,6 +270,8 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
         // 录的音源：假名拆成一拍一拍的平假名（音源里录音的名字），长音接着唱、促音空着
         if ysvocal {
             all = crate::japanese::spread_kana(&all);
+            // 连续音的音源：紧接着前一拍唱的假名用"从前一拍的元音唱进来"的那一段（隔不到 0.1 秒算紧接着）
+            crate::ysvocal::add_vcv(&track.instrument, &mut all, 0.1 * tm.bpm_at(clip.start.0) / 60.0);
         }
         // 一个字唱几个音：拼音后面歌词是 `+` 的音符并进那个字里，音高在字的中间换过去。
         let turns = if singer {
