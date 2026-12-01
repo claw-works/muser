@@ -570,33 +570,56 @@ fn analyze_link(x: &[f32], sr: f64, name: &str, mora: &str, target: Option<f64>)
             _ => {}
         }
     }
-    // 音色：四个频段（400 Hz 以下、到 1 kHz、到 2.5 kHz、以上）各占多少（dB，相对整体）。前一拍（出声后 20–70 ms）和后一拍（后一半）各是什么样
-    let shape: Vec<[f64; 4]> = {
-        let lp = |cut: f64| {
-            let a = (1.0 - (-std::f64::consts::TAU * cut / sr).exp()) as f32;
-            let (mut s1, mut s2) = (0f32, 0f32);
-            y.iter()
-                .map(|v| {
-                    s1 += a * (v - s1);
-                    s2 += a * (s1 - s2);
-                    s2
-                })
-                .collect::<Vec<f32>>()
+    // 音色：六个频段各占多少（dB，相对整体）。分界在 350 / 700 / 1100 / 1700 / 2600 Hz——五个元音的第一、第二共振峰落在不同的段里
+    //（お 和 え 的第一共振峰差不多，差在第二共振峰：800 Hz 对 1900 Hz）。每个分界是四阶低通（两个二阶串起来），相邻两个相减是一段。
+    const EDGES: [f64; 5] = [350.0, 700.0, 1100.0, 1700.0, 2600.0];
+    let shape: Vec<[f64; 6]> = {
+        // 四阶的低通 / 高通（两个二阶串起来）。一段 = 先高通到下边界、再低通到上边界
+        //（不能拿两个低通的输出相减：低通有相位滞后，减出来的"高处"里漏着一大截低处的声音，各段都成了一个样）
+        let pass = |x: &[f32], cut: f64, high: bool| {
+            let w = std::f64::consts::TAU * cut / sr;
+            let (alpha, cw) = (w.sin() / std::f64::consts::SQRT_2, w.cos());
+            let (b0, b1) = if high { ((1.0 + cw) / 2.0, -(1.0 + cw)) } else { ((1.0 - cw) / 2.0, 1.0 - cw) };
+            let (a0, a1, a2) = (1.0 + alpha, -2.0 * cw, 1.0 - alpha);
+            let mut out: Vec<f32> = x.to_vec();
+            for _ in 0..2 {
+                let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);
+                for v in out.iter_mut() {
+                    let x = f64::from(*v);
+                    let o = (b0 * x + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2) / a0;
+                    (x2, x1, y2, y1) = (x1, x, y1, o);
+                    *v = o as f32;
+                }
+            }
+            out
         };
-        let (l1, l2, l3) = (lp(400.0), lp(1000.0), lp(2500.0));
-        let b2: Vec<f32> = l2.iter().zip(&l1).map(|(a, b)| a - b).collect();
-        let b3: Vec<f32> = l3.iter().zip(&l2).map(|(a, b)| a - b).collect();
-        let b4: Vec<f32> = y.iter().zip(&l3).map(|(a, b)| a - b).collect();
-        (0..frames).map(|i| [energy(&l1, i) - level[i], energy(&b2, i) - level[i], energy(&b3, i) - level[i], energy(&b4, i) - level[i]]).collect()
+        let band = |k: usize| -> Vec<f32> {
+            match k {
+                0 => pass(&y, EDGES[0], false),
+                5 => pass(&y, EDGES[4], true),
+                _ => pass(&pass(&y, EDGES[k - 1], true), EDGES[k], false),
+            }
+        };
+        let bands: Vec<Vec<f32>> = (0..6).map(band).collect();
+        (0..frames)
+            .map(|i| {
+                let mut o = [0.0; 6];
+                for (k, v) in o.iter_mut().enumerate() {
+                    // 比整体轻 40 dB 以上的段都算一样轻（底噪里的起伏不算音色）
+                    *v = (energy(&bands[k], i) - level[i]).max(-40.0);
+                }
+                o
+            })
+            .collect()
     };
     let median_shape = |r: std::ops::Range<usize>| {
-        let mut out = [0.0; 4];
+        let mut out = [0.0; 6];
         for (k, o) in out.iter_mut().enumerate() {
             *o = pct(&r.clone().map(|i| shape[i][k]).collect::<Vec<_>>(), 0.5);
         }
         out
     };
-    let dist = |a: &[f64; 4], b: &[f64; 4]| a.iter().zip(b).map(|(x, y)| (x - y).powi(2)).sum::<f64>().sqrt();
+    let dist = |a: &[f64; 6], b: &[f64; 6]| a.iter().zip(b).map(|(x, y)| (x - y).powi(2)).sum::<f64>().sqrt();
     let (first, second) = (median_shape(start + 4..start + 14), median_shape(start + (end - start) / 2..end));
     // 音色从前一拍的样子变到后一拍的样子是在哪儿：从后往前，最后一处离前一拍更近的地方之后
     let turn = (dist(&first, &second) >= 4.0)
@@ -607,6 +630,7 @@ fn analyze_link(x: &[f32], sr: f64, name: &str, mora: &str, target: Option<f64>)
         })
         .flatten()
         .map(|i| i + 1);
+    crate::trace(|| format!("voice record: {name}: timbre of the two syllables differs by {:.1} dB, turns at {:?}", dist(&first, &second), turn.map(ms)));
     let (c0, p) = match gap.filter(|_| unvoiced) {
         Some(g) => g,
         None => {
@@ -889,6 +913,42 @@ pub fn label(dir: &Path, pitch: Option<f64>) -> Result<(f64, Vec<Take>), String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 连着唱的两个元音（お→え：第一共振峰差不多，只有第二共振峰从 800 Hz 到 1900 Hz），中间不停：找得到后一拍从哪儿开始。
+    /// （原来各段的响度是拿低通的输出相减算的，段和段之间漏得厉害，这两个元音量出来只差 1.5 dB，报"两拍分不出来"，要停一下再唱才过。）
+    #[test]
+    fn two_vowels_sung_into_each_other_are_told_apart() {
+        let sr = 48_000.0;
+        let n = |s: f64| (s * sr) as usize;
+        let mut x = vec![0f32; n(0.4 + 0.6 + 1.2 + 0.4)];
+        let mut seed = 3u32;
+        for v in x.iter_mut() {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            *v = ((seed >> 16) as f32 / 32768.0 - 1.0) * 0.0005;
+        }
+        // 220 Hz 的脉冲串过两个共振峰；第二共振峰在 1.0 秒前后 60 ms 里从 800 Hz 滑到 1900 Hz
+        let (mut s1, mut s2) = ([0f64; 2], [0f64; 2]);
+        let (from, to) = (n(0.4), n(2.2));
+        for (i, v) in x.iter_mut().enumerate().take(to).skip(from) {
+            let t = i as f64 / sr;
+            let f2 = 800.0 + 1100.0 * ((t - 0.97) / 0.06).clamp(0.0, 1.0);
+            let pulse = if (i - from) % (sr as usize / 220) == 0 { 1.0 } else { 0.0 };
+            let mut o = 0.0;
+            for (st, f, bw) in [(&mut s1, 480.0, 80.0), (&mut s2, f2, 120.0)] {
+                let r = (-std::f64::consts::PI * bw / sr).exp();
+                let y = pulse + 2.0 * r * (std::f64::consts::TAU * f / sr).cos() * st[0] - r * r * st[1];
+                st[1] = st[0];
+                st[0] = y;
+                o += y;
+            }
+            let edge = ((i - from).min(to - i) as f64 / n(0.03) as f64).min(1.0);
+            *v += (o * 0.01 * edge) as f32;
+        }
+        let take = analyze(&x, sr, "o え", Some(57.0));
+        assert!(take.problems.is_empty(), "{:?}", take.problems);
+        assert!((take.vowel_ms - 1000.0).abs() < 60.0, "second syllable found at {} ms", take.vowel_ms);
+        assert_eq!(oto_line("o え", 57.0, &take.oto).split('=').nth(1).unwrap().split(',').next(), Some("o え_A3"));
+    }
 
     /// 一条假录音：0.5 秒静（很轻的噪声），`cons` 秒的辅音（噪声，或给浊声母用的暗的嗡声），1.2 秒 220 Hz 的 "a"，再 0.5 秒静。
     fn fake(cons: f64, voiced_consonant: bool) -> (Vec<f32>, f64) {

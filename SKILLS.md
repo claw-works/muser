@@ -52,6 +52,7 @@ Do not write instrument names and effect parameters from memory; look them up fi
 | What a sound is like (brightness, attack, sustain, range, velocity, stereo, pitch) | `muser sounds describe <sound> [--params JSON]` | - |
 | An instrument's pitch convention, range, polyphony, **tunable parameters and the preset's current values** | `muser instruments <name>` | `describe_instrument` |
 | Which effects exist | `muser effects` | `list_effects` |
+| Instruments and effect models (amps, cabinets, pedals) of the yinse library: on this machine / installable | `muser yinse list` / `muser yinse search [words]`, then `muser yinse install <name>` (see [skills/yinse.md](skills/yinse.md)) | - |
 | An effect's parameters, ranges, defaults, examples | `muser effects <name>` | `describe_effect` |
 | Whether the project is valid, and where it is wrong | `muser validate <file>` | `validate_project` |
 | Which external plugins are on this machine | `muser plugin scan` | `scan_plugins` |
@@ -126,6 +127,7 @@ section content that fills only a short stretch with no `length` written (so it 
 | Audio files (recordings, samples, loops) | [audio.md](skills/audio.md) | `"instrument": "audio"`, with the clip written as `"audio": { "file": "vocal.wav" }` |
 | Helping the user record vocals (how to prepare, record, check timing, mix, add atmosphere, finish, deliver) | [recording.md](skills/recording.md) | `muser view`'s record-vocals panel, `muser takes`, the project's `lyrics` |
 | Live session (starting, how to write a section, the autoplay loop, tempo changes with unchanged BPM, finishing) | [live.md](skills/live.md) | `muser live`, templates in `samples/live/` |
+| **The yinse library**: instruments and effect models (amps, cabinets, pedals) that are not bundled - find them, install them, what happens when one is missing | [yinse.md](skills/yinse.md) | `muser yinse list` · `muser yinse search guitar` · `muser yinse install amp/freepats/clean` then `"model": "yinse:amp/freepats/clean"` |
 | Instruments extracted from recordings: install shared ones, or make your own (struck or plucked) | [yinse-extract.md](skills/instruments/yinse-extract.md) | `muser yinse install strike/grand-piano` then `yinse:strike/grand-piano`; `muser yinse extract <wav files> -o x.yinse.json` |
 | SFZ sound libraries | [sfz.md](skills/instruments/sfz.md) | `sfz:/path/to/Piano.sfz` or a path relative to `MUSER_SFZ_PATH` (built-in sampler, no plugin needed) |
 | External VSTi | [plugin.md](skills/instruments/plugin.md) | `plugin:/usr/lib/vst3/Surge XT.vst3` |

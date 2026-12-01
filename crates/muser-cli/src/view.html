@@ -535,7 +535,7 @@ const I18N = {
     gainChange: (v) => `gain_db → ${v}`, muteChange: (v) => `muted → ${v}`,
     bypassChange: (b) => `bypass → [${b.map((x) => (x ? "off" : "on")).join(", ")}]`, fxBypassed: "bypassed (click to open)", fxActive: "on (click to open)",
     fxOn: "On", fxOpenPlugin: "Open the plugin window", fxPluginHint: "Adjust in the plugin window: every change is saved into the project; close the window when done.",
-    fxDiscard: "Discard window changes", fxClose: "Close", fxReset: "Default", fxParamsChange: (n) => `${n} effect setting(s) changed`,
+    fxDiscard: "Discard window changes", fxClose: "Close", fxPlain: "(plain, built in)", fxReset: "Default", fxParamsChange: (n) => `${n} effect setting(s) changed`,
     fxPluginOpened: "The plugin window is open: adjust there, then close it.",
     exportMp3: "Mix (MP3)", exportMp3Hint: "The whole song as you hear it now, MP3 320 kbit/s with title and tempo tags",
     exportDaw: "DAW package", exportDawHint: "A zip to import into a DAW: MIDI, the full mix, one WAV stem per track (24-bit) and a guide with tempo and time signature; renders everything again, takes a while",
@@ -607,7 +607,7 @@ const I18N = {
     gainChange: (v) => `gain_db → ${v}`, muteChange: (v) => `muted → ${v}`,
     bypassChange: (b) => `效果器 → [${b.map((x) => (x ? "旁通" : "开")).join("，")}]`, fxBypassed: "已旁通（点一下打开面板）", fxActive: "开着（点一下打开面板）",
     fxOn: "开", fxOpenPlugin: "打开插件窗口", fxPluginHint: "在插件窗口里调：每次改动都会存进工程；调完关掉窗口。",
-    fxDiscard: "放弃窗口里的改动", fxClose: "关闭", fxReset: "默认", fxParamsChange: (n) => `改了 ${n} 个效果器设置`,
+    fxDiscard: "放弃窗口里的改动", fxClose: "关闭", fxPlain: "（引擎里朴素的那个）", fxReset: "默认", fxParamsChange: (n) => `改了 ${n} 个效果器设置`,
     fxPluginOpened: "插件窗口打开了：在那里调，调完关掉。",
     exportMp3: "整首混音（MP3）", exportMp3Hint: "现在听到的整首，MP3 320 kbit/s，带标题和速度标签",
     exportDaw: "DAW 工程包", exportDawHint: "导入 DAW 用的 zip：MIDI、整首混音、每轨一个 WAV 分轨（24 位）和写着速度、拍号的说明；要重新渲染一遍，稍等",
@@ -1406,8 +1406,10 @@ async function openFxPanel(node, index, anchor) {
       const row = mk("div", "fx-row"); row.title = ch.description;
       row.appendChild(mk("span", null, ch.name));
       const sel = document.createElement("select");
-      for (const o of ch.choices) { const op = document.createElement("option"); op.value = op.textContent = o; sel.appendChild(op); }
-      sel.value = values[ch.name] ?? ch.default;
+      // 工程里写的不在清单里（音色库里没装的机型、一个文件）：也列出来，不然下拉框显示成别的
+      const now = values[ch.name] ?? ch.default, opts = ch.choices.includes(now) ? ch.choices : [...ch.choices, now];
+      for (const o of opts) { const op = document.createElement("option"); op.value = o; op.textContent = (o || t("fxPlain")).replace(/^yinse:/, ""); sel.appendChild(op); }
+      sel.value = now;
       sel.onchange = () => sendFx(node, index, ch.name, sel.value);
       row.appendChild(sel); row.appendChild(mk("span", "v", "")); panel.appendChild(row);
     }
@@ -1417,8 +1419,9 @@ async function openFxPanel(node, index, anchor) {
       const r = document.createElement("input"); r.type = "range"; r.min = p.min; r.max = p.max;
       r.step = "any"; r.value = values[p.name] ?? p.default;
       const v = mk("span", "v", `${fmtNum(+r.value)} ${p.unit}`);
-      r.oninput = () => { v.textContent = `${fmtNum(+r.value)} ${p.unit}`; sendFx(node, index, p.name, +r.value); };
+      r.oninput = () => { paintRange(r); v.textContent = `${fmtNum(+r.value)} ${p.unit}`; sendFx(node, index, p.name, +r.value); };
       r.ondblclick = () => { r.value = p.default; r.oninput(); };
+      paintRange(r);
       row.appendChild(r); row.appendChild(v); panel.appendChild(row);
     }
   }

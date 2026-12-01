@@ -3,14 +3,9 @@
 //! 直录的电吉他（`yinse:pluck/…-di`、别的乐器的干声也行）接在它前面。和 `distortion` 的区别：那个是一块失真踏板的做法
 //!（两级削波、一个音色低通）；这个是整台音箱，清音也归它管，失真从前级的增益来。
 //!
-//! 五种机型（`model`；`bass` 是贝斯音箱，见下面的表）是前级的级数、每一级之前留多少低频、音色电路的底子：
-//! - `clean`：一级，几乎不削；音色电路是量出来的——同一批演奏的直录版和过了清音音箱的版本（FreePats 的 FSBS direct / clean）
-//!   按三分之一倍频程对着量：1.1 kHz 凹 8 dB，2.2–4.5 kHz 抬 2–5 dB；起音处和两三秒以后一样（线性的）。
-//! - `crunch` / `lead` / `metal`：二、三、四级，越往后进削波之前切掉的低频越多（不然糊），中频推得越多。这三种没有对照的录音可量，
-//!   是照这类音箱通常的做法定的（`distortion` 用的也是同一套），等有了直录 / 过箱成对的录音再校。
-//!
-//! 箱体（`cabinet`）：`combo` 是量出来的那一只（80 Hz 以下没有，110–140 Hz 鼓 6 dB，5.5 kHz 以上四阶滚降）；
-//! `stack` 是封闭的大箱体（鼓包低一点、紧一点，500 Hz 让一点，6 kHz 滚降）；`bass` 给贝斯；`none` 不过箱体（后面接别的）。
+//! 每一台音箱的数（前级几级、每一级之前留多少低频、音色电路的底子、它自己的音色）和每一只箱体的数不在这里：
+//! 在音色库里（muser-yinse 的 `effects/amp/…`、`effects/cabinet/…`，见 [`crate::fx_library`]），写成 `"model": "yinse:amp/freepats/clean"`。
+//! 这里只有怎么算，和一台朴素的音箱、一只朴素的箱体（[`AmpModel::plain`]、[`CabinetModel::plain`]）：没写机型、或库里没有那一台时用。
 //!
 //! 响度补偿和 `distortion` 一样是静态的：`prepare` 时用一个和弦把整条链按增益 0 – 10 各跑一遍，记下响度的变化，
 //! 演奏时查表——拧大增益是更脏，不是更响。没有过采样（零延迟）：削波前低通到 10 kHz，混叠落在箱体的滚降下面。
@@ -25,129 +20,197 @@ const REFERENCE_AMP: f32 = 0.25;
 /// 清音机型在增益 0 就已经改掉了 16% 的波形（听得出毛）；压低 10 dB 再进，只有最重的那几下碰到。
 const POWER_DB: f64 = -10.0;
 
-/// 一种机型。
-#[derive(Clone, Copy)]
-struct Model {
-    /// 前级各级的削波曲线。
-    stages: &'static [ShaperCurve],
+/// 一台音箱的数据（音色库里 `effects/amp/<作者>/<名>/<名>.yinse.json`）。
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct AmpModel {
+    pub format: String,
+    pub version: u32,
+    pub name: String,
+    /// 前级各级的削波曲线：`soft`（软削）、`tanh`。
+    pub stages: Vec<String>,
     /// 增益旋钮 0 和 10 时前级一共推多少 dB（各级平分）。负的是留余量：清音机型在 5 以下拨弦的峰也不碰削波。
-    drive: (f64, f64),
+    pub drive_db: [f64; 2],
     /// 第一级的直流偏置（不对称，偶次谐波：电子管的味道）。
-    bias: f32,
-    /// 进前级之前：高通、低架（负的，把低频让出去）、中频的峰。
-    low_cut: f64,
-    low_shelf: f64,
-    mid_push: (f64, f64),
-    /// 音色电路的底子：中频（频率、旋钮在 5 时的增益 dB）。
-    mid: (f64, f64),
-    /// 后级的"亮"（presence 旋钮在 5 时）：频率、增益。
-    presence: (f64, f64),
-    /// 这种机型自己的音色（前级之后固定的几段：频率、增益 dB、Q），旋钮动不了它。
-    voice: &'static [(f64, f64, f64)],
-    /// 没写箱体时用哪只。
-    cabinet: &'static str,
+    pub bias: f64,
+    /// 进前级之前。
+    pub input: AmpInput,
+    /// 音色电路的底子。
+    pub tone: AmpTone,
+    /// 这台音箱自己的音色（前级之后固定的几段：频率、增益 dB、Q），旋钮动不了它。
+    #[serde(default)]
+    pub voice: Vec<[f64; 3]>,
+    /// 没写箱体时用哪只（`yinse:cabinet/…`；空着是引擎里朴素的那只）。
+    #[serde(default)]
+    pub cabinet: String,
 }
 
-/// 主音机型的音色：照九段别人弹的主音吉他（维基共享资源上的独奏、点弦、音色演示，过载到高增益都有）的平均频谱对的。
-/// 头一版和它们比，280–570 Hz 少 5–7 dB（薄），1.1–1.4 kHz 多 6–7 dB（鼻音），5.7 kHz 以上多 3 dB（毛）。
-const LEAD_VOICE: &[(f64, f64, f64)] = &[(200.0, -3.0, 1.0), (500.0, 7.0, 0.8), (1300.0, -5.0, 1.0), (2700.0, 2.0, 0.8), (7500.0, -5.0, 0.7)];
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct AmpInput {
+    /// 高通
+    pub low_cut_hz: f64,
+    /// 450 Hz 的低架（负的，把低频让出去）
+    pub low_shelf_db: f64,
+    /// 中频的峰：频率、增益
+    pub mid_push: [f64; 2],
+}
 
-/// 金属机型的音色：照同一批演奏对的——FreePats 的 FSBS 直录版过我们的音箱，和它过了真的失真音箱的版本（dist2）一个音一个音比。
-/// 头一版 90–140 Hz 少 5–8 dB（不厚，闷音没有"咚"），1.4–1.8 kHz 多 5–7 dB。
-const METAL_VOICE: &[(f64, f64, f64)] = &[(95.0, 5.0, 1.0), (195.0, -4.0, 1.0), (1550.0, -6.0, 1.1)];
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct AmpTone {
+    /// 中频：频率、旋钮在 5 时的增益 dB
+    pub mid: [f64; 2],
+    /// 后级的"亮"（presence 旋钮在 5 时）：频率、增益
+    pub presence: [f64; 2],
+}
 
-fn model(name: &str) -> Model {
-    use ShaperCurve::{SoftClip, Tanh};
-    match name.trim().to_ascii_lowercase().as_str() {
-        "crunch" => Model {
-            stages: &[SoftClip, Tanh],
-            drive: (-6.0, 30.0),
-            bias: 0.1,
-            low_cut: 90.0,
-            low_shelf: -6.0,
-            mid_push: (800.0, 4.0),
-            mid: (650.0, -3.0),
-            presence: (2800.0, 4.0),
-            voice: &[],
-            cabinet: "stack",
-        },
-        "lead" => Model {
-            stages: &[SoftClip, Tanh, Tanh],
-            drive: (12.0, 46.0),
-            bias: 0.08,
-            low_cut: 110.0,
-            low_shelf: -8.0,
-            mid_push: (1000.0, 6.0),
-            mid: (700.0, 1.0),
-            presence: (3000.0, 3.0),
-            voice: LEAD_VOICE,
-            cabinet: "stack",
-        },
-        "metal" => Model {
-            stages: &[Tanh, Tanh, Tanh, Tanh],
-            drive: (22.0, 58.0),
-            bias: 0.04,
-            low_cut: 140.0,
-            low_shelf: -9.0,
-            mid_push: (1300.0, 5.0),
-            mid: (600.0, -6.0),
-            presence: (3400.0, 4.0),
-            voice: METAL_VOICE,
-            cabinet: "stack",
-        },
-        // 贝斯音箱：低频一直留到 30 Hz（四弦贝斯最低的 E 是 41 Hz——用吉他的清音机型的话 60 Hz 以下被切掉，最低那个八度少 8 dB，不厚），
-        // 中频只让一点，拧大增益是一点毛边。
-        "bass" => Model {
-            stages: &[SoftClip],
-            drive: (-14.0, 14.0),
-            bias: 0.03,
-            low_cut: 28.0,
-            low_shelf: 0.0,
-            mid_push: (800.0, 0.0),
-            mid: (400.0, -2.0),
-            presence: (2500.0, 2.0),
-            voice: &[],
-            cabinet: "bass",
-        },
-        // clean
-        _ => Model {
-            stages: &[SoftClip],
-            drive: (-16.0, 8.0),
+/// 一只箱体的数据（`effects/cabinet/<作者>/<名>/<名>.yinse.json`）：一串滤波器。
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct CabinetModel {
+    pub format: String,
+    pub version: u32,
+    pub name: String,
+    pub filters: Vec<CabinetFilter>,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct CabinetFilter {
+    /// `highpass` `lowpass` `peak` `low_shelf` `high_shelf`
+    pub shape: String,
+    pub hz: f64,
+    pub q: f64,
+    #[serde(default)]
+    pub gain_db: f64,
+}
+
+pub const FORMAT: &str = "muser-yinse-amp";
+pub const CABINET_FORMAT: &str = "muser-yinse-cabinet";
+
+impl AmpModel {
+    /// 引擎里朴素的那一台（没写机型、或库里没有那一台时用）：一级软削，不带任何一台真音箱的音色，旋钮在正中是平的。
+    pub fn plain() -> Self {
+        Self {
+            format: FORMAT.into(),
+            version: 1,
+            name: "plain".into(),
+            stages: vec!["soft".into()],
+            drive_db: [-16.0, 12.0],
             bias: 0.02,
-            low_cut: 60.0,
-            low_shelf: 0.0,
-            mid_push: (1000.0, 0.0),
-            mid: (1050.0, -8.0),
-            presence: (3600.0, 4.5),
-            voice: &[],
-            cabinet: "combo",
-        },
+            input: AmpInput { low_cut_hz: 60.0, low_shelf_db: 0.0, mid_push: [1000.0, 0.0] },
+            tone: AmpTone { mid: [700.0, 0.0], presence: [3000.0, 0.0] },
+            voice: Vec::new(),
+            cabinet: String::new(),
+        }
+    }
+
+    /// 数是不是在说得通的范围里。
+    pub fn check(&self) -> Result<(), String> {
+        if self.stages.is_empty() || self.stages.len() > 6 {
+            return Err(format!("amp '{}': stages must list 1 to 6 clipping curves (soft / tanh)", self.name));
+        }
+        if let Some(bad) = self.stages.iter().find(|s| curve(s).is_none()) {
+            return Err(format!("amp '{}': stage '{bad}' is not a clipping curve (soft / tanh)", self.name));
+        }
+        let hz = |v: f64| (10.0..=20_000.0).contains(&v);
+        let db = |v: f64| (-60.0..=80.0).contains(&v);
+        let ok = hz(self.input.low_cut_hz)
+            && db(self.input.low_shelf_db)
+            && hz(self.input.mid_push[0])
+            && db(self.input.mid_push[1])
+            && hz(self.tone.mid[0])
+            && db(self.tone.mid[1])
+            && hz(self.tone.presence[0])
+            && db(self.tone.presence[1])
+            && db(self.drive_db[0])
+            && db(self.drive_db[1])
+            && self.bias.abs() <= 0.5
+            && self.voice.iter().all(|v| hz(v[0]) && db(v[1]) && (0.1..=20.0).contains(&v[2]));
+        if !ok {
+            return Err(format!("amp '{}': a frequency, gain or Q is out of range (10 Hz - 20 kHz, -60 - 80 dB, Q 0.1 - 20, bias within 0.5)", self.name));
+        }
+        Ok(())
+    }
+
+    /// `yinse:amp/…` → 那一台；没写（空）是朴素的那一台。库里没有时也是朴素的那一台（[`crate::fx_library::missing`] 会报）。
+    pub fn load(spec: &str) -> Result<Self, String> {
+        if spec.trim().is_empty() {
+            return Ok(Self::plain());
+        }
+        match crate::fx_library::load::<Self>(spec, FORMAT)? {
+            Some(m) => m.check().map(|()| m),
+            None => {
+                crate::trace(|| format!("amp: '{spec}' is not in the yinse libraries, using the plain built-in amp"));
+                Ok(Self::plain())
+            }
+        }
     }
 }
 
-fn cabinet(name: &str) -> Vec<Filter<f32>> {
-    match name.trim().to_ascii_lowercase().as_str() {
-        "combo" => vec![
-            Filter::new(FilterShape::Highpass, 80.0, 0.9),
-            Filter::new(FilterShape::Peak { gain_db: 6.0 }, 125.0, 1.3),
-            Filter::new(FilterShape::Lowpass, 5500.0, 0.8),
-            Filter::new(FilterShape::Lowpass, 5500.0, 0.8),
-        ],
-        "stack" => vec![
-            Filter::new(FilterShape::Highpass, 70.0, 0.8),
-            Filter::new(FilterShape::Peak { gain_db: 4.0 }, 105.0, 1.4),
-            Filter::new(FilterShape::Peak { gain_db: -3.5 }, 480.0, 0.8),
-            Filter::new(FilterShape::Lowpass, 6000.0, 0.8),
-            Filter::new(FilterShape::Lowpass, 6000.0, 0.8),
-        ],
-        "bass" => vec![
-            Filter::new(FilterShape::Highpass, 30.0, 0.7),
-            Filter::new(FilterShape::Peak { gain_db: 3.0 }, 80.0, 1.0),
-            Filter::new(FilterShape::Lowpass, 3500.0, 0.7),
-            Filter::new(FilterShape::Lowpass, 3500.0, 0.7),
-        ],
-        _ => Vec::new(),
+impl CabinetModel {
+    /// 引擎里朴素的那一只：80 Hz 以下不要，5.5 kHz 以上四阶滚降（喇叭都这样），别的没有。
+    pub fn plain() -> Self {
+        let f = |shape: &str, hz: f64, q: f64| CabinetFilter { shape: shape.into(), hz, q, gain_db: 0.0 };
+        Self {
+            format: CABINET_FORMAT.into(),
+            version: 1,
+            name: "plain".into(),
+            filters: vec![f("highpass", 80.0, 0.7), f("lowpass", 5500.0, 0.8), f("lowpass", 5500.0, 0.8)],
+        }
     }
+
+    pub fn check(&self) -> Result<(), String> {
+        if self.filters.len() > 16 {
+            return Err(format!("cabinet '{}': at most 16 filters", self.name));
+        }
+        for f in &self.filters {
+            if shape(f).is_none() || !(10.0..=20_000.0).contains(&f.hz) || !(0.1..=20.0).contains(&f.q) || !(-40.0..=40.0).contains(&f.gain_db) {
+                return Err(format!(
+                    "cabinet '{}': filter {{ shape {}, hz {}, q {}, gain_db {} }} is not valid (shape highpass / lowpass / peak / low_shelf / high_shelf, 10 Hz - 20 kHz, Q 0.1 - 20, within 40 dB)",
+                    self.name, f.shape, f.hz, f.q, f.gain_db
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// `yinse:cabinet/…` → 那一只；`none` 不过箱体（None）；空着、库里没有是朴素的那一只。
+    pub fn load(spec: &str) -> Result<Option<Self>, String> {
+        let s = spec.trim();
+        if s.eq_ignore_ascii_case("none") {
+            return Ok(None);
+        }
+        if s.is_empty() {
+            return Ok(Some(Self::plain()));
+        }
+        match crate::fx_library::load::<Self>(s, CABINET_FORMAT)? {
+            Some(c) => c.check().map(|()| Some(c)),
+            None => {
+                crate::trace(|| format!("cabinet: '{s}' is not in the yinse libraries, using the plain built-in cabinet"));
+                Ok(Some(Self::plain()))
+            }
+        }
+    }
+
+    pub fn build(&self) -> Vec<Filter<f32>> {
+        self.filters.iter().filter_map(|f| shape(f).map(|s| Filter::new(s, f.hz, f.q))).collect()
+    }
+}
+
+fn curve(name: &str) -> Option<ShaperCurve> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "soft" => Some(ShaperCurve::SoftClip),
+        "tanh" => Some(ShaperCurve::Tanh),
+        _ => None,
+    }
+}
+
+fn shape(f: &CabinetFilter) -> Option<FilterShape> {
+    Some(match f.shape.trim().to_ascii_lowercase().as_str() {
+        "highpass" => FilterShape::Highpass,
+        "lowpass" => FilterShape::Lowpass,
+        "peak" => FilterShape::Peak { gain_db: f.gain_db },
+        "low_shelf" => FilterShape::LowShelf { gain_db: f.gain_db },
+        "high_shelf" => FilterShape::HighShelf { gain_db: f.gain_db },
+        _ => return None,
+    })
 }
 
 /// 旋钮（0 – 10）偏离正中多少 dB：每一格 2 dB。
@@ -167,7 +230,7 @@ pub struct Knobs {
 
 /// 整条链（不含响度补偿、输出）。
 struct Chain {
-    model: Model,
+    model: AmpModel,
     pre: Vec<Filter<f32>>,
     shapers: Vec<Waveshaper<f32>>,
     dc: Vec<DcBlocker<f32>>,
@@ -183,47 +246,46 @@ struct Chain {
 }
 
 impl Chain {
-    fn new(m: Model, k: Knobs, cab: &str) -> Self {
+    fn new(m: &AmpModel, k: Knobs, cab: Option<&CabinetModel>) -> Self {
         let n = m.stages.len();
-        let drive = Self::drive_db(&m, k.gain) / n as f64;
-        let cab = if cab.trim().eq_ignore_ascii_case("auto") { m.cabinet } else { cab };
+        let drive = Self::drive_db(m, k.gain) / n as f64;
         Self {
-            model: m,
+            model: m.clone(),
             pre: vec![
-                Filter::new(FilterShape::Highpass, m.low_cut, 0.7),
-                Filter::new(FilterShape::LowShelf { gain_db: m.low_shelf }, 450.0, 0.7),
-                Filter::new(FilterShape::Peak { gain_db: m.mid_push.1 }, m.mid_push.0, 0.8),
+                Filter::new(FilterShape::Highpass, m.input.low_cut_hz, 0.7),
+                Filter::new(FilterShape::LowShelf { gain_db: m.input.low_shelf_db }, 450.0, 0.7),
+                Filter::new(FilterShape::Peak { gain_db: m.input.mid_push[1] }, m.input.mid_push[0], 0.8),
                 Filter::new(FilterShape::Lowpass, 10_000.0, 0.7),
             ],
-            shapers: m.stages.iter().map(|c| Waveshaper::new(*c).with_drive_db(drive)).collect(),
+            shapers: m.stages.iter().map(|c| Waveshaper::new(curve(c).unwrap_or(ShaperCurve::SoftClip)).with_drive_db(drive)).collect(),
             dc: (0..n).map(|_| DcBlocker::new()).collect(),
             inter: (1..n).map(|_| [Filter::new(FilterShape::Highpass, 90.0, 0.7), Filter::new(FilterShape::Lowpass, 7500.0, 0.7)]).collect(),
             tone: [
                 // 前级把低频让出去了多少，音色电路在这儿补回来（旋钮在 5 时补齐），再加旋钮
-                Filter::new(FilterShape::LowShelf { gain_db: -m.low_shelf * 0.8 + knob(k.bass) }, 300.0, 0.7),
-                Filter::new(FilterShape::Peak { gain_db: m.mid.1 + knob(k.mid) }, m.mid.0, 0.8),
+                Filter::new(FilterShape::LowShelf { gain_db: -m.input.low_shelf_db * 0.8 + knob(k.bass) }, 300.0, 0.7),
+                Filter::new(FilterShape::Peak { gain_db: m.tone.mid[1] + knob(k.mid) }, m.tone.mid[0], 0.8),
                 Filter::new(FilterShape::HighShelf { gain_db: knob(k.treble) }, 2200.0, 0.7),
             ],
-            voice: m.voice.iter().map(|&(hz, gain_db, q)| Filter::new(FilterShape::Peak { gain_db }, hz, q)).collect(),
+            voice: m.voice.iter().map(|&[hz, gain_db, q]| Filter::new(FilterShape::Peak { gain_db }, hz, q)).collect(),
             // 后级：只把最响的地方压一点
             power: Waveshaper::new(ShaperCurve::SoftClip).with_drive_db(POWER_DB),
-            presence: Filter::new(FilterShape::Peak { gain_db: m.presence.1 + knob(k.presence) }, m.presence.0, 0.9),
-            cab: cabinet(cab),
+            presence: Filter::new(FilterShape::Peak { gain_db: m.tone.presence[1] + knob(k.presence) }, m.tone.presence[0], 0.9),
+            cab: cab.map(CabinetModel::build).unwrap_or_default(),
         }
     }
 
-    fn drive_db(m: &Model, gain: f64) -> f64 {
-        m.drive.0 + (m.drive.1 - m.drive.0) * gain.clamp(0.0, 10.0) / 10.0
+    fn drive_db(m: &AmpModel, gain: f64) -> f64 {
+        m.drive_db[0] + (m.drive_db[1] - m.drive_db[0]) * gain.clamp(0.0, 10.0) / 10.0
     }
 
     fn set(&mut self, k: Knobs) {
-        let m = self.model;
-        let drive = Self::drive_db(&m, k.gain) / m.stages.len() as f64;
+        let m = &self.model;
+        let drive = Self::drive_db(m, k.gain) / m.stages.len() as f64;
         self.shapers.iter_mut().for_each(|s| s.set_drive_db(drive));
-        self.tone[0].set_shape(FilterShape::LowShelf { gain_db: -m.low_shelf * 0.8 + knob(k.bass) });
-        self.tone[1].set_shape(FilterShape::Peak { gain_db: m.mid.1 + knob(k.mid) });
+        self.tone[0].set_shape(FilterShape::LowShelf { gain_db: -m.input.low_shelf_db * 0.8 + knob(k.bass) });
+        self.tone[1].set_shape(FilterShape::Peak { gain_db: m.tone.mid[1] + knob(k.mid) });
         self.tone[2].set_shape(FilterShape::HighShelf { gain_db: knob(k.treble) });
-        self.presence.set_shape(FilterShape::Peak { gain_db: m.presence.1 + knob(k.presence) });
+        self.presence.set_shape(FilterShape::Peak { gain_db: m.tone.presence[1] + knob(k.presence) });
     }
 
     fn filters(&mut self) -> impl Iterator<Item = &mut Filter<f32>> {
@@ -248,7 +310,7 @@ impl Chain {
 
     fn process(&mut self, buf: &mut AudioBuffer<f32>) {
         self.pre.iter_mut().for_each(|f| f.process(buf));
-        let bias = self.model.bias;
+        let bias = self.model.bias as f32;
         for i in 0..self.shapers.len() {
             if i == 0 && bias != 0.0 {
                 buf.iter_channels_mut().for_each(|ch| ch.iter_mut().for_each(|x| *x += bias));
@@ -268,8 +330,8 @@ impl Chain {
 }
 
 pub struct Amp {
-    model_name: String,
-    cabinet: String,
+    model: AmpModel,
+    cabinet: Option<CabinetModel>,
     knobs: Knobs,
     output: f32,
     chain: Chain,
@@ -279,16 +341,17 @@ pub struct Amp {
 }
 
 impl Amp {
-    pub fn new(model_name: &str, cabinet_name: &str, knobs: Knobs, output_db: f64) -> Self {
-        Self {
-            model_name: model_name.to_string(),
-            cabinet: cabinet_name.to_string(),
-            knobs,
-            output: db(output_db),
-            chain: Chain::new(model(model_name), knobs, cabinet_name),
-            table: Vec::new(),
-            spec: None,
-        }
+    /// `model`：`yinse:amp/…`（空着是引擎里朴素的那一台）；`cabinet`：`auto`（这台音箱自己的）、`none`、`yinse:cabinet/…`。
+    pub fn new(model: &str, cabinet: &str, knobs: Knobs, output_db: f64) -> Result<Self, String> {
+        let model = AmpModel::load(model)?;
+        let cabinet = CabinetModel::load(if cabinet.trim().eq_ignore_ascii_case("auto") { &model.cabinet } else { cabinet })?;
+        Ok(Self::with(model, cabinet, knobs, output_db))
+    }
+
+    /// 直接给数据（不经过音色库）。
+    pub fn with(model: AmpModel, cabinet: Option<CabinetModel>, knobs: Knobs, output_db: f64) -> Self {
+        let chain = Chain::new(&model, knobs, cabinet.as_ref());
+        Self { model, cabinet, knobs, output: db(output_db), chain, table: Vec::new(), spec: None }
     }
 
     /// 改一个旋钮：`gain` `bass` `mid` `treble` `presence`（0 – 10）、`output_db`。
@@ -326,7 +389,7 @@ impl Amp {
 
     /// 用和弦锯齿波（E2 / B2 / E3）跑一遍整条链，量 RMS 的变化。
     fn measure(&self, spec: &ProcessSpec, gain: f64) -> f32 {
-        let mut c = Chain::new(model(&self.model_name), Knobs { gain, ..self.knobs }, &self.cabinet);
+        let mut c = Chain::new(&self.model, Knobs { gain, ..self.knobs }, self.cabinet.as_ref());
         let mono = ProcessSpec { num_channels: 1, max_block_size: 2048, ..*spec };
         c.prepare(&mono);
         let sr = spec.sample_rate;
@@ -357,7 +420,7 @@ fn db(v: f64) -> f32 {
 
 impl Processor<f32> for Amp {
     fn prepare(&mut self, spec: &ProcessSpec) {
-        self.chain = Chain::new(model(&self.model_name), self.knobs, &self.cabinet);
+        self.chain = Chain::new(&self.model, self.knobs, self.cabinet.as_ref());
         self.chain.prepare(spec);
         self.spec = Some(*spec);
         self.table = (0..=10).map(|g| self.measure(spec, f64::from(g))).collect();
@@ -377,6 +440,61 @@ impl Processor<f32> for Amp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 测试用的几台音箱和箱体：和音色库里的一样（`effects/amp/freepats/clean` 等），抄在这里是为了测试不依赖本机装没装库。
+    fn amp(name: &str, cabinet: &str, knobs: Knobs) -> Amp {
+        let m = |stages: &[&str], drive: [f64; 2], bias: f64, input: (f64, f64, [f64; 2]), mid: [f64; 2], presence: [f64; 2], voice: &[[f64; 3]]| AmpModel {
+            format: FORMAT.into(),
+            version: 1,
+            name: name.into(),
+            stages: stages.iter().map(|s| (*s).to_string()).collect(),
+            drive_db: drive,
+            bias,
+            input: AmpInput { low_cut_hz: input.0, low_shelf_db: input.1, mid_push: input.2 },
+            tone: AmpTone { mid, presence },
+            voice: voice.to_vec(),
+            cabinet: String::new(),
+        };
+        let model = match name {
+            "crunch" => m(&["soft", "tanh"], [-6.0, 30.0], 0.1, (90.0, -6.0, [800.0, 4.0]), [650.0, -3.0], [2800.0, 4.0], &[]),
+            "lead" => m(
+                &["soft", "tanh", "tanh"],
+                [12.0, 46.0],
+                0.08,
+                (110.0, -8.0, [1000.0, 6.0]),
+                [700.0, 1.0],
+                [3000.0, 3.0],
+                &[[200.0, -3.0, 1.0], [500.0, 7.0, 0.8], [1300.0, -5.0, 1.0], [2700.0, 2.0, 0.8], [7500.0, -5.0, 0.7]],
+            ),
+            "metal" => m(
+                &["tanh", "tanh", "tanh", "tanh"],
+                [22.0, 58.0],
+                0.04,
+                (140.0, -9.0, [1300.0, 5.0]),
+                [600.0, -6.0],
+                [3400.0, 4.0],
+                &[[95.0, 5.0, 1.0], [195.0, -4.0, 1.0], [1550.0, -6.0, 1.1]],
+            ),
+            _ => m(&["soft"], [-16.0, 8.0], 0.02, (60.0, 0.0, [1000.0, 0.0]), [1050.0, -8.0], [3600.0, 4.5], &[]),
+        };
+        let f = |shape: &str, hz: f64, q: f64, gain_db: f64| CabinetFilter { shape: shape.into(), hz, q, gain_db };
+        let cab = |filters: Vec<CabinetFilter>| Some(CabinetModel { format: CABINET_FORMAT.into(), version: 1, name: cabinet.into(), filters });
+        let cabinet = match (cabinet, name) {
+            ("none", _) => None,
+            ("combo", _) | ("auto", "clean") => {
+                cab(vec![f("highpass", 80.0, 0.9, 0.0), f("peak", 125.0, 1.3, 6.0), f("lowpass", 5500.0, 0.8, 0.0), f("lowpass", 5500.0, 0.8, 0.0)])
+            }
+            _ => cab(vec![
+                f("highpass", 70.0, 0.8, 0.0),
+                f("peak", 105.0, 1.4, 4.0),
+                f("peak", 480.0, 0.8, -3.5),
+                f("lowpass", 6000.0, 0.8, 0.0),
+                f("lowpass", 6000.0, 0.8, 0.0),
+            ]),
+        };
+        model.check().unwrap();
+        Amp::with(model, cabinet, knobs, 0.0)
+    }
 
     const NOON: Knobs = Knobs { gain: 5.0, bass: 5.0, mid: 5.0, treble: 5.0, presence: 5.0 };
 
@@ -429,13 +547,10 @@ mod tests {
     fn more_gain_is_dirtier_not_louder() {
         let input = chord(48_000);
         for m in ["clean", "crunch", "lead", "metal"] {
-            let levels: Vec<f32> = [1.0, 5.0, 9.0].iter().map(|g| rms(&run(&mut Amp::new(m, "auto", Knobs { gain: *g, ..NOON }, 0.0), &input))).collect();
+            let levels: Vec<f32> = [1.0, 5.0, 9.0].iter().map(|g| rms(&run(&mut amp(m, "auto", Knobs { gain: *g, ..NOON }), &input))).collect();
             let spread = 20.0 * (levels.iter().cloned().fold(0f32, f32::max) / levels.iter().cloned().fold(f32::MAX, f32::min)).log10();
             assert!(spread < 1.5, "{m}: 增益 1 / 5 / 9 的响度差 {spread:.1} dB");
-            let (low, high) = (
-                dirt(&mut Amp::new(m, "auto", Knobs { gain: 1.0, ..NOON }, 0.0), 330.0),
-                dirt(&mut Amp::new(m, "auto", Knobs { gain: 9.0, ..NOON }, 0.0), 330.0),
-            );
+            let (low, high) = (dirt(&mut amp(m, "auto", Knobs { gain: 1.0, ..NOON }), 330.0), dirt(&mut amp(m, "auto", Knobs { gain: 9.0, ..NOON }), 330.0));
             assert!(high > low, "{m}: 增益 1 的失真 {low:.3}，增益 9 的 {high:.3}");
         }
     }
@@ -450,7 +565,7 @@ mod tests {
             for c in 0..2 {
                 b.channel_mut(c).iter_mut().enumerate().for_each(|(i, x)| *x = 0.63 * (std::f64::consts::TAU * 220.0 * i as f64 / 48_000.0).sin() as f32);
             }
-            let out = run(&mut Amp::new("clean", "none", Knobs { gain, ..NOON }, 0.0), &b);
+            let out = run(&mut amp("clean", "none", Knobs { gain, ..NOON }), &b);
             let x = &out.channel(0)[24_000..];
             let w = std::f64::consts::TAU * 220.0 / 48_000.0;
             let (re, im) =
@@ -468,7 +583,7 @@ mod tests {
         // 低音弦、中音、高音三个音上的平均（不过箱体：箱体把削出来的高次谐波滤掉了，量不出差别）
         let d: Vec<f64> = ["clean", "crunch", "lead", "metal"]
             .iter()
-            .map(|m| [110.0, 330.0, 660.0].iter().map(|hz| dirt(&mut Amp::new(m, "none", NOON, 0.0), *hz)).sum::<f64>() / 3.0)
+            .map(|m| [110.0, 330.0, 660.0].iter().map(|hz| dirt(&mut amp(m, "none", NOON), *hz)).sum::<f64>() / 3.0)
             .collect();
         assert!(d[0] < 0.08, "清音在正中几乎不失真：{:.3}", d[0]);
         assert!(d[0] < d[1] && d[1] < d[2] && d[2] < d[3], "{d:?}");
@@ -483,7 +598,7 @@ mod tests {
             for c in 0..2 {
                 b.channel_mut(c).iter_mut().enumerate().for_each(|(i, x)| *x = 0.02 * (std::f64::consts::TAU * hz * i as f64 / 48_000.0).sin() as f32);
             }
-            20.0 * f64::from(rms(&run(&mut Amp::new("clean", "combo", Knobs { gain: 0.0, ..NOON }, 0.0), &b))).log10()
+            20.0 * f64::from(rms(&run(&mut amp("clean", "combo", Knobs { gain: 0.0, ..NOON }), &b))).log10()
         };
         let (a, b, c, d) = (level(250.0), level(1100.0), level(3600.0), level(8000.0));
         assert!((a - b - 8.0).abs() < 2.5, "250 Hz {a:.1}, 1.1 kHz {b:.1}");
@@ -499,7 +614,7 @@ mod tests {
             for c in 0..2 {
                 b.channel_mut(c).iter_mut().enumerate().for_each(|(i, x)| *x = 0.02 * (std::f64::consts::TAU * hz * i as f64 / 48_000.0).sin() as f32);
             }
-            let mut a = Amp::new("clean", "none", Knobs { gain: 0.0, ..k }, 0.0);
+            let mut a = amp("clean", "none", Knobs { gain: 0.0, ..k });
             a.prepare(&ProcessSpec { sample_rate: 48_000.0, max_block_size: 512, num_channels: 2 });
             a.table = vec![1.0; 11];
             let mut out = b.clone();

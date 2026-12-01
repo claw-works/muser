@@ -495,7 +495,7 @@ enum YinseCommand {
         #[arg(long)]
         name: Option<String>,
     },
-    /// Instruments in a yinse library repository (default claw-works/muser-yinse on GitHub): spec, name, range, license.
+    /// Instruments and effect models (amps, cabinets, pedals) in a yinse library repository (default claw-works/muser-yinse on GitHub): spec, name, range, license.
     Search {
         /// Keywords (all must appear in the spec, name, description or license).
         query: Vec<String>,
@@ -505,8 +505,8 @@ enum YinseCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Install an instrument into this machine's yinse library, so "instrument": "yinse:<family>/<name>" finds it:
-    /// a name from the repository (strike/grand-piano), or any .yinse.json file or URL (with --as).
+    /// Install an instrument or an effect model into this machine's yinse library, so "yinse:<family>/<name>" finds it:
+    /// a name from the repository (strike/grand-piano, amp/freepats/clean - an amp brings its cabinet), or any .yinse.json file or URL (with --as).
     Install {
         /// <family>/<name> from the repository, or a .yinse.json path / URL.
         what: String,
@@ -1671,6 +1671,99 @@ fn library_index(repo: &str) -> Result<Vec<serde_json::Value>> {
     Ok(v["instruments"].as_array().cloned().unwrap_or_default())
 }
 
+fn library_effects(repo: &str) -> Result<Vec<serde_json::Value>> {
+    let text = library_file(repo, "index.json")?;
+    let v: serde_json::Value = serde_json::from_slice(&text).context("index.json of the library is not valid JSON")?;
+    Ok(v["effects"].as_array().cloned().unwrap_or_default())
+}
+
+/// 效果器的数据写成 `<类>/<作者>/<名>`（类是 amp / cabinet / pedal）：是的话返回 `<类>/<作者>/<名>` 和名字。
+fn effect_name(name: &str) -> Option<(String, String)> {
+    let name = name.trim().trim_start_matches("yinse:");
+    let ok = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    match name.split('/').collect::<Vec<_>>().as_slice() {
+        [kind, owner, n] if muser_engine::fx_library::KINDS.contains(kind) && ok(owner) && ok(n) => Some((format!("{kind}/{owner}/{n}"), (*n).to_string())),
+        _ => None,
+    }
+}
+
+/// 效果器数据是不是这一类的、数对不对；返回一句说明。
+fn check_effect(kind: &str, data: &[u8]) -> Result<String> {
+    use muser_engine::{amp, pedals};
+    let v: serde_json::Value = serde_json::from_slice(data).context("not valid JSON")?;
+    let format = v["format"].as_str().unwrap_or_default().to_string();
+    let bad = |want: &str| anyhow::anyhow!("this is not a {kind} of the yinse library (format {format}, expected {want})");
+    match kind {
+        "amp" if format == amp::FORMAT => {
+            let m: amp::AmpModel = serde_json::from_value(v)?;
+            m.check().map_err(|e| anyhow::anyhow!(e))?;
+            Ok(format!("{}, amp, {} stage(s)", m.name, m.stages.len()))
+        }
+        "amp" => Err(bad(amp::FORMAT)),
+        "cabinet" if format == amp::CABINET_FORMAT => {
+            let c: amp::CabinetModel = serde_json::from_value(v)?;
+            c.check().map_err(|e| anyhow::anyhow!(e))?;
+            Ok(format!("{}, cabinet", c.name))
+        }
+        "cabinet" => Err(bad(amp::CABINET_FORMAT)),
+        _ if format == pedals::WAH_FORMAT => {
+            let w: pedals::WahModel = serde_json::from_value(v)?;
+            w.check().map_err(|e| anyhow::anyhow!(e))?;
+            Ok(format!("{}, wah pedal, {:.0} Hz - {:.0} Hz", w.name, w.low_hz, w.high_hz))
+        }
+        _ => Err(bad(pedals::WAH_FORMAT)),
+    }
+}
+
+/// 装一件效果器数据到本机的音色库（`effects/<类>/<作者>/<名>/`）。音箱指着的箱体本机没有的话一起装。
+fn install_effect(rel: &str, name: &str, local: Option<Vec<u8>>, repo: &str, force: bool) -> Result<()> {
+    let kind = rel.split('/').next().unwrap_or_default();
+    let dir = muser_engine::modal::user_library().join("effects").join(rel);
+    if dir.join(format!("{name}.yinse.json")).is_file() && !force {
+        anyhow::bail!("yinse:{rel} is already installed in {} (--force to replace it)", dir.display());
+    }
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    match local {
+        Some(data) => files.push((format!("{name}.yinse.json"), data)),
+        None => {
+            let spec = format!("yinse:{rel}");
+            if !library_effects(repo)?.iter().any(|e| e["spec"].as_str() == Some(spec.as_str())) {
+                anyhow::bail!("{spec} is not in {repo} (see `muser yinse search {kind}`)");
+            }
+            files.push((format!("{name}.yinse.json"), library_file(repo, &format!("effects/{rel}/{name}.yinse.json"))?));
+            files.push(("meta.json".into(), library_file(repo, &format!("effects/{rel}/meta.json"))?));
+        }
+    }
+    let summary = check_effect(kind, &files[0].1)?;
+    std::fs::create_dir_all(&dir)?;
+    for (file, data) in &files {
+        std::fs::write(dir.join(file), data)?;
+    }
+    println!("installed yinse:{rel} ({summary}) -> {}", dir.display());
+    if let Some(meta) = files.iter().find(|f| f.0 == "meta.json").and_then(|f| serde_json::from_slice::<serde_json::Value>(&f.1).ok()) {
+        println!(
+            "{}: {}",
+            if meta["measured"].as_bool().unwrap_or(false) { "measured" } else { "not measured (the usual figures)" },
+            meta["basis"].as_str().unwrap_or("?")
+        );
+    }
+    // 音箱自己的箱体
+    let cabinet = serde_json::from_slice::<serde_json::Value>(&files[0].1).ok().and_then(|v| v["cabinet"].as_str().map(str::to_string)).unwrap_or_default();
+    if kind == "amp" && !cabinet.is_empty() && muser_engine::fx_library::resolve(&cabinet).is_none() {
+        match effect_name(&cabinet) {
+            Some((crel, cname)) => install_effect(&crel, &cname, None, repo, false)?,
+            None => println!("its cabinet '{cabinet}' is not on this machine: the plain built-in cabinet is used until it is"),
+        }
+    }
+    let field = match kind {
+        "amp" => "\"type\": \"amp\", \"model\"",
+        "cabinet" => "\"type\": \"cabinet\", \"ir\" (or \"cabinet\" on an amp)",
+        _ => "\"type\": \"wah\", \"model\"",
+    };
+    println!("Use it with {field}: \"yinse:{rel}\".");
+    Ok(())
+}
+
 /// `<类>/<名>` 或 `<类>/<作者>/<名>`：每一段只能是字母、数字、`-`、`_`（装进本机音色库的目录名）。
 /// 返回 (名字前面的那一截：`strike`、`kit/virtuosity`, 名字)。
 fn library_name(name: &str) -> Result<(String, String)> {
@@ -1848,11 +1941,35 @@ fn cmd_yinse(command: YinseCommand) -> Result<()> {
                     terms.iter().all(|t| hay.contains(t))
                 })
                 .collect();
+            // 效果器的数据（音箱、箱体、踏板）：同一个库里的另一张清单
+            let effects: Vec<serde_json::Value> = library_effects(&repo)?
+                .into_iter()
+                .filter(|e| {
+                    let hay = format!("{} {} {} {} {} {}", e["spec"], e["kind"], e["name"], e["zh"], e["description"], e["license"]).to_lowercase();
+                    terms.iter().all(|t| hay.contains(t))
+                })
+                .collect();
             if json {
-                println!("{}", serde_json::to_string_pretty(&list)?);
+                println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "instruments": list, "effects": effects }))?);
                 return Ok(());
             }
             let s = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_string();
+            for e in &effects {
+                println!(
+                    "{:<36} {:<16} {:<13} {:<12} {}",
+                    s(&e["spec"]),
+                    s(&e["zh"]),
+                    if e["measured"].as_bool().unwrap_or(false) { "measured" } else { "not measured" },
+                    s(&e["license"]),
+                    s(&e["description"])
+                );
+            }
+            if !effects.is_empty() {
+                println!(
+                    "{} effect model(s) in {repo}. Install one with `muser yinse install <kind>/<owner>/<name>` (an amp brings its cabinet).\n",
+                    effects.len()
+                );
+            }
             for e in &list {
                 let range = e["range"].as_array().map(|r| format!("{}-{}", r[0], r.get(1).unwrap_or(&r[0]))).unwrap_or_default();
                 let arts = e["articulations"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(",")).unwrap_or_default();
@@ -1876,6 +1993,10 @@ fn cmd_yinse(command: YinseCommand) -> Result<()> {
                 true => Some(if what.starts_with("http") { fetch_url(&what)? } else { std::fs::read(&what).with_context(|| format!("cannot read {what}"))? }),
                 false => None,
             };
+            // 效果器的数据（amp / cabinet / pedal）：装到 effects/ 下面
+            if let Some((rel, name)) = effect_name(as_name.as_deref().unwrap_or(if is_file { "" } else { &what })) {
+                return install_effect(&rel, &name, local, &repo, force);
+            }
             let is_kit = |data: &[u8]| serde_json::from_slice::<serde_json::Value>(data).is_ok_and(|v| v["format"] == muser_engine::kit::FORMAT);
             let (family, name) = match (&as_name, &local) {
                 (Some(a), _) => library_name(a)?,
@@ -1948,16 +2069,36 @@ fn cmd_yinse(command: YinseCommand) -> Result<()> {
         }
         YinseCommand::List { json } => {
             let list = modal::library();
+            let effects = muser_engine::fx_library::library();
             if json {
-                println!("{}", serde_json::to_string_pretty(&list)?);
+                println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "instruments": list, "effects": effects }))?);
                 return Ok(());
             }
             for e in &list {
                 println!("{:<30} {:<22} {:<12} {}", e.spec, e.name, e.license, e.path.display());
             }
+            for e in &effects {
+                println!("{:<36} {:<22} {:<12} {}", e.spec, e.name, if e.measured { "measured" } else { "not measured" }, e.path.display());
+            }
+            if !effects.is_empty() {
+                println!("{} effect model(s) (amps, cabinets, pedals).", effects.len());
+            }
             println!("{} on this machine (this machine's library: {}; more with MUSER_YINSE_PATH).", list.len(), modal::user_library().display());
         }
         YinseCommand::Remove { name } => {
+            if let Some((rel, n)) = effect_name(&name) {
+                let dir = modal::user_library().join("effects").join(&rel);
+                if !dir.join(format!("{n}.yinse.json")).is_file() {
+                    anyhow::bail!(
+                        "yinse:{rel} is not installed in this machine's library ({}); libraries on MUSER_YINSE_PATH are not changed here",
+                        modal::user_library().display()
+                    );
+                }
+                std::fs::remove_dir_all(&dir)?;
+                let _ = std::fs::remove_dir(dir.parent().unwrap_or(&dir));
+                println!("removed yinse:{rel} ({})", dir.display());
+                return Ok(());
+            }
             let (family, n) = library_name(&name)?;
             let dir = modal::user_library().join("instruments").join(&family).join(&n);
             if !dir.join(format!("{n}.yinse.json")).is_file() {

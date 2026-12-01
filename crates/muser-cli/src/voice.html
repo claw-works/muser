@@ -300,6 +300,7 @@ function render() {
   const it = state.list[cur];
   const [word, style] = it.s.split("@");
   $("syl").textContent = it.link ? it.show : word; showPhrase(it);
+  if (!running) setDots(it.link);
   $("style").textContent = style ? styleName(style) : "";
   $("romaji").textContent = it.romaji || "";
   $("song").textContent = (state.titles || []).join(" · ");
@@ -310,6 +311,11 @@ function render() {
   $("done").hidden = done === 0;
   $("spec").textContent = `"instrument": "ysvocal:${state.dir}"`;
   $("try-body").textContent = state.projects.length ? t("tryProject", state.projects[0].split("/").pop()) : t("tryScale");
+}
+// 拍子的圆点：四拍数拍，然后是唱的拍（一个字两拍；连着唱的两拍是前一拍一拍、后一拍两拍），最后一拍收
+function setDots(link) {
+  const want = link ? 8 : 7, box = $("beats"); if (box.children.length === want) return;
+  box.innerHTML = "<i>1</i><i>2</i><i>3</i><i>4</i>" + (link ? '<i class="sing">●</i>' : "") + '<i class="sing">●</i><i class="sing">●</i><i class="sing">○</i>';
 }
 const styleName = st => t("styles")[st] || st;
 // 这个音节在歌里第一次出现的那个字和那一句（工程的歌词和音符对得上时才有）
@@ -409,6 +415,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // 录一条。返回 "saved"（存了）、"rejected"（没通过）、"moved"（中途换了字）、"stopped"（中途停了）。
 function takeOnce() {
   const it = state.list[cur], t0 = ctx.currentTime + 0.15, phones = $("phones").checked;
+  setDots(it.link);
   const dots = [...$("beats").children], timers = [];
   // 这一条的拍子和参考音都过这个音量：作废的时候一下子关掉
   const out = ctx.createGain(); out.connect(ctx.destination);
@@ -421,7 +428,7 @@ function takeOnce() {
   // 拍 0–3 数拍（头两拍半放参考音），拍 4 开口，拖到拍 6 收，拍 7 过一点停
   for (let b = 0; b < 4; b++) click(t0 + b * BEAT, b === 0, out);
   tone(t0, hzOf(state.pitch), 2.6 * BEAT, 0.2, out);
-  if (phones) for (let b = 4; b < 7; b++) click(t0 + b * BEAT, false, out);
+  if (phones) for (let b = 4; b < (it.link ? 8 : 7); b++) click(t0 + b * BEAT, false, out);
   dots.forEach((d, b) => at(b, () => { dots.forEach(x => x.classList.remove("on")); d.classList.add("on"); }));
   at(0, () => cue("wait", "listen")); at(3, () => cue("wait", "ready"));
   // 第四拍的咔嗒声过去以后再开始录（不戴耳机时它会漏进话筒）
@@ -429,7 +436,7 @@ function takeOnce() {
   // 连着唱的两拍：拍 4 唱前一拍，拍 5 进后一拍、拖到拍 7
   if (it.link) { at(4, () => cue("sing", "sing1")); at(5, () => cue("sing", "sing2")); at(7, () => cue("wait", "end")); }
   else { at(4, () => cue("sing", "sing")); at(5, () => cue("sing", "hold")); at(6, () => cue("wait", "end")); }
-  at(it.link ? 8.0 : 7.4, async () => {
+  at(it.link ? 8.4 : 7.4, async () => {
     clear(); cue("", "checking");
     const n = chunks.reduce((a, c) => a + c.length, 0), x = new Float32Array(n);
     let o = 0; for (const c of chunks) { x.set(c, o); o += c.length; }
@@ -452,6 +459,8 @@ function takeOnce() {
 // 返回每个字的结果（"saved" / "rejected"），中途停了返回 null。
 const CELL = 4;
 function takeGroup(idxs) {
+  // 里面有连着唱的两拍：每个占五拍（唱三拍、空两拍），圆点多一个
+  const linky = idxs.some(i => state.list[i].link), CELL = linky ? 5 : 4; setDots(linky);
   const t0 = ctx.currentTime + 0.15, phones = $("phones").checked, dots = [...$("beats").children], timers = [], results = new Array(idxs.length).fill(null), jobs = [];
   const out = ctx.createGain(); out.connect(ctx.destination);
   let finish; const done = new Promise(r => { finish = r; });
@@ -475,11 +484,14 @@ function takeGroup(idxs) {
   };
   idxs.forEach((i, k) => {
     const b0 = 4 + k * CELL, it = state.list[i];
-    at(b0 - 0.4, () => { cur = i; $("syl").textContent = it.s.split("@")[0]; $("romaji").textContent = it.romaji || ""; showPhrase(it); [...row.children].forEach((sp, j) => sp.classList.toggle("cur", j === k)); });
-    [0, 1, 2].forEach(d => at(b0 + d, () => { dots.forEach(x => x.classList.remove("on")); dots[4 + d].classList.add("on"); }));
-    at(b0, () => cue("sing", "sing")); at(b0 + 1, () => cue("sing", "hold")); at(b0 + 2, () => cue("wait", "end"));
-    at(b0 + 3, () => dots.forEach(x => x.classList.remove("on")));
-    if (phones) { click(t0 + (b0 + 1) * BEAT, false, out); click(t0 + (b0 + 2) * BEAT, false, out); if (k + 1 < idxs.length) click(t0 + (b0 + 3) * BEAT, true, out); }
+    at(b0 - 0.4, () => { cur = i; $("syl").textContent = it.link ? it.show : it.s.split("@")[0]; $("romaji").textContent = it.romaji || ""; showPhrase(it); [...row.children].forEach((sp, j) => sp.classList.toggle("cur", j === k)); });
+    // 唱几拍：一个字两拍；连着唱的两拍三拍（前一拍一拍、后一拍两拍）。这一组里有连着唱的、这个又是单个字的：圆点从第二个起
+    const S = it.link ? 3 : 2, d0 = 4 + (linky && !it.link ? 1 : 0);
+    for (let d = 0; d <= S; d++) at(b0 + d, () => { dots.forEach(x => x.classList.remove("on")); dots[d0 + d].classList.add("on"); });
+    if (it.link) { at(b0, () => cue("sing", "sing1")); at(b0 + 1, () => cue("sing", "sing2")); } else { at(b0, () => cue("sing", "sing")); at(b0 + 1, () => cue("sing", "hold")); }
+    at(b0 + S, () => cue("wait", "end"));
+    at(b0 + S + 1, () => dots.forEach(x => x.classList.remove("on")));
+    if (phones) { for (let d = 1; d <= S; d++) click(t0 + (b0 + d) * BEAT, false, out); if (k + 1 < idxs.length) click(t0 + (b0 + CELL - 1) * BEAT, true, out); }
     at(b0 + CELL - 0.25 / BEAT + 0.3, () => {
       const x = slice(k); if (k + 1 === idxs.length) { capturing = false; lastSamples = x; }
       jobs.push((async () => {

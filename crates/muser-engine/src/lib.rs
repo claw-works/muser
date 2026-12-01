@@ -172,8 +172,10 @@ mod accordion;
 pub mod amp;
 mod chinese;
 mod electric;
+pub mod fx_library;
 pub mod japanese;
 pub mod modal;
+pub mod pedals;
 pub mod presets;
 pub mod sfz;
 pub mod stand_in;
@@ -276,6 +278,7 @@ pub fn validate_score(project: &muser_core::Project) -> Result<(), EngineError> 
 /// ABC 小节时值与拍号对不上、段落里的内容只占一小段且没写 `length`、音符远在乐器推荐音域之外。
 pub fn warnings(project: &muser_core::Project) -> Vec<String> {
     let mut out: Vec<String> = stand_in::find(project).iter().map(ToString::to_string).collect();
+    out.extend(fx_library::missing(project));
     let bar = project.time_signature.beats_per_bar();
     // 段落有自己的拍号时，该段落的 part 按它检查。
     let meter_of = |key: &str| project.sections.get(key.split('#').next().unwrap_or(key)).map_or(bar, |s| project.section_meter(s).beats_per_bar());
@@ -1330,6 +1333,7 @@ mod tests {
             "vocoder",
             "granular_delay",
             "formant_filter",
+            "wah",
         ];
         let song = |effects: serde_json::Value| {
             proj(serde_json::json!({ "tempo": 120, "tracks": [

@@ -1889,6 +1889,47 @@ impl Shared {
     }
 }
 
+/// 效果器的描述表，给面板画旋钮和下拉框用。音箱的机型和箱体、哇音的踏板不是固定的几个：是这台机器的音色库里装了的那些，在这里填进去。
+fn effect_specs() -> Value {
+    let mut specs = json!(muser_core::effect::EFFECT_SPECS);
+    let library = muser_engine::fx_library::library();
+    let of = |kind: &str| library.iter().filter(|e| e.kind == kind).map(|e| e.spec.clone()).collect::<Vec<_>>();
+    let choice = |name: &str, first: &[&str], kind: &str, description: &str| {
+        let mut choices: Vec<String> = first.iter().map(|s| (*s).to_string()).collect();
+        choices.extend(of(kind));
+        json!({ "name": name, "choices": choices, "default": first[0], "description": description })
+    };
+    for spec in specs.as_array_mut().into_iter().flatten() {
+        let add: Vec<Value> = match spec["name"].as_str() {
+            Some("amp") => vec![
+                choice(
+                    "model",
+                    &[""],
+                    "amp",
+                    "The amp: a model of the yinse library on this machine (more: muser yinse search amp). Empty is the plain built-in amp.",
+                ),
+                choice(
+                    "cabinet",
+                    &["auto", "none"],
+                    "cabinet",
+                    "Speaker cabinet: auto is the model's own; none when something else follows; or a cabinet of the yinse library.",
+                ),
+            ],
+            Some("wah") => {
+                vec![choice("model", &[""], "pedal", "The pedal: its sweep range and peak, from the yinse library. Empty is the built-in 400 Hz - 2.2 kHz.")]
+            }
+            Some("cabinet") => {
+                vec![choice("ir", &[""], "cabinet", "A cabinet of the yinse library (an impulse response file is written in the project file).")]
+            }
+            _ => continue,
+        };
+        if let Some(list) = spec["choices"].as_array_mut() {
+            list.splice(0..0, add);
+        }
+    }
+    specs
+}
+
 fn handle(shared: &Arc<Shared>, mut req: tiny_http::Request, port: u16) {
     use tiny_http::Method;
     if !host_allowed(&req, port) {
@@ -1975,7 +2016,7 @@ fn handle(shared: &Arc<Shared>, mut req: tiny_http::Request, port: u16) {
         },
         (Method::Get, "/api/sound/choices") => respond_json(req, 200, &json!(Shared::sound_choices())),
         (Method::Get, "/api/sound/status") => respond_json(req, 200, &shared.edit_status()),
-        (Method::Get, "/api/effect-specs") => respond_json(req, 200, &json!(muser_core::effect::EFFECT_SPECS)),
+        (Method::Get, "/api/effect-specs") => respond_json(req, 200, &effect_specs()),
         (Method::Post, "/api/fx/open") => {
             let r = read_body::<Value>(&mut req).and_then(|b| {
                 let node = b["node"].as_str().ok_or("node is required")?;

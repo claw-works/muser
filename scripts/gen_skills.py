@@ -258,18 +258,20 @@ EFFECT_EXTRA = {
     },
     "amp": {
         "presets": [
-            ("Clean, glassy (arpeggios, funk, pop)", {"type": "amp", "model": "clean", "gain": 4}),
-            ("Clean that breaks up when hit hard (blues)", {"type": "amp", "model": "clean", "gain": 8, "mid": 6}),
-            ("Crunch rhythm (classic rock)", {"type": "amp", "model": "crunch", "gain": 6}),
-            ("Singing lead", {"type": "amp", "model": "lead", "gain": 6, "mid": 7, "treble": 4}),
-            ("Metal rhythm (tight, scooped)", {"type": "amp", "model": "metal", "gain": 6, "bass": 6, "mid": 3}),
-            ("Bass amp, a little grit", {"type": "amp", "model": "bass", "gain": 7}),
+            ("Clean, glassy (arpeggios, funk, pop)", {"type": "amp", "model": "yinse:amp/freepats/clean", "gain": 4}),
+            ("Clean that breaks up when hit hard (blues)", {"type": "amp", "model": "yinse:amp/freepats/clean", "gain": 8, "mid": 6}),
+            ("Crunch rhythm (classic rock)", {"type": "amp", "model": "yinse:amp/cloudbeer/crunch", "gain": 6}),
+            ("Singing lead", {"type": "amp", "model": "yinse:amp/cloudbeer/lead", "gain": 6, "mid": 7, "treble": 4}),
+            ("Metal rhythm (tight, scooped)", {"type": "amp", "model": "yinse:amp/freepats/metal", "gain": 6, "bass": 6, "mid": 3}),
+            ("Bass amp, a little grit", {"type": "amp", "model": "yinse:amp/cloudbeer/bass", "gain": 7}),
         ],
         "tips": [
+            "**The amp models are not in muser: they are data in the yinse library** (see [../yinse.md](../yinse.md)). `muser yinse list` shows the ones on this machine, `muser yinse search amp` the ones that can be installed, `muser yinse install amp/<owner>/<name>` installs one together with its cabinet. In the main library: `yinse:amp/freepats/clean` (clean combo), `yinse:amp/cloudbeer/crunch` (rock rhythm), `yinse:amp/cloudbeer/lead` (lead), `yinse:amp/freepats/metal` (high gain), `yinse:amp/cloudbeer/bass` (bass amp); cabinets `yinse:cabinet/freepats/combo-1x12`, `yinse:cabinet/cloudbeer/stack-4x12`, `yinse:cabinet/cloudbeer/bass`.",
+            "A model that is not installed does not stop the render: the plain built-in amp plays (one soft stage, no voicing) and a WARNING names the model and the install command. Run it and render again. Without `model` you get that plain amp on purpose.",
             "Feed it a direct guitar: `yinse:pluck/freepats/electric-guitar-di` (bridge pickup, bright) or `yinse:pluck/karoryfer/emily-guitar-di` (flatwounds, both pickups, dark), or the built-in `yinse.pluck.electric_guitar` (its own amp is off).",
             "Do not put it after `yinse.pluck.electric_guitar_clean` or a `distortion` with a cabinet: that is two cabinets.",
-            "Order on a guitar track: compressor / overdrive pedal -> amp -> chorus / delay / reverb. For a tighter metal rhythm put `{ \"type\": \"distortion\", \"mode\": \"overdrive\", \"drive_db\": 6, \"cabinet\": \"none\" }` before a `metal` amp.",
-            "The clean model's tone circuit and the combo cabinet were measured (the same takes recorded direct and through a clean amp). The crunch, lead and metal models and the stack cabinet follow the usual build of such amps and were not measured against one.",
+            "Order on a guitar track: compressor / overdrive pedal -> amp -> chorus / delay / reverb. For a tighter metal rhythm put `{ \"type\": \"distortion\", \"mode\": \"overdrive\", \"drive_db\": 6, \"cabinet\": \"none\" }` before a high-gain model.",
+            "Each model says what it is based on (`muser yinse search amp` marks them measured / not measured; the `meta.json` beside the file has the basis): the clean model and the combo cabinet were measured from the same takes recorded direct and through a clean amp; the lead and metal voicings were fitted to recordings; the crunch and bass models and the 4x12 and bass cabinets are the usual figures.",
             "Loudness is compensated: turn `gain` for the amount of dirt, `output_db` or the track's `gain_db` for the level.",
         ],
     },
@@ -301,6 +303,45 @@ EFFECT_EXTRA = {
             "When the modulator is a calibrated built-in instrument, gain_db 0 is about as loud as the original; when a vocal recording is on the quiet side, raise gain_db.",
         ],
     },
+    "gate": {
+        "presets": [
+            ("Before a high-gain amp (silence between riffs)", {"type": "gate", "threshold_db": -50, "release_ms": 80}),
+            ("Only turn the noise down (less abrupt)", {"type": "gate", "threshold_db": -45, "floor_db": -20, "release_ms": 200}),
+            ("Tighten a snare or tom microphone", {"type": "gate", "threshold_db": -30, "hold_ms": 80, "release_ms": 120}),
+        ],
+        "tips": [
+            "Put it first in the chain, before `amp` / `distortion`: those raise whatever is between the notes by tens of dB (measured: a -62 dBFS hiss came out of the metal amp at -47 dB; with the gate at -50 in front, -65 dB; at -40, -81 dB), and the notes themselves are untouched.",
+            "Instruments rendered by muser have no noise of their own; the gate matters for recordings (an audio track of a real guitar or microphone) and for cutting ringing tails short.",
+            "Threshold too high bites off the ends of notes; raise `release_ms` or lower the threshold when tails disappear.",
+        ],
+    },
+    "wah": {
+        "presets": [
+            ("Funk rhythm 'quack' (auto-wah)", {"type": "wah", "mode": "auto", "position": 0.1, "sensitivity": 0.8}),
+            ("The same on a pedal of the yinse library", {"type": "wah", "model": "yinse:pedal/cloudbeer/wah", "mode": "auto", "position": 0.1}),
+            ("Lead with the pedal (automate position)", {"type": "wah", "mode": "pedal", "position": 0.1, "q": 5}),
+            ("Cocked wah: a nasal mid-range lead", {"type": "wah", "position": 0.55, "q": 4}),
+            ("Slow sweep by itself", {"type": "wah", "mode": "lfo", "rate_hz": 0.5, "position": 0.1}),
+        ],
+        "tips": [
+            "Before the amp (`[wah, amp]`): the peak drives the amp harder where it sits, the classic sound. After the amp it is a plain filter sweep.",
+            "Rocking the pedal: `mode: pedal` and a track automation `{ \"target\": \"effects[0]\", \"param\": \"position\", \"shape\": \"points\", \"points\": [[0, 0.05], [0.45, 0.95], [1, 0.05], ...] }` - heel on the beat, toe on the off-beat for funk; one slow push through each long note for a singing lead.",
+            "Funk rhythm needs muted strokes between the chords: `\"articulation\": \"dead\"` notes on a `yinse:pluck/...-di` guitar, sixteenth notes, a clean amp.",
+            "Without `model` the sweep is 400 Hz - 2.2 kHz with a 12 dB peak: the usual figures for the classic pedals, not measured from one. `\"model\": \"yinse:pedal/<owner>/<name>\"` takes the range and peak of a pedal in the yinse library (`muser yinse search pedal`; see [../yinse.md](../yinse.md)).",
+        ],
+    },
+    "cabinet": {
+        "presets": [
+            ("A distortion pedal into a 4x12 of the yinse library", {"type": "cabinet", "ir": "yinse:cabinet/cloudbeer/stack-4x12"}),
+            ("An impulse response file of your own", {"type": "cabinet", "ir": "~/irs/4x12.wav"}),
+        ],
+        "tips": [
+            "Turn the amp's own cabinet off (`\"cabinet\": \"none\"` on `amp` / `distortion`) and put this after it; two cabinets in a row are dull and boxy.",
+            "`\"ir\": \"yinse:cabinet/<owner>/<name>\"` is a cabinet of the yinse library (`muser yinse search cabinet`, see [../yinse.md](../yinse.md)): the same cabinets an `amp` uses, as an effect of their own - after a `distortion` pedal with `\"cabinet\": \"none\"`, or to put another cabinet behind an amp.",
+            "muser ships no impulse response files. Use files whose licence allows it; $MUSER_IR_PATH names the folder(s) they are looked up in.",
+            "A wav response is resampled to the render's rate, its leading silence removed, cut at 0.5 s and scaled to keep the loudness (white noise is as loud after as before).",
+        ],
+    },
     "granular_delay": {
         "presets": [
             ("Shimmer (clouds an octave up)", {"type": "granular_delay", "pitch_semitones": 12, "feedback": 0.5, "mix": 0.4}),
@@ -326,6 +367,75 @@ EFFECT_EXTRA = {
         ],
     },
 }
+
+
+YINSE_PAGE = """# The yinse library: instruments and effect models installed on demand
+
+> This page is written by `scripts/gen_skills.py`.
+
+muser has the algorithms; **the measured data is in a separate library, muser-yinse** (github.com/claw-works/muser-yinse): instruments extracted from
+recordings, and the models of amps, cabinets and pedals. Nothing of it is bundled with muser. A project names what it uses as `yinse:…`,
+and you install what the project needs. Files are small JSON tables (no audio), a few KB to a few hundred KB.
+
+| What | Written as | Where |
+|---|---|---|
+| An instrument: struck, plucked, blown, bowed, a drum kit | `"instrument": "yinse:<family>/<owner>/<name>"`, families `strike` `pluck` `blow` `bow` `kit` (a few have no owner: `yinse:strike/grand-piano`) | a track |
+| An amp model | `{ "type": "amp", "model": "yinse:amp/<owner>/<name>" }` | an `amp` effect |
+| A speaker cabinet | `"cabinet": "yinse:cabinet/<owner>/<name>"` on an `amp`, or `{ "type": "cabinet", "ir": "yinse:cabinet/<owner>/<name>" }` | `amp` / `cabinet` effect |
+| A pedal (the sweep of a wah) | `{ "type": "wah", "model": "yinse:pedal/<owner>/<name>" }` | a `wah` effect |
+
+## Find, install, use
+
+```bash
+muser yinse list                      # what is on this machine (instruments and effect models)
+muser yinse search                    # everything in the library on GitHub
+muser yinse search guitar             # by words: name, description, licence; `amp`, `cabinet`, `pedal`, `kit` narrow it to a kind
+muser yinse search amp --json         # machine-readable
+muser yinse install pluck/freepats/electric-guitar-di
+muser yinse install amp/freepats/clean        # an amp brings its cabinet
+muser instruments yinse:pluck/freepats/electric-guitar-di   # range, techniques, parameters of an installed instrument
+muser yinse remove amp/freepats/clean
+```
+
+`install` puts the files in this machine's library (`~/.config/muser/yinse`, shown by `muser yinse list`). A whole library can also be used
+as a folder: clone the repository and put its path in `MUSER_YINSE_PATH` (several, separated like `PATH`); those are found first.
+`--repo owner/name[@branch]`, a URL or a local folder searches and installs from another library.
+
+## How to work with it
+
+1. **Look before you write.** Never write a `yinse:` name from memory: take it from `muser yinse list` (on this machine) or
+   `muser yinse search <words>` (installable). `search` needs the network; when it fails, use what `list` shows.
+2. **Install what is missing, then write it.** When the sound the song needs is in `search` but not in `list`, run `muser yinse install <name>`
+   and say in one line what you installed.
+3. **A project that names something not installed still renders.** `muser validate` and `muser render` print a WARNING and play a stand-in:
+   a plain built-in instrument of the same kind for a missing instrument, the plain built-in amp / cabinet / wah sweep for a missing effect model.
+   The WARNING for an effect model carries the command (`install it: muser yinse install amp/…`): run it and render again.
+   For an instrument, `muser yinse search <its name>` and install it. Do not leave a stand-in in a finished piece without telling the user.
+4. **Tell the user the licence when it asks for credit.** `install` prints the source and licence; CC-BY ones need the author named when the music is published.
+5. **Measured or not.** Effect models are marked `measured` / `not measured` in `search` and `list`: measured ones were fitted to recordings
+   (what against is in the `meta.json` beside the file), the others are the usual figures for that kind of gear. Prefer a measured one when both fit.
+
+## A guitar chain from the library
+
+```json
+{ "name": "rhythm guitar", "instrument": "yinse:pluck/freepats/electric-guitar-di", "instrument_params": { "strum": 9 },
+  "effects": [
+    { "type": "gate", "threshold_db": -50 },
+    { "type": "amp", "model": "yinse:amp/cloudbeer/crunch", "gain": 6 },
+    { "type": "reverb", "mix": 0.1 }
+  ] }
+```
+
+`muser yinse install pluck/freepats/electric-guitar-di` and `muser yinse install amp/cloudbeer/crunch` make it play as written.
+The effects themselves are described in [effects/amp.md](effects/amp.md), [effects/cabinet.md](effects/cabinet.md), [effects/wah.md](effects/wah.md).
+
+## Making your own
+
+- An instrument from recordings: `muser yinse extract` (see [instruments/yinse-extract.md](instruments/yinse-extract.md)).
+- An effect model is a small JSON file (an amp: its stages, drive range, input filters, tone circuit, voicing bands and cabinet; a cabinet: a list of filters;
+  a wah: its sweep and peak). The formats are in the library's `docs/effects.md`. Install a file of your own with
+  `muser yinse install my-amp.yinse.json --as amp/<you>/<name>`, or name it directly: `"model": "yinse:/path/to/my-amp.yinse.json"`.
+"""
 
 
 def fmt_num(v):
@@ -460,6 +570,7 @@ FAMILY_PAGES = {
         "`yinse.pluck.electric_guitar*` strum by themselves: write the chord's notes at the same start and set `strum` (ms between strings); downstrokes fall on the beat and the eighths, upstrokes on the off-beats.",
         "**Electric guitar into an amp**: `yinse.pluck.electric_guitar` (humbucker, bridge) is made for distortion: put `{ \"type\": \"distortion\", \"mode\": \"distortion\", \"drive_db\": 24-30, \"cabinet\": \"guitar\" }` after it (or a guitar amp plugin). "
         "Play power chords (root + fifth + octave); thirds turn muddy under heavy drive. Its long sustain is what makes held notes and leads sing.",
+        "**A direct guitar and an amp from the yinse library** sound closer to a recorded guitar: `yinse:pluck/freepats/electric-guitar-di` (or `yinse:pluck/karoryfer/emily-guitar-di`) + `{ \"type\": \"amp\", \"model\": \"yinse:amp/cloudbeer/crunch\", \"gain\": 6 }`. Neither is bundled: `muser yinse install pluck/freepats/electric-guitar-di`, `muser yinse install amp/cloudbeer/crunch` (see [../yinse.md](../yinse.md), [../effects/amp.md](../effects/amp.md)).",
         "`yinse.pluck.electric_guitar_clean` has a clean amp and speaker built in (`amp`, 1 by default): use it as it is, with chorus / delay / reverb after it. Set `\"amp\": 0` for the bare pickup signal when a `distortion` effect or an amp plugin follows; set `\"amp\": 1` on `yinse.pluck.electric_guitar` for a clean humbucker.",
         "Every note is placed on a string and fret (the lowest fret that reaches it), so the same pickup hears each note a little differently, the wound strings (E A D) are darker than the plain ones and fretted notes ring a little shorter: lines sound less like one sample moved up and down.",
         "**Palm mute per note**: `\"mute\": true` on a note gives the tight, dark chug of rock and metal riffs; mix muted single notes and open power chords. The track's `mute` sets how tight.",
@@ -1842,6 +1953,8 @@ def main():
         f.write(sfz_page())
     with open(os.path.join(OUT, "instruments", "yinse-extract.md"), "w") as f:
         f.write(YINSE_EXTRACT_PAGE)
+    with open(os.path.join(OUT, "yinse.md"), "w") as f:
+        f.write(YINSE_PAGE)
     with open(os.path.join(OUT, "automation.md"), "w") as f:
         f.write(automation_page())
     with open(os.path.join(OUT, "plugins.md"), "w") as f:

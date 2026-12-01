@@ -2,9 +2,9 @@
 
 # Effect: amp
 
-Guitar amplifier: preamp (where the distortion comes from), tone knobs, power amp and speaker cabinet, with an amp's own knobs (0-10, 5 is noon). From a clean combo to a high-gain stack; loudness is compensated, so more gain is more dirt, not more volume.
+Guitar amplifier: preamp (where the distortion comes from), tone knobs, power amp and speaker cabinet, with an amp's own knobs (0-10, 5 is noon). Which amp it is - how many stages, its voicing, its cabinet - is a model from the yinse library; loudness is compensated, so more gain is more dirt, not more volume.
 
-**Where to put it**: After a direct (DI) electric guitar or bass: yinse:pluck/freepats/electric-guitar-di + { "type": "amp", "model": "crunch", "gain": 6 }. It replaces `distortion` + cabinet on a guitar; put delay, chorus and reverb after it, a compressor or an overdrive (`distortion`, mode overdrive, cabinet none) before it.
+**Where to put it**: After a direct (DI) electric guitar or bass: yinse:pluck/freepats/electric-guitar-di + { "type": "amp", "model": "yinse:amp/cloudbeer/crunch", "gain": 6 }. "model" is an amp in the yinse library (`muser yinse search amp` lists them, `muser yinse install amp/<owner>/<name>` installs one; in the main library: yinse:amp/freepats/clean, yinse:amp/cloudbeer/crunch, yinse:amp/cloudbeer/lead, yinse:amp/freepats/metal, yinse:amp/cloudbeer/bass); without it, a plain amp with no voicing of its own. "cabinet": "auto" (the model's own, the default), "none" (something else follows), or a cabinet of the library (yinse:cabinet/<owner>/<name>). Put delay, chorus and reverb after it, a compressor, a gate or a wah before it.
 
 Latest parameters: `muser effects amp` (MCP: `describe_effect`)
 
@@ -12,9 +12,7 @@ Latest parameters: `muser effects amp` (MCP: `describe_effect`)
 
 | Parameter | Default | Range | Description |
 |---|---|---|---|
-| `model` | `clean` | `clean` / `crunch` / `lead` / `metal` / `bass` | bass: a bass amp (lows kept down to 30 Hz, the bass cabinet), for bass guitar; the others are guitar amps. clean: one gentle stage and a scooped tone circuit, measured on a clean combo (the same takes recorded direct and through the amp); crunch: two stages, a mid push, the rock rhythm sound; lead: three stages, thick mids, long sustain; metal: four stages, tight lows and scooped mids |
-| `cabinet` | `auto` | `auto` / `combo` / `stack` / `bass` / `none` | Speaker cabinet: auto picks the model's own (clean: combo, the others: stack); combo: an open 1x12 as measured (nothing under 80 Hz, a bump at 125 Hz, steep roll-off above 5.5 kHz); stack: a closed 4x12 (tighter low bump, low-mids eased, roll-off above 6 kHz); bass: for bass guitar; none: no cabinet (for a cabinet plugin or impulse after it) |
-| `gain` | 5 | 0 – 10 | Preamp gain: how hard the preamp is driven. clean: 0-5 clean, 8+ breaks up on hard strokes; crunch: 3 edge of breakup, 7 classic rock; lead / metal: 5 is already saturated |
+| `gain` | 5 | 0 – 10 | Preamp gain: how hard the preamp is driven. On a clean model 0-5 is clean and 8+ breaks up on hard strokes; on a crunch model 3 is the edge of breakup, 7 classic rock; on lead / metal models 5 is already saturated |
 | `bass` | 5 | 0 – 10 | Bass knob (2 dB a step around the model's own voicing) |
 | `mid` | 5 | 0 – 10 | Mid knob. Lower scoops the middle (clean sparkle, metal rhythm); higher cuts through a mix (leads) |
 | `treble` | 5 | 0 – 10 | Treble knob |
@@ -26,7 +24,7 @@ All parameters can be omitted and take their default when omitted; when a value 
 ## Minimal example
 
 ```json
-{ "type": "amp", "model": "crunch", "gain": 6, "mid": 6 }
+{ "type": "amp", "model": "yinse:amp/cloudbeer/crunch", "gain": 6, "mid": 6 }
 ```
 
 ## Scenario presets
@@ -34,43 +32,45 @@ All parameters can be omitted and take their default when omitted; when a value 
 - Clean, glassy (arpeggios, funk, pop)
 
   ```json
-  {"type": "amp", "model": "clean", "gain": 4}
+  {"type": "amp", "model": "yinse:amp/freepats/clean", "gain": 4}
   ```
 
 - Clean that breaks up when hit hard (blues)
 
   ```json
-  {"type": "amp", "model": "clean", "gain": 8, "mid": 6}
+  {"type": "amp", "model": "yinse:amp/freepats/clean", "gain": 8, "mid": 6}
   ```
 
 - Crunch rhythm (classic rock)
 
   ```json
-  {"type": "amp", "model": "crunch", "gain": 6}
+  {"type": "amp", "model": "yinse:amp/cloudbeer/crunch", "gain": 6}
   ```
 
 - Singing lead
 
   ```json
-  {"type": "amp", "model": "lead", "gain": 6, "mid": 7, "treble": 4}
+  {"type": "amp", "model": "yinse:amp/cloudbeer/lead", "gain": 6, "mid": 7, "treble": 4}
   ```
 
 - Metal rhythm (tight, scooped)
 
   ```json
-  {"type": "amp", "model": "metal", "gain": 6, "bass": 6, "mid": 3}
+  {"type": "amp", "model": "yinse:amp/freepats/metal", "gain": 6, "bass": 6, "mid": 3}
   ```
 
 - Bass amp, a little grit
 
   ```json
-  {"type": "amp", "model": "bass", "gain": 7}
+  {"type": "amp", "model": "yinse:amp/cloudbeer/bass", "gain": 7}
   ```
 
 ## Tips and common mistakes
 
+- **The amp models are not in muser: they are data in the yinse library** (see [../yinse.md](../yinse.md)). `muser yinse list` shows the ones on this machine, `muser yinse search amp` the ones that can be installed, `muser yinse install amp/<owner>/<name>` installs one together with its cabinet. In the main library: `yinse:amp/freepats/clean` (clean combo), `yinse:amp/cloudbeer/crunch` (rock rhythm), `yinse:amp/cloudbeer/lead` (lead), `yinse:amp/freepats/metal` (high gain), `yinse:amp/cloudbeer/bass` (bass amp); cabinets `yinse:cabinet/freepats/combo-1x12`, `yinse:cabinet/cloudbeer/stack-4x12`, `yinse:cabinet/cloudbeer/bass`.
+- A model that is not installed does not stop the render: the plain built-in amp plays (one soft stage, no voicing) and a WARNING names the model and the install command. Run it and render again. Without `model` you get that plain amp on purpose.
 - Feed it a direct guitar: `yinse:pluck/freepats/electric-guitar-di` (bridge pickup, bright) or `yinse:pluck/karoryfer/emily-guitar-di` (flatwounds, both pickups, dark), or the built-in `yinse.pluck.electric_guitar` (its own amp is off).
 - Do not put it after `yinse.pluck.electric_guitar_clean` or a `distortion` with a cabinet: that is two cabinets.
-- Order on a guitar track: compressor / overdrive pedal -> amp -> chorus / delay / reverb. For a tighter metal rhythm put `{ "type": "distortion", "mode": "overdrive", "drive_db": 6, "cabinet": "none" }` before a `metal` amp.
-- The clean model's tone circuit and the combo cabinet were measured (the same takes recorded direct and through a clean amp). The crunch, lead and metal models and the stack cabinet follow the usual build of such amps and were not measured against one.
+- Order on a guitar track: compressor / overdrive pedal -> amp -> chorus / delay / reverb. For a tighter metal rhythm put `{ "type": "distortion", "mode": "overdrive", "drive_db": 6, "cabinet": "none" }` before a high-gain model.
+- Each model says what it is based on (`muser yinse search amp` marks them measured / not measured; the `meta.json` beside the file has the basis): the clean model and the combo cabinet were measured from the same takes recorded direct and through a clean amp; the lead and metal voicings were fitted to recordings; the crunch and bass models and the 4x12 and bass cabinets are the usual figures.
 - Loudness is compensated: turn `gain` for the amount of dirt, `output_db` or the track's `gain_db` for the level.

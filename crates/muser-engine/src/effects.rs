@@ -25,6 +25,9 @@ pub enum EffectError {
     PluginLoad { path: String, detail: String },
     #[error("unknown EQ filter shape '{0}' (available: lowpass/highpass/bandpass/notch/allpass/peak/low_shelf/high_shelf）")]
     UnknownEqShape(String),
+    /// 音色库里的效果器数据读不了（文件坏了、不是这一类），或脉冲响应文件读不了。
+    #[error("{0}")]
+    Library(String),
 }
 
 /// 一个已就绪、可在运行中改参数的效果器。
@@ -52,6 +55,9 @@ pub enum Fx {
     Tape(TapeSaturation<f32>),
     Distortion(crate::distortion::Distortion),
     Amp(crate::amp::Amp),
+    Gate(manguebyte::dsp::NoiseGate<f32>),
+    Wah(crate::pedals::Wah),
+    Cabinet(crate::pedals::Cabinet),
     Vocoder(MakeupVocoder),
     GranularDelay(GranularDelay<f32>),
     FormantFilter(FormantFilter<f32>),
@@ -83,6 +89,9 @@ impl Fx {
             Fx::Tape(p) => p,
             Fx::Distortion(p) => p,
             Fx::Amp(p) => p,
+            Fx::Gate(p) => p,
+            Fx::Wah(p) => p,
+            Fx::Cabinet(p) => p,
             Fx::Vocoder(p) => p,
             Fx::GranularDelay(p) => p,
             Fx::FormantFilter(p) => p,
@@ -166,6 +175,13 @@ impl Fx {
             (Fx::Tape(t), "flutter_cents") => t.set_flutter_cents(v),
             (Fx::Tape(t), "mix") => t.set_mix(v),
             (Fx::Amp(a), name) => a.set(name, v),
+            (Fx::Gate(g), "threshold_db") => g.set_threshold_db(v),
+            (Fx::Gate(g), "attack_ms") => g.set_attack_ms(v),
+            (Fx::Gate(g), "hold_ms") => g.set_hold_ms(v),
+            (Fx::Gate(g), "release_ms") => g.set_release_ms(v),
+            (Fx::Gate(g), "floor_db") => g.set_floor_db(v),
+            (Fx::Wah(w), name) => w.set(name, v),
+            (Fx::Cabinet(c), name) => c.set(name, v),
             (Fx::Distortion(d), "drive_db") => d.set_drive_db(v),
             (Fx::Distortion(d), "tone_hz") => d.set_tone_hz(v),
             (Fx::Distortion(d), "low_cut_hz") => d.set_low_cut_hz(v),
@@ -288,12 +304,22 @@ fn build_one(effect: &Effect, spec: &ProcessSpec) -> Result<Fx, EffectError> {
                 .with_flutter_cents(*flutter_cents)
                 .with_mix(*mix),
         ),
-        Effect::Amp { model, cabinet, gain, bass, mid, treble, presence, output_db } => Fx::Amp(crate::amp::Amp::new(
-            model,
-            cabinet,
-            crate::amp::Knobs { gain: *gain, bass: *bass, mid: *mid, treble: *treble, presence: *presence },
-            *output_db,
-        )),
+        Effect::Amp { model, cabinet, gain, bass, mid, treble, presence, output_db } => Fx::Amp(
+            crate::amp::Amp::new(model, cabinet, crate::amp::Knobs { gain: *gain, bass: *bass, mid: *mid, treble: *treble, presence: *presence }, *output_db)
+                .map_err(EffectError::Library)?,
+        ),
+        Effect::Gate { threshold_db, attack_ms, hold_ms, release_ms, floor_db } => Fx::Gate(
+            manguebyte::dsp::NoiseGate::new()
+                .with_threshold_db(*threshold_db)
+                .with_attack_ms(*attack_ms)
+                .with_hold_ms(*hold_ms)
+                .with_release_ms(*release_ms)
+                .with_floor_db(*floor_db),
+        ),
+        Effect::Wah { model, mode, position, rate_hz, sensitivity, q, mix } => {
+            Fx::Wah(crate::pedals::Wah::new(model, mode, *position, *rate_hz, *sensitivity, *q, *mix).map_err(EffectError::Library)?)
+        }
+        Effect::Cabinet { ir, gain_db, mix } => Fx::Cabinet(crate::pedals::Cabinet::new(ir, *gain_db, *mix, spec).map_err(EffectError::Library)?),
         Effect::Distortion { mode, drive_db, tone_hz, low_cut_hz, cabinet, output_db, mix } => {
             Fx::Distortion(crate::distortion::Distortion::new(mode, *drive_db, *tone_hz, *low_cut_hz, cabinet, *output_db, *mix))
         }

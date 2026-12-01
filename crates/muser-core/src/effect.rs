@@ -329,10 +329,10 @@ pub enum Effect {
     },
     /// 吉他音箱：前级（失真从这儿来）、音色旋钮、后级、箱体；旋钮 0 – 10，5 是正中。
     Amp {
-        /// 机型：`clean` `crunch` `lead` `metal` `bass`
-        #[serde(default = "default_amp_model")]
+        /// 机型：音色库里的一台音箱（`yinse:amp/<作者>/<名>`）；不写是引擎里朴素的那一台
+        #[serde(default)]
         model: String,
-        /// 箱体：`auto`（机型自己的）`combo` `stack` `bass` `none`
+        /// 箱体：`auto`（机型自己的）、`none`、音色库里的一只（`yinse:cabinet/<作者>/<名>`）
         #[serde(default = "default_amp_cabinet")]
         cabinet: String,
         /// 前级增益
@@ -449,6 +449,53 @@ pub enum Effect {
         #[serde(default = "default_formant_filter_mix")]
         mix: f64,
     },
+    /// 噪声门：低于门限就关上（音箱前面：不弹的时候没有嘶声、嗡声）。
+    Gate {
+        #[serde(default = "default_gate_threshold_db")]
+        threshold_db: f64,
+        #[serde(default = "default_gate_attack_ms")]
+        attack_ms: f64,
+        #[serde(default = "default_gate_hold_ms")]
+        hold_ms: f64,
+        #[serde(default = "default_gate_release_ms")]
+        release_ms: f64,
+        /// 关上以后还剩多少（dB）：-80 全关；-20 只压低
+        #[serde(default = "default_gate_floor_db")]
+        floor_db: f64,
+    },
+    /// 哇音踏板：一个很尖的带通，中心频率在 400 Hz – 2.2 kHz 之间走。
+    Wah {
+        /// 哪一块踏板：音色库里的（`yinse:pedal/<作者>/<名>`：它从多少赫兹扫到多少赫兹、峰多高）；不写是 400 Hz – 2.2 kHz
+        #[serde(default)]
+        model: String,
+        /// 怎么走：`pedal`（`position` 说了算，可以写自动化）`auto`（弹得响就往上）`lfo`（自己来回）
+        #[serde(default = "default_wah_mode")]
+        mode: String,
+        /// 踏板位置：0 脚跟（闷）– 1 脚尖（尖）
+        #[serde(default = "default_half")]
+        position: f64,
+        /// `lfo`：每秒来回几次
+        #[serde(default = "default_wah_rate_hz")]
+        rate_hz: f64,
+        /// `auto`：弹多响能把它推到头
+        #[serde(default = "default_wah_sensitivity")]
+        sensitivity: f64,
+        /// 峰有多尖
+        #[serde(default = "default_wah_q")]
+        q: f64,
+        #[serde(default = "default_one")]
+        mix: f64,
+    },
+    /// 箱体的脉冲响应：把一条录下来的箱体响应（wav）卷上去。
+    Cabinet {
+        /// 音色库里的一只箱体（`yinse:cabinet/<作者>/<名>`），或一个脉冲响应文件（wav）：绝对路径、`~/…`、相对当前目录、`$MUSER_IR_PATH` 下面的
+        #[serde(default)]
+        ir: String,
+        #[serde(default)]
+        gain_db: f64,
+        #[serde(default = "default_one")]
+        mix: f64,
+    },
 }
 
 // —— 各参数的默认值（选取音乐上常用、安全的起点）——
@@ -542,9 +589,6 @@ fn default_multiband_compressor_mid_db() -> f64 {
 fn default_multiband_compressor_high_db() -> f64 {
     0.0
 }
-fn default_amp_model() -> String {
-    "clean".into()
-}
 fn default_amp_cabinet() -> String {
     "auto".into()
 }
@@ -583,6 +627,36 @@ fn default_tape_flutter_cents() -> f64 {
 }
 fn default_tape_mix() -> f64 {
     1.0
+}
+fn default_half() -> f64 {
+    0.5
+}
+fn default_gate_threshold_db() -> f64 {
+    -50.0
+}
+fn default_gate_attack_ms() -> f64 {
+    1.0
+}
+fn default_gate_hold_ms() -> f64 {
+    50.0
+}
+fn default_gate_release_ms() -> f64 {
+    100.0
+}
+fn default_gate_floor_db() -> f64 {
+    -80.0
+}
+fn default_wah_mode() -> String {
+    "pedal".into()
+}
+fn default_wah_rate_hz() -> f64 {
+    2.0
+}
+fn default_wah_sensitivity() -> f64 {
+    0.7
+}
+fn default_wah_q() -> f64 {
+    6.0
 }
 fn default_vocoder_bands() -> f64 {
     16.0
@@ -997,21 +1071,57 @@ pub static EFFECT_SPECS: &[EffectSpec] = &[
     },
     EffectSpec {
         name: "amp",
-        summary: "Guitar amplifier: preamp (where the distortion comes from), tone knobs, power amp and speaker cabinet, with an amp's own knobs (0-10, 5 is noon). From a clean combo to a high-gain stack; loudness is compensated, so more gain is more dirt, not more volume.",
-        placement: "After a direct (DI) electric guitar or bass: yinse:pluck/freepats/electric-guitar-di + { \"type\": \"amp\", \"model\": \"crunch\", \"gain\": 6 }. It replaces `distortion` + cabinet on a guitar; put delay, chorus and reverb after it, a compressor or an overdrive (`distortion`, mode overdrive, cabinet none) before it.",
+        summary: "Guitar amplifier: preamp (where the distortion comes from), tone knobs, power amp and speaker cabinet, with an amp's own knobs (0-10, 5 is noon). Which amp it is - how many stages, its voicing, its cabinet - is a model from the yinse library; loudness is compensated, so more gain is more dirt, not more volume.",
+        placement: "After a direct (DI) electric guitar or bass: yinse:pluck/freepats/electric-guitar-di + { \"type\": \"amp\", \"model\": \"yinse:amp/cloudbeer/crunch\", \"gain\": 6 }. \"model\" is an amp in the yinse library (`muser yinse search amp` lists them, `muser yinse install amp/<owner>/<name>` installs one; in the main library: yinse:amp/freepats/clean, yinse:amp/cloudbeer/crunch, yinse:amp/cloudbeer/lead, yinse:amp/freepats/metal, yinse:amp/cloudbeer/bass); without it, a plain amp with no voicing of its own. \"cabinet\": \"auto\" (the model's own, the default), \"none\" (something else follows), or a cabinet of the library (yinse:cabinet/<owner>/<name>). Put delay, chorus and reverb after it, a compressor, a gate or a wah before it.",
         params: &[
-            p("gain", 0.0, 10.0, 5.0, "", "Preamp gain: how hard the preamp is driven. clean: 0-5 clean, 8+ breaks up on hard strokes; crunch: 3 edge of breakup, 7 classic rock; lead / metal: 5 is already saturated"),
+            p("gain", 0.0, 10.0, 5.0, "", "Preamp gain: how hard the preamp is driven. On a clean model 0-5 is clean and 8+ breaks up on hard strokes; on a crunch model 3 is the edge of breakup, 7 classic rock; on lead / metal models 5 is already saturated"),
             p("bass", 0.0, 10.0, 5.0, "", "Bass knob (2 dB a step around the model's own voicing)"),
             p("mid", 0.0, 10.0, 5.0, "", "Mid knob. Lower scoops the middle (clean sparkle, metal rhythm); higher cuts through a mix (leads)"),
             p("treble", 0.0, 10.0, 5.0, "", "Treble knob"),
             p("presence", 0.0, 10.0, 5.0, "", "Presence: the bite around 3 kHz added in the power amp"),
             p("output_db", -24.0, 12.0, 0.0, "dB", "Output level after the automatic loudness compensation"),
         ],
-        choices: &[
-            ChoiceSpec { name: "model", choices: &["clean", "crunch", "lead", "metal", "bass"], default: "clean", description: "bass: a bass amp (lows kept down to 30 Hz, the bass cabinet), for bass guitar; the others are guitar amps. clean: one gentle stage and a scooped tone circuit, measured on a clean combo (the same takes recorded direct and through the amp); crunch: two stages, a mid push, the rock rhythm sound; lead: three stages, thick mids, long sustain; metal: four stages, tight lows and scooped mids" },
-            ChoiceSpec { name: "cabinet", choices: &["auto", "combo", "stack", "bass", "none"], default: "auto", description: "Speaker cabinet: auto picks the model's own (clean: combo, the others: stack); combo: an open 1x12 as measured (nothing under 80 Hz, a bump at 125 Hz, steep roll-off above 5.5 kHz); stack: a closed 4x12 (tighter low bump, low-mids eased, roll-off above 6 kHz); bass: for bass guitar; none: no cabinet (for a cabinet plugin or impulse after it)" },
+        choices: &[],
+        example: r#"{ "type": "amp", "model": "yinse:amp/cloudbeer/crunch", "gain": 6, "mid": 6 }"#,
+    },
+    EffectSpec {
+        name: "gate",
+        summary: "Noise gate: closes when the signal falls below the threshold, so nothing comes through between the notes.",
+        placement: "Before a high-gain amp or distortion (which raise hiss and hum by tens of dB between notes): [gate, amp]. Also on a drum mic to cut the spill between hits. Set the threshold just above the noise: too high and it bites the tails of notes off.",
+        params: &[
+            p("threshold_db", -90.0, 0.0, -50.0, "dB", "Level below which the gate closes. -60 to -45 for a clean guitar signal before an amp; -35 to -25 on a drum"),
+            p("attack_ms", 0.05, 50.0, 1.0, "ms", "How fast it opens; keep it short or the pick attack is lost"),
+            p("hold_ms", 0.0, 1000.0, 50.0, "ms", "How long it stays open after the level falls below the threshold"),
+            p("release_ms", 1.0, 3000.0, 100.0, "ms", "How fast it closes. 50-150 tight (metal stops); 300+ lets a note fade out"),
+            p("floor_db", -100.0, 0.0, -80.0, "dB", "What is left when it is closed: -80 silence; -20 only turns the noise down, less abrupt"),
         ],
-        example: r#"{ "type": "amp", "model": "crunch", "gain": 6, "mid": 6 }"#,
+        choices: &[],
+        example: r#"{ "type": "gate", "threshold_db": -50, "release_ms": 80 }"#,
+    },
+    EffectSpec {
+        name: "wah",
+        summary: "Wah pedal: a sharp resonant peak whose frequency moves up and down (400 Hz to 2.2 kHz, or the range of a pedal from the yinse library) - rocked by the foot, by how hard you play, or by itself.",
+        placement: "Before the amp ([wah, amp]) for the classic vocal lead and funk rhythm; after it for a more synthetic sweep. `pedal` with an automation on effects[i].position plays it like a foot (down on the beat); a fixed position is the 'cocked wah' mid-range honk. \"model\": \"yinse:pedal/<owner>/<name>\" takes the sweep range and peak height of a pedal in the yinse library (`muser yinse search pedal`).",
+        params: &[
+            p("position", 0.0, 1.0, 0.5, "", "Pedal position: 0 heel (dark, 400 Hz), 1 toe (bright, 2.2 kHz). In auto and lfo modes it is where the sweep starts"),
+            p("rate_hz", 0.05, 12.0, 2.0, "Hz", "lfo mode: sweeps per second"),
+            p("sensitivity", 0.0, 1.0, 0.7, "", "auto mode: how easily playing harder opens it"),
+            p("q", 1.0, 12.0, 6.0, "", "Sharpness of the peak. 3-4 mild; 6-8 a classic wah; 10+ whistling"),
+            p("mix", 0.0, 1.0, 1.0, "", "Dry/wet mix"),
+        ],
+        choices: &[ChoiceSpec { name: "mode", choices: &["pedal", "auto", "lfo"], default: "pedal", description: "pedal: `position` sets it (automate it to rock the pedal); auto: an envelope follower - a hard stroke sweeps it up and it falls back as the note dies (funk 'quack'); lfo: sweeps up and down by itself at rate_hz" }],
+        example: r#"{ "type": "wah", "mode": "auto", "sensitivity": 0.8 }"#,
+    },
+    EffectSpec {
+        name: "cabinet",
+        summary: "Speaker cabinet on its own: a cabinet of the yinse library, or an impulse response (a wav file you provide) convolved with the signal.",
+        placement: "After an amp with its own cabinet off, or after a distortion pedal: [{ \"type\": \"amp\", \"model\": \"yinse:amp/cloudbeer/lead\", \"cabinet\": \"none\" }, { \"type\": \"cabinet\", \"ir\": \"yinse:cabinet/cloudbeer/stack-4x12\" }]. \"ir\" is a cabinet of the yinse library (`muser yinse search cabinet`), or a wav file: an absolute path, ~/..., relative to the working directory, or a file under $MUSER_IR_PATH (responses longer than 0.5 s are cut there; muser ships no wav responses: use ones whose licence lets you).",
+        params: &[
+            p("gain_db", -24.0, 24.0, 0.0, "dB", "Output level (the response is first scaled to keep the loudness of the signal)"),
+            p("mix", 0.0, 1.0, 1.0, "", "Dry/wet mix"),
+        ],
+        choices: &[],
+        example: r#"{ "type": "cabinet", "ir": "yinse:cabinet/cloudbeer/stack-4x12" }"#,
     },
     EffectSpec {
         name: "distortion",
@@ -1120,6 +1230,9 @@ impl Effect {
             Effect::Vocoder { .. } => "vocoder",
             Effect::GranularDelay { .. } => "granular_delay",
             Effect::FormantFilter { .. } => "formant_filter",
+            Effect::Gate { .. } => "gate",
+            Effect::Wah { .. } => "wah",
+            Effect::Cabinet { .. } => "cabinet",
         }
     }
 
@@ -1204,6 +1317,13 @@ impl Effect {
                 ("mix", mix),
             ],
             Effect::FormantFilter { vowel, shift, gain_db, mix, .. } => vec![("vowel", vowel), ("shift", shift), ("gain_db", gain_db), ("mix", mix)],
+            Effect::Gate { threshold_db, attack_ms, hold_ms, release_ms, floor_db } => {
+                vec![("threshold_db", threshold_db), ("attack_ms", attack_ms), ("hold_ms", hold_ms), ("release_ms", release_ms), ("floor_db", floor_db)]
+            }
+            Effect::Wah { position, rate_hz, sensitivity, q, mix, .. } => {
+                vec![("position", position), ("rate_hz", rate_hz), ("sensitivity", sensitivity), ("q", q), ("mix", mix)]
+            }
+            Effect::Cabinet { gain_db, mix, .. } => vec![("gain_db", gain_db), ("mix", mix)],
             Effect::Plugin { .. } => Vec::new(),
         }
     }
@@ -1232,10 +1352,17 @@ impl Effect {
                 }
             }
             Effect::Amp { model, cabinet, .. } => {
-                for (cs, v) in spec.choices.iter().zip([model, cabinet]) {
-                    if !cs.choices.contains(&v.trim().to_ascii_lowercase().as_str()) {
-                        return Err(format!("amp.{} = '{v}' is invalid; choose one of: {}", cs.name, cs.choices.join(" / ")));
-                    }
+                let m = model.trim();
+                if !m.is_empty() && !m.starts_with("yinse:") {
+                    return Err(format!(
+                        "amp.model = '{model}' is invalid: amp models are in the yinse library, write \"yinse:amp/<owner>/<name>\" (see `muser yinse search amp`; in the main library: yinse:amp/freepats/clean, yinse:amp/cloudbeer/crunch, yinse:amp/cloudbeer/lead, yinse:amp/freepats/metal, yinse:amp/cloudbeer/bass), or leave it out for the plain built-in amp"
+                    ));
+                }
+                let c = cabinet.trim();
+                if !(c.eq_ignore_ascii_case("auto") || c.eq_ignore_ascii_case("none") || c.starts_with("yinse:")) {
+                    return Err(format!(
+                        "amp.cabinet = '{cabinet}' is invalid: write \"auto\" (the model's own), \"none\", or a cabinet of the yinse library, \"yinse:cabinet/<owner>/<name>\" (see `muser yinse search cabinet`)"
+                    ));
                 }
             }
             Effect::Distortion { mode, cabinet, .. } => {
@@ -1256,6 +1383,18 @@ impl Effect {
             }
             Effect::Compressor { .. } | Effect::Vocoder { .. } if self.sidechain().is_some_and(|s| s.trim().is_empty()) => {
                 return Err(format!("{name}.sidechain must not be an empty string"));
+            }
+            Effect::Wah { model, .. } if !model.trim().is_empty() && !model.trim().starts_with("yinse:") => {
+                return Err(format!("wah.model = '{model}' is invalid: write a pedal of the yinse library, \"yinse:pedal/<owner>/<name>\" (see `muser yinse search pedal`), or leave it out"));
+            }
+            Effect::Wah { mode, .. } => {
+                let cs = &spec.choices[0];
+                if !cs.choices.contains(&mode.trim().to_ascii_lowercase().as_str()) {
+                    return Err(format!("wah.mode = '{mode}' is invalid; choose one of: {}", cs.choices.join(" / ")));
+                }
+            }
+            Effect::Cabinet { ir, .. } if ir.trim().is_empty() => {
+                return Err("cabinet.ir must not be empty: the path of an impulse response wav".to_string());
             }
             Effect::Plugin { path, .. } if path.trim().is_empty() => {
                 return Err("plugin.path must not be empty".to_string());
@@ -1286,8 +1425,8 @@ mod tests {
                 let ps = spec.params.iter().find(|p| p.name == field).unwrap();
                 assert_eq!(value, ps.default, "{}.{} 默认值不一致", spec.name, field);
             }
-            // 声码器必须写调制信号（sidechain），最小 JSON 校验不过；示例里有。
-            if spec.name != "vocoder" {
+            // 声码器必须写调制信号（sidechain），最小 JSON 校验不过；示例里有。箱体必须写脉冲响应文件，同理。
+            if spec.name != "vocoder" && spec.name != "cabinet" {
                 e.validate().unwrap();
             }
             // 示例 JSON 必须能解析并通过校验。
