@@ -187,7 +187,7 @@ const I18N = {
     followOn: name => `${name} now follows the lead; edit the lead and it follows.`, followOff: name => `${name} is on its own again (you edited it).`,
     popMore: "More", popLess: "Less", popMany: n => n + " notes", guideAgain: "Show me around again", guideSkip: "Skip", guideBack: "Back", guideNext: "Next", guideDone: "Start",
     guide: [
-      "Each block is one sung note; the word is written in it. Left to right is time, up is higher. Click a block to hear it. Drag it to move it or change its pitch; drag its right edge to make it longer or shorter.",
+      "Each block is one sung note; the word is written in it. Left to right is time, up is higher. Click a block to hear it sung; press a key of the piano on the left to hear that pitch (drag up and down to run along the keys). Drag it to move it or change its pitch; drag its right edge to make it longer or shorter.",
       "Double-click a block to change its word. Type Chinese characters directly — a whole line at once fills the notes that follow. Double-click empty space to add a note; Delete removes one.",
       "Pick a note and a small window opens beside it: how the voice gets into the note, how it ends, and its vibrato. Each choice is sung right away. \"More\" has the exact amounts.",
       "Choose what you hear while editing. The built-in voice needs no preparing; \"this track's voice\" is the voice set on the track (your own recordings, if it is a voicebank).",
@@ -228,7 +228,7 @@ const I18N = {
     followOn: name => `${name} 现在跟着主旋律走：改主旋律，它跟着变。`, followOff: name => `${name} 改回独立了（你动了它的音符）。`,
     popMore: "更多", popLess: "收起", popMany: n => n + " 个音", guideAgain: "再看一遍怎么用", guideSkip: "跳过", guideBack: "上一步", guideNext: "下一步", guideDone: "开始用",
     guide: [
-      "每个方块是唱的一个音，里面写着唱的字。从左到右是时间，越往上越高。点一下方块就唱出来；拖它：挪位置、改音高；拖右边缘：改长短。",
+      "每个方块是唱的一个音，里面写着唱的字。从左到右是时间，越往上越高。点一下方块就唱出来；按左边的琴键能听到那个音高（按着上下拖，一路响过去）；拖它：挪位置、改音高；拖右边缘：改长短。",
       "双击方块改字。直接打汉字就行——一次打一整句，后面的音符会依次填上。双击空白的地方加一个音符，Delete 删掉。",
       "点中一个音，旁边会出来一个小窗：这个音怎么唱进来、怎么收尾、揉不揉。点一下马上唱给你听。要细调，点“更多”。",
       "这里选编辑时用什么声音听。“内置歌声”不用准备，马上能听；“这条轨的声音”是轨上设的声音（设的是音源的话，就是你自己录的）。",
@@ -401,8 +401,26 @@ function fit() {
 const X = b => GUT + (b - scroll) * pxBeat, Y = p => (hi - p) * ROW;
 const beatAt = x => scroll + (x - GUT) / pxBeat, pitchAt = y => hi - Math.floor(y / ROW);
 
+// ---------- 左边的琴键：按下去听这个音高 ----------
+// 一个像钢琴的音（三角波加一点二次泛音，敲一下慢慢落）：只为听音高，不经过歌声；松开就收
+let keyDown = null, keyVoice = null, keyCtx = null, litKeys = new Set();
+function keyOn(p) {
+  if (p === keyDown) return;
+  keyOff(); keyDown = p;
+  keyCtx = keyCtx || new (window.AudioContext || window.webkitAudioContext)(); if (keyCtx.state === "suspended") keyCtx.resume();
+  const now = keyCtx.currentTime, hz = 440 * Math.pow(2, (p - 69) / 12), out = keyCtx.createGain();
+  out.gain.setValueAtTime(0, now); out.gain.linearRampToValueAtTime(0.28, now + 0.006); out.gain.setTargetAtTime(0.0001, now + 0.02, 0.55);
+  const lp = keyCtx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = Math.min(9000, hz * 6); lp.connect(out); out.connect(keyCtx.destination);
+  const oscs = [["triangle", 1, 1], ["sine", 2, 0.35], ["sine", 3, 0.12]].map(([type, k, a]) => { const o = keyCtx.createOscillator(), g = keyCtx.createGain(); o.type = type; o.frequency.value = hz * k; g.gain.value = a; o.connect(g); g.connect(lp); o.start(now); return o; });
+  keyVoice = { out, oscs }; draw();
+}
+function keyOff() {
+  if (keyVoice) { const now = keyCtx.currentTime, v = keyVoice; v.out.gain.cancelScheduledValues(now); v.out.gain.setTargetAtTime(0.0001, now, 0.05); v.oscs.forEach(o => o.stop(now + 0.4)); keyVoice = null; }
+  if (keyDown !== null) { keyDown = null; draw(); }
+}
 function draw() {
   if (!state) return;
+  litKeys = new Set([...sel].map(i => (notes()[i] || {}).pitch));
   if (Object.keys(follow).length) refollow();
   const bpb = state.beats_per_bar, W = $("roll").clientWidth;
   // 标尺
@@ -414,13 +432,19 @@ function draw() {
   for (let p = lo; p <= hi; p++) {
     const black = labelMode === "num" ? !inScale(p) : [1, 3, 6, 8, 10].includes((p % 12 + 12) % 12);
     g.fillStyle = black ? "#0b0e17" : "#10131e"; g.fillRect(GUT, Y(p), W, ROW - 1);
-    g.fillStyle = black ? "#60687c" : "#929aae"; if (labelMode === "num") {      // 简谱：数字，高八度的点在上、低八度的在下（自己画，字体里的附加点太小）
-      const d = degreeOf(p), txt = (d.sharp ? "#" : "") + (d.deg + 1); g.font = "12px sans-serif"; const tw = g.measureText(txt).width, cx = 30 - tw + tw - g.measureText(String(d.deg + 1)).width / 2;
-      g.fillText(txt, 30 - tw, Y(p) + 13);
+    // 左边是一排琴键（按下去能听到这个音高）：白键通栏，黑键短一截；正在按的那个键、选中的音符所在的键亮起来
+    const ebony = [1, 3, 6, 8, 10].includes((p % 12 + 12) % 12), down = keyDown === p, lit = litKeys.has(p);
+    g.fillStyle = down ? "#72e5c2" : lit ? "#bfeede" : "#d9dde8"; g.fillRect(0, Y(p), GUT - 1, ROW);
+    if (ebony) { g.fillStyle = down ? "#2f9c7f" : lit ? "#2b5a4e" : "#181b26"; g.fillRect(0, Y(p) + 1, Math.round((GUT - 1) * 0.62), ROW - 2); }
+    // 两个白键挨着的地方（E–F、B–C）画一条缝
+    else if (![1, 3, 6, 8, 10].includes(((p + 1) % 12 + 12) % 12)) { g.fillStyle = "#8a90a3"; g.fillRect(0, Y(p), GUT - 1, 1); }
+    g.fillStyle = ebony ? "#aab1c4" : "#3b4257"; if (labelMode === "num") {      // 简谱：数字，高八度的点在上、低八度的在下（自己画，字体里的附加点太小）
+      const d = degreeOf(p), txt = (d.sharp ? "#" : "") + (d.deg + 1); g.font = "12px sans-serif"; const tw = g.measureText(txt).width, cx = (ebony ? 24 : 40) - g.measureText(String(d.deg + 1)).width / 2;
+      g.fillText(txt, (ebony ? 24 : 40) - tw, Y(p) + 13);
       for (let k = 0; k < Math.min(2, Math.abs(d.oct)); k++) { g.beginPath(); g.arc(cx + (Math.abs(d.oct) > 1 ? (k ? 2.2 : -2.2) : 0), d.oct > 0 ? Y(p) + 2 : Y(p) + 15.8, 1.2, 0, 6.3); g.fill(); }
       continue;
     }
-    g.font = "10px ui-monospace, monospace"; g.fillText(pitchName(p), 6, Y(p) + 12);
+    g.font = "10px ui-monospace, monospace"; const nm = pitchName(p); g.fillText(nm, ebony ? 3 : GUT - 4 - g.measureText(nm).width, Y(p) + 13);
   }
   for (let b = Math.floor(scroll); X(b) < W; b++) { if (X(b) < GUT) continue; const bar = Math.abs(b / bpb - Math.round(b / bpb)) < 1e-6; g.fillStyle = bar ? "#394158" : "#1c2132"; g.fillRect(X(b), 0, 1, H); }
   // 分两遍画：先画音符的块，再画字和记号——中间插进音高线，线在块上面、字在线上面（不然线从字上穿过去，字看不清）
@@ -804,7 +828,10 @@ async function sing(n) {
 let drag = null;
 const pos = (e, c) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 $("roll").addEventListener("mousedown", e => {
-  const [x, y] = pos(e, $("roll")); const h = hit(x, y); closeEdit();
+  const [x, y] = pos(e, $("roll"));
+  // 点在左边的琴键上：响这个音高；按着上下拖，一路响过去
+  if (x < GUT) { e.preventDefault(); const p = pitchAt(y); if (p >= lo && p <= hi) keyOn(p); return; }
+  const h = hit(x, y); closeEdit();
   if (!h) { if (!e.shiftKey) sel.clear(); playhead = Math.max(0, q(beatAt(x))); draw(); return; }
   if (e.shiftKey) { sel.has(h.i) ? sel.delete(h.i) : sel.add(h.i); } else if (!sel.has(h.i)) { sel = new Set([h.i]); }
   sing(notes()[h.i]);
@@ -813,7 +840,7 @@ $("roll").addEventListener("mousedown", e => {
 });
 window.addEventListener("mousemove", e => {
   const [x, y] = pos(e, $("roll"));
-  if (!drag) { const h = state && hit(x, y); $("roll").style.cursor = h ? (h.edge ? "ew-resize" : "grab") : "default"; return; }
+  if (!drag) { const h = state && x >= GUT && hit(x, y); $("roll").style.cursor = x < GUT ? "pointer" : h ? (h.edge ? "ew-resize" : "grab") : "default"; return; }
   const db = (x - drag.x) / pxBeat, dp = -Math.round((y - drag.y) / ROW);
   if (Math.abs(x - drag.x) + Math.abs(y - drag.y) > 3) drag.moved = true;
   for (const o of drag.orig) {
@@ -825,9 +852,11 @@ window.addEventListener("mousemove", e => {
   if (drag.moved && where !== drag.heard) { drag.heard = where; sing(lead); }
   draw();
 });
-window.addEventListener("mouseup", () => { endCurve(); const was = drag; if (drag && drag.moved) { undo.push(drag.before); dirty = true; sortNotes(); mapWords(); } drag = null; vdrag = false; if (was && state) draw(); });
+window.addEventListener("mousemove", e => { if (keyDown === null) return; const [, y] = pos(e, $("roll")), p = pitchAt(y); if (p >= lo && p <= hi) keyOn(p); });
+window.addEventListener("mouseup", () => { keyOff(); endCurve(); const was = drag; if (drag && drag.moved) { undo.push(drag.before); dirty = true; sortNotes(); mapWords(); } drag = null; vdrag = false; if (was && state) draw(); });
 $("roll").addEventListener("dblclick", e => {
-  const [x, y] = pos(e, $("roll")); const h = hit(x, y);
+  const [x, y] = pos(e, $("roll")); if (x < GUT) return;        // 琴键上双击不加音符
+  const h = hit(x, y);
   if (h) return openEdit(h.i);
   remember(); const n = { pitch: pitchAt(y), start: Math.max(0, q(beatAt(x))), length: snap() ? Math.max(1, snap()) : 1, velocity: 0.75, lyric: "la" };
   notes().push(n); sel = new Set([notes().length - 1]); sortNotes(); mapWords(); draw(); openEdit([...sel][0]);
