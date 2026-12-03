@@ -4,7 +4,7 @@
 
 Delay/echo: repeats the signal after a set time.
 
-**Where to put it**: Good for lead, chords and vocals; put it before the reverb. Setting time from the tempo keeps it in sync: 60/tempo seconds = one beat.
+**Where to put it**: Good for lead, chords and vocals; put it after the amp and before the reverb. Write the time in beats (time_beats) to keep it in step with the tempo.
 
 Latest parameters: `muser effects delay` (MCP: `describe_effect`)
 
@@ -15,27 +15,36 @@ Latest parameters: `muser effects delay` (MCP: `describe_effect`)
 | `time_seconds` | 0.3 | 0 – 10 s | Echo interval. Set it from the tempo: quarter note = 60/tempo, eighth = 30/tempo, dotted eighth = 45/tempo |
 | `feedback` | 0.35 | 0 – 0.99 | Echo repeats. 0.2 one or two; 0.4-0.5 many; >0.7 builds up for a long time |
 | `mix` | 0.3 | 0 – 1 | Dry/wet mix. 0.2-0.35 normal; >0.5 echoes louder than the original |
+| `time_beats` | 0 | 0 – 16 beats | Echo interval in beats, following the tempo: 1 a quarter note, 0.5 an eighth, 0.75 a dotted eighth (the rock lead echo), 0.333 a triplet. Above 0 it is used instead of time_seconds |
+| `tone_hz` | 20000 | 200 – 20000 Hz | How dark each repeat gets (a low-pass in the loop): 20000 every repeat as bright as the first (digital delay); 2000-4000 a tape or analog echo, repeats sinking into the background |
+| `ping_pong` | 0 | 0 – 1 | Repeats bounce between left and right: 0 off; 1 one left, the next right |
 
 All parameters can be omitted and take their default when omitted; when a value is out of range, `muser validate` reports the exact location.
 
 ## Minimal example
 
 ```json
-{ "type": "delay", "time_seconds": 0.35, "feedback": 0.4, "mix": 0.3 }
+{ "type": "delay", "time_beats": 0.75, "feedback": 0.35, "tone_hz": 3000, "mix": 0.25 }
 ```
 
 ## Scenario presets
 
-- Eighth-note echo @120bpm (time = 30/tempo)
+- Eighth-note echo
 
   ```json
-  {"type": "delay", "time_seconds": 0.25, "feedback": 0.35, "mix": 0.3}
+  {"type": "delay", "time_beats": 0.5, "feedback": 0.35, "mix": 0.3}
   ```
 
-- Dotted eighth @120bpm (time = 45/tempo, the classic pop/rock lead)
+- Dotted eighth (the classic pop/rock lead), repeats getting darker
 
   ```json
-  {"type": "delay", "time_seconds": 0.375, "feedback": 0.4, "mix": 0.3}
+  {"type": "delay", "time_beats": 0.75, "feedback": 0.4, "mix": 0.3, "tone_hz": 3000}
+  ```
+
+- Ping-pong: the repeats bounce left and right
+
+  ```json
+  {"type": "delay", "time_beats": 0.75, "feedback": 0.45, "mix": 0.3, "ping_pong": 1}
   ```
 
 - Slapback short echo (vintage vocals/guitar)
@@ -52,6 +61,7 @@ All parameters can be omitted and take their default when omitted; when a value 
 
 ## Tips and common mistakes
 
-- Compute time_seconds from the tempo for the echoes to land in time: quarter = 60/tempo, eighth = 30/tempo, dotted eighth = 45/tempo, sixteenth = 15/tempo.
+- Write the time in beats (`time_beats`: 1 a quarter, 0.5 an eighth, 0.75 a dotted eighth, 0.25 a sixteenth) and the echoes land in time at any tempo; `time_seconds` is for a time that should not follow the tempo (a slapback). When `time_beats` is above 0 it is the one used.
+- `tone_hz` is a lowpass inside the loop: every repeat is darker than the one before (tape and analog delays; 2000 to 4000). At 20000 the repeats stay as bright as the note (a digital delay).
 - With feedback > 0.7 the echoes pile up into a sustained roar; only suitable for dub or transitions.
 - Long echoes on dense, fast notes turn muddy; echoes suit phrases that leave gaps.

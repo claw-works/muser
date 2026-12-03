@@ -458,6 +458,16 @@ Any effect can take `"bypass": true` to be turned off temporarily (bypass: the s
 | `transient_shaper` | Shape attack / sustain (drums) | [transient_shaper.md](skills/effects/transient_shaper.md) |
 | `tape` | Tape saturation and wobble (warm, lo-fi) | [tape.md](skills/effects/tape.md) |
 | `distortion` | Overdrive / distortion / fuzz / fold with cabinet simulation (rock and metal guitars, gritty bass) | [distortion.md](skills/effects/distortion.md) |
+| `amp` | Guitar / bass amplifier with an amp's knobs; the model comes from the yinse library | [amp.md](skills/effects/amp.md) |
+| `cabinet` | Speaker cabinet on its own (a yinse cabinet or an impulse response file) | [cabinet.md](skills/effects/cabinet.md) |
+| `gate` | Noise gate (silence between riffs, before a high-gain amp) | [gate.md](skills/effects/gate.md) |
+| `wah` | Wah pedal: by automation, by how hard you play, or sweeping by itself | [wah.md](skills/effects/wah.md) |
+| `spring_reverb` | The dripping spring reverb of a guitar amp | [spring_reverb.md](skills/effects/spring_reverb.md) |
+| `pitch_shift` | Octave pedal, harmonizer, whammy (single lines) | [pitch_shift.md](skills/effects/pitch_shift.md) |
+| `rotary` | Rotating speaker (Leslie) | [rotary.md](skills/effects/rotary.md) |
+| `graphic_eq` | Seven-band graphic equalizer pedal | [graphic_eq.md](skills/effects/graphic_eq.md) |
+| `swell` | Every note fades in (volume swell) | [swell.md](skills/effects/swell.md) |
+| `feedback` | A held note blooms into one of its harmonics | [feedback.md](skills/effects/feedback.md) |
 | `bitcrusher` | Bit and sample-rate reduction (8-bit, old samplers) | [bitcrusher.md](skills/effects/bitcrusher.md) |
 | `tremolo` | Volume wobble, chopping | [tremolo.md](skills/effects/tremolo.md) |
 | `auto_pan` | Automatic left-right swing | [auto_pan.md](skills/effects/auto_pan.md) |
@@ -472,6 +482,7 @@ Any effect can take `"bypass": true` to be turned off temporarily (bypass: the s
 ### Recommended chain order
 
 - Single track: `eq → transient_shaper → compressor → distortion/tape/bitcrusher → chorus/phaser/flanger/tremolo → delay → reverb` (skip what you do not need).
+- Guitar rig: `gate → swell → wah → pitch_shift / feedback → distortion (as a boost) → amp → graphic_eq → chorus/phaser/flanger/rotary → delay → spring_reverb or reverb`.
 - Master: `eq → compressor or multiband_compressor → limiter`, with the limiter always last.
 - Bass and kick generally get no reverb / chorus; for other tracks use an `eq` highpass around 150Hz to leave the low end to them.
 

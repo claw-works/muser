@@ -15,6 +15,10 @@ Latest parameters: `muser effects chorus` (MCP: `describe_effect`)
 | `rate_hz` | 0.8 | 0 – 100 Hz | Modulation rate. 0.2-1 slow and natural; 2-5 obvious wobble |
 | `depth_ms` | 3 | 0 – 50 ms | Modulation depth. 1-3 subtle; 5-10 obviously detuned |
 | `mix` | 0.4 | 0 – 1 | Dry/wet mix. 0.3-0.5 normal |
+| `voices` | 3 | 1 – 8 | How many detuned copies: 1 a simple pedal chorus; 3 thick; 6+ an ensemble |
+| `delay_ms` | 15 | 0 – 100 ms | How far behind the dry sound the copies sit: 5-8 tight and metallic; 15 a chorus; 25-35 a doubling |
+| `spread` | 1 | 0 – 1 | How far apart left and right are modulated: 0 mono-safe; 1 widest |
+| `feedback` | 0 | -0.95 – 0.95 | Feeds the copies back: towards a flanger |
 
 All parameters can be omitted and take their default when omitted; when a value is out of range, `muser validate` reports the exact location.
 
@@ -42,6 +46,12 @@ All parameters can be omitted and take their default when omitted; when a value 
 
   ```json
   {"type": "chorus", "rate_hz": 3.0, "depth_ms": 6.0, "mix": 0.5}
+  ```
+
+- One-voice pedal chorus (clean guitar arpeggios)
+
+  ```json
+  {"type": "chorus", "voices": 1, "rate_hz": 0.5, "depth_ms": 4.0, "delay_ms": 8, "mix": 0.5}
   ```
 
 ## Tips and common mistakes

@@ -15,6 +15,10 @@ Latest parameters: `muser effects phaser` (MCP: `describe_effect`)
 | `rate_hz` | 0.5 | 0 – 100 Hz | Sweep rate. 0.1-0.5 slow; 1-3 obvious |
 | `feedback` | 0.3 | -0.95 – 0.95 | Resonance. A larger absolute value is sharper; negative values sound different |
 | `mix` | 0.5 | 0 – 1 | Dry/wet mix. 0.5 gives the strongest effect |
+| `stages` | 4 | 2 – 12 | All-pass stages (two per notch): 4 the classic four-stage pedal (also the Uni-Vibe); 6-8 denser; 10-12 thick and synthetic |
+| `depth_octaves` | 2 | 0 – 6 oct | How wide the sweep is |
+| `center_hz` | 1000 | 50 – 8000 Hz | Centre of the sweep: 400-700 dark and chewy; 1000 normal; 2000+ glassy |
+| `spread` | 0 | 0 – 1 | Left and right swept apart: 0 together; 1 opposite |
 
 All parameters can be omitted and take their default when omitted; when a value is out of range, `muser validate` reports the exact location.
 
@@ -42,6 +46,12 @@ All parameters can be omitted and take their default when omitted; when a value 
 
   ```json
   {"type": "phaser", "rate_hz": 1.5, "feedback": 0.8, "mix": 0.6}
+  ```
+
+- Eight stages, wide (deeper, more notches, different left and right)
+
+  ```json
+  {"type": "phaser", "stages": 8, "depth_octaves": 3, "feedback": 0.6, "spread": 0.5}
   ```
 
 ## Tips and common mistakes

@@ -53,13 +53,15 @@ EFFECT_EXTRA = {
     },
     "delay": {
         "presets": [
-            ("Eighth-note echo @120bpm (time = 30/tempo)", {"type": "delay", "time_seconds": 0.25, "feedback": 0.35, "mix": 0.3}),
-            ("Dotted eighth @120bpm (time = 45/tempo, the classic pop/rock lead)", {"type": "delay", "time_seconds": 0.375, "feedback": 0.4, "mix": 0.3}),
+            ("Eighth-note echo", {"type": "delay", "time_beats": 0.5, "feedback": 0.35, "mix": 0.3}),
+            ("Dotted eighth (the classic pop/rock lead), repeats getting darker", {"type": "delay", "time_beats": 0.75, "feedback": 0.4, "mix": 0.3, "tone_hz": 3000}),
+            ("Ping-pong: the repeats bounce left and right", {"type": "delay", "time_beats": 0.75, "feedback": 0.45, "mix": 0.3, "ping_pong": 1}),
             ("Slapback short echo (vintage vocals/guitar)", {"type": "delay", "time_seconds": 0.11, "feedback": 0.0, "mix": 0.25}),
             ("Dub long echo (repeats many times)", {"type": "delay", "time_seconds": 0.5, "feedback": 0.65, "mix": 0.4}),
         ],
         "tips": [
-            "Compute time_seconds from the tempo for the echoes to land in time: quarter = 60/tempo, eighth = 30/tempo, dotted eighth = 45/tempo, sixteenth = 15/tempo.",
+            "Write the time in beats (`time_beats`: 1 a quarter, 0.5 an eighth, 0.75 a dotted eighth, 0.25 a sixteenth) and the echoes land in time at any tempo; `time_seconds` is for a time that should not follow the tempo (a slapback). When `time_beats` is above 0 it is the one used.",
+            "`tone_hz` is a lowpass inside the loop: every repeat is darker than the one before (tape and analog delays; 2000 to 4000). At 20000 the repeats stay as bright as the note (a digital delay).",
             "With feedback > 0.7 the echoes pile up into a sustained roar; only suitable for dub or transitions.",
             "Long echoes on dense, fast notes turn muddy; echoes suit phrases that leave gaps.",
         ],
@@ -86,6 +88,7 @@ EFFECT_EXTRA = {
             ("Slight thickening (electric piano, pad)", {"type": "chorus", "rate_hz": 0.5, "depth_ms": 2.0, "mix": 0.3}),
             ("80s wide synth", {"type": "chorus", "rate_hz": 0.8, "depth_ms": 5.0, "mix": 0.5}),
             ("Obvious wobble (special effect)", {"type": "chorus", "rate_hz": 3.0, "depth_ms": 6.0, "mix": 0.5}),
+            ("One-voice pedal chorus (clean guitar arpeggios)", {"type": "chorus", "voices": 1, "rate_hz": 0.5, "depth_ms": 4.0, "delay_ms": 8, "mix": 0.5}),
         ],
         "tips": [
             "Chorus on bass makes the low frequencies phase-cancel and sound hollow; if you need it, keep mix <= 0.2.",
@@ -123,6 +126,7 @@ EFFECT_EXTRA = {
             ("Slow flow (pad, electric piano)", {"type": "phaser", "rate_hz": 0.2, "feedback": 0.3, "mix": 0.5}),
             ("70s funk guitar/electric piano", {"type": "phaser", "rate_hz": 0.6, "feedback": 0.5, "mix": 0.5}),
             ("Intense jet", {"type": "phaser", "rate_hz": 1.5, "feedback": 0.8, "mix": 0.6}),
+            ("Eight stages, wide (deeper, more notches, different left and right)", {"type": "phaser", "stages": 8, "depth_octaves": 3, "feedback": 0.6, "spread": 0.5}),
         ],
         "tips": [
             "The effect is most obvious at mix 0.5; higher or lower both weaken the sweep.",
@@ -133,6 +137,7 @@ EFFECT_EXTRA = {
         "presets": [
             ("Slow-sweep jet (transitions)", {"type": "flanger", "rate_hz": 0.15, "feedback": 0.7, "mix": 0.5}),
             ("Slight metallic coloring", {"type": "flanger", "rate_hz": 0.3, "feedback": 0.4, "mix": 0.35}),
+            ("Deep jet over distorted chords", {"type": "flanger", "rate_hz": 0.12, "depth_ms": 3, "delay_ms": 3.5, "feedback": 0.85, "mix": 0.5}),
         ],
         "tips": [
             "The effect is very strong; it suits accenting a section or a single track, and it is not recommended on the main melody for the whole piece.",
@@ -340,6 +345,77 @@ EFFECT_EXTRA = {
             "`\"ir\": \"yinse:cabinet/<owner>/<name>\"` is a cabinet of the yinse library (`muser yinse search cabinet`, see [../yinse.md](../yinse.md)): the same cabinets an `amp` uses, as an effect of their own - after a `distortion` pedal with `\"cabinet\": \"none\"`, or to put another cabinet behind an amp.",
             "muser ships no impulse response files. Use files whose licence allows it; $MUSER_IR_PATH names the folder(s) they are looked up in.",
             "A wav response is resampled to the render's rate, its leading silence removed, cut at 0.5 s and scaled to keep the loudness (white noise is as loud after as before).",
+        ],
+    },
+    "spring_reverb": {
+        "presets": [
+            ("The reverb of a guitar amp (clean arpeggios)", {"type": "spring_reverb", "mix": 0.3}),
+            ("Surf: wet and dripping", {"type": "spring_reverb", "mix": 0.45, "drip": 1.0, "decay_seconds": 2.8}),
+            ("Short and dark", {"type": "spring_reverb", "mix": 0.25, "decay_seconds": 1.2, "tone_hz": 2500, "drip": 0.3}),
+        ],
+        "tips": [
+            "After the amp for the reverb of a combo amp; before a distorting amp it is the garage sound, the reverb itself distorted.",
+            "The drip is heard on short, hard notes (muted picking, staccato chords); on long chords it is a metallic shimmer in the tail.",
+            "The springs are the usual ones of such models (three, 37 to 51 ms a round trip), not measured from one amplifier. For a room or a hall use `reverb`.",
+        ],
+    },
+    "pitch_shift": {
+        "presets": [
+            ("Octave below under a lead (before the amp)", {"type": "pitch_shift", "semitones": -12, "mix": 0.5}),
+            ("Harmony a fifth above", {"type": "pitch_shift", "semitones": 7, "mix": 0.4}),
+            ("Whammy: all of it shifted, automate semitones", {"type": "pitch_shift", "semitones": 0, "mix": 1.0}),
+            ("Detune thickening (a few cents, no wobble)", {"type": "pitch_shift", "semitones": 0, "cents": 9, "mix": 0.4}),
+        ],
+        "tips": [
+            "It is for single lines. The length of its two read heads follows the note's period, which makes one note come out clean (within 0.1 cent, no flutter, measured on sines); a chord has no single period and flutters slightly.",
+            "A fixed interval is not in the key: +7 over every note of a scale gives some wrong harmonies. For a harmony in the key write the second voice as notes.",
+            "A whammy sweep: `mix` 1 and an automation of `semitones` (target `effects[i]`), 0 to 12 over a beat or two.",
+            "An octave below before the amp thickens a lead; after the amp it stays a separate, cleaner voice.",
+        ],
+    },
+    "rotary": {
+        "presets": [
+            ("Fast (the organ's tremolo speed; shimmering guitar chords)", {"type": "rotary", "rate_hz": 6.5}),
+            ("Slow (chorale speed: a slow turning)", {"type": "rotary", "rate_hz": 0.8}),
+            ("Speeding up: automate rate_hz from 0.8 to 6.5 over a bar", {"type": "rotary", "rate_hz": 0.8, "depth": 0.8}),
+        ],
+        "tips": [
+            "Above 800 Hz a horn turns (loudness and a pitch wobble, ±13 cents at 2 kHz with the default depth), below it a drum (loudness only, a little slower); two microphones on opposite sides, so it needs stereo to be heard as turning.",
+            "On an organ put it last, after the organ's own drive; on a guitar after the amp.",
+            "The crossover and the horn's travel are the usual ones of such cabinets, not measured from one.",
+        ],
+    },
+    "graphic_eq": {
+        "presets": [
+            ("Scooped metal rhythm (after the amp)", {"type": "graphic_eq", "b100": 4, "b400": -4, "b800": -7, "b1600": -3, "b3200": 3}),
+            ("Mid push for a solo", {"type": "graphic_eq", "b800": 5, "b1600": 4, "level_db": 2}),
+            ("Tighten before a high-gain amp", {"type": "graphic_eq", "b100": -8, "b200": -3, "b800": 3}),
+        ],
+        "tips": [
+            "Before the amp it changes what distorts (less lows in: tighter; more mids in: more gain where the notes are); after the amp it changes the tone of what comes out.",
+            "A band is an octave wide. For a narrow cut, a shelf or a frequency in between, use `eq`.",
+        ],
+    },
+    "swell": {
+        "presets": [
+            ("Violin-like chords into delay and reverb", {"type": "swell", "attack_ms": 400}),
+            ("Only take the pick off", {"type": "swell", "attack_ms": 60}),
+        ],
+        "tips": [
+            "First in the chain, before the amp, with a delay and a reverb after it: the classic ambient guitar.",
+            "It needs room between the notes: a note is new when the level came up from under `threshold_db`, or more than doubled at once. Fast runs are swallowed.",
+        ],
+    },
+    "feedback": {
+        "presets": [
+            ("A held lead note blooms into its octave", {"type": "feedback", "harmonic": 2, "onset_ms": 1200, "level_db": -3}),
+            ("Into the octave and a fifth", {"type": "feedback", "harmonic": 3, "onset_ms": 1200, "level_db": -3}),
+            ("At once, on every held note", {"type": "feedback", "harmonic": 2, "onset_ms": 300, "level_db": -6}),
+        ],
+        "tips": [
+            "Before the amp: the amp then clips the harmonic together with the note, as it does the string.",
+            "It follows the pitch of a single note; on chords it finds no pitch and stays silent. It stops when the note has faded under `threshold_db`: it does not make a note longer than the instrument plays it.",
+            "It adds the harmonic; it does not simulate the loop between speaker and string, so it is as regular as it is set - automate `level_db` or `harmonic` for the unruly kind.",
         ],
     },
     "granular_delay": {

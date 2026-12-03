@@ -15,6 +15,9 @@ Latest parameters: `muser effects flanger` (MCP: `describe_effect`)
 | `rate_hz` | 0.2 | 0 – 100 Hz | Sweep rate. 0.1-0.3 slow sweep; >1 fast wobble |
 | `feedback` | 0.7 | -0.95 – 0.95 | Resonance. Higher = more metallic |
 | `mix` | 0.5 | 0 – 1 | Dry/wet mix. 0.5 gives the strongest effect |
+| `depth_ms` | 1.5 | 0 – 10 ms | How far the short delay sweeps: 0.5 a gentle shimmer; 1.5 normal; 3+ a deep jet |
+| `delay_ms` | 2 | 0.1 – 20 ms | Centre of the sweep (the pedal's manual knob): 1 high and whistling; 2 normal; 5-8 lower, towards a chorus |
+| `spread` | 1 | 0 – 1 | Left and right swept apart: 0 together; 1 widest |
 
 All parameters can be omitted and take their default when omitted; when a value is out of range, `muser validate` reports the exact location.
 
@@ -36,6 +39,12 @@ All parameters can be omitted and take their default when omitted; when a value 
 
   ```json
   {"type": "flanger", "rate_hz": 0.3, "feedback": 0.4, "mix": 0.35}
+  ```
+
+- Deep jet over distorted chords
+
+  ```json
+  {"type": "flanger", "rate_hz": 0.12, "depth_ms": 3, "delay_ms": 3.5, "feedback": 0.85, "mix": 0.5}
   ```
 
 ## Tips and common mistakes

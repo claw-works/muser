@@ -58,6 +58,8 @@ pub enum Fx {
     Gate(manguebyte::dsp::NoiseGate<f32>),
     Wah(crate::pedals::Wah),
     Cabinet(crate::pedals::Cabinet),
+    /// 吉他的单块（延迟、弹簧混响、移调、旋转音箱、图示均衡、渐入、回授）：旋钮都走 [`crate::pedals::Pedal::set`]
+    Pedal(Box<dyn crate::pedals::Pedal>),
     Vocoder(MakeupVocoder),
     GranularDelay(GranularDelay<f32>),
     FormantFilter(FormantFilter<f32>),
@@ -92,6 +94,10 @@ impl Fx {
             Fx::Gate(p) => p,
             Fx::Wah(p) => p,
             Fx::Cabinet(p) => p,
+            Fx::Pedal(p) => {
+                let p: &mut dyn Processor<f32> = p.as_mut();
+                p
+            }
             Fx::Vocoder(p) => p,
             Fx::GranularDelay(p) => p,
             Fx::FormantFilter(p) => p,
@@ -121,9 +127,6 @@ impl Fx {
             (Fx::Reverb(r), "decay_seconds") => r.set_decay_seconds(v),
             (Fx::Reverb(r), "damping") => r.set_damping(v),
             (Fx::Reverb(r), "size") => r.set_size(v),
-            (Fx::Delay(d), "time_seconds") => d.set_time(v),
-            (Fx::Delay(d), "feedback") => d.set_feedback(v),
-            (Fx::Delay(d), "mix") => d.set_mix(v),
             (Fx::Compressor(c), "threshold_db") => c.set_threshold_db(v),
             (Fx::Compressor(c), "ratio") => c.set_ratio(v),
             (Fx::Compressor(c), "attack_ms") => c.set_attack_ms(v),
@@ -133,6 +136,9 @@ impl Fx {
             (Fx::Chorus(c), "depth_ms") => c.set_depth_ms(v),
             (Fx::Chorus(c), "feedback") => c.set_feedback(v),
             (Fx::Chorus(c), "mix") => c.set_mix(v),
+            (Fx::Chorus(c), "voices") => c.set_voices(v.round().clamp(1.0, 8.0) as usize),
+            (Fx::Chorus(c), "delay_ms") => c.set_center_delay_ms(v),
+            (Fx::Chorus(c), "spread") => c.set_spread(v),
             (Fx::Eq { filter, .. }, "frequency") => filter.set_frequency(v),
             (Fx::Eq { filter, .. }, "q") => filter.set_q(v),
             (Fx::Eq { filter, shape, gain_db }, "gain_db") => {
@@ -146,6 +152,10 @@ impl Fx {
             (Fx::Phaser(p), "rate_hz") => p.set_rate_hz(v),
             (Fx::Phaser(p), "feedback") => p.set_feedback(v),
             (Fx::Phaser(p), "mix") => p.set_mix(v),
+            (Fx::Phaser(p), "stages") => p.set_stages(v.round().clamp(2.0, 12.0) as usize),
+            (Fx::Phaser(p), "depth_octaves") => p.set_depth_octaves(v),
+            (Fx::Phaser(p), "center_hz") => p.set_center_hz(v),
+            (Fx::Phaser(p), "spread") => p.set_spread(v),
             (Fx::Bitcrusher(b), "bits") => b.set_bits(v),
             (Fx::Bitcrusher(b), "downsample") => b.set_downsample(v),
             (Fx::Bitcrusher(b), "mix") => b.set_mix(v),
@@ -182,6 +192,7 @@ impl Fx {
             (Fx::Gate(g), "floor_db") => g.set_floor_db(v),
             (Fx::Wah(w), name) => w.set(name, v),
             (Fx::Cabinet(c), name) => c.set(name, v),
+            (Fx::Pedal(p), name) => p.set(name, v),
             (Fx::Distortion(d), "drive_db") => d.set_drive_db(v),
             (Fx::Distortion(d), "tone_hz") => d.set_tone_hz(v),
             (Fx::Distortion(d), "low_cut_hz") => d.set_low_cut_hz(v),
@@ -209,7 +220,8 @@ impl Fx {
 }
 
 /// 把一组 [`Effect`] 构造成已就绪（prepare 过）的效果链。
-pub fn build_chain(effects: &[muser_core::EffectSlot], spec: &ProcessSpec) -> Result<Vec<Fx>, EffectError> {
+/// `bpm`：这条链所在的速度（延迟按拍写的时候用）。
+pub fn build_chain(effects: &[muser_core::EffectSlot], spec: &ProcessSpec, bpm: f64) -> Result<Vec<Fx>, EffectError> {
     let mut chain = Vec::with_capacity(effects.len());
     for e in effects {
         // 旁通的效果器仍占一格，自动化的 `effects[i]` 序号不变。
@@ -217,24 +229,26 @@ pub fn build_chain(effects: &[muser_core::EffectSlot], spec: &ProcessSpec) -> Re
             chain.push(Fx::Bypass);
             continue;
         }
-        let mut fx = build_one(e, spec)?;
+        let mut fx = build_one(e, spec, bpm)?;
         fx.prepare(spec);
         chain.push(fx);
     }
     Ok(chain)
 }
 
-fn build_one(effect: &Effect, spec: &ProcessSpec) -> Result<Fx, EffectError> {
+fn build_one(effect: &Effect, spec: &ProcessSpec, bpm: f64) -> Result<Fx, EffectError> {
     let fx = match effect {
         Effect::Reverb { mix, decay_seconds, damping, size } => {
             let mut r = Reverb::<f32>::new().with_mix(*mix).with_decay_seconds(*decay_seconds).with_damping(*damping);
             r.set_size(*size);
             Fx::Reverb(r)
         }
-        Effect::Delay { time_seconds, feedback, mix } => {
-            let max = time_seconds.max(2.0);
-            let d = Delay::<f32>::new(max).with_time(*time_seconds).with_feedback(*feedback).with_mix(*mix);
-            Fx::Delay(d)
+        Effect::Delay { time_seconds, feedback, mix, time_beats, tone_hz, ping_pong } => {
+            // 按拍写的：照这里的速度换成秒
+            let time = if *time_beats > 0.0 { time_beats * 60.0 / bpm.max(1.0) } else { *time_seconds };
+            let mut echo = crate::pedals::Echo::new(time, *feedback, *mix, *tone_hz, *ping_pong);
+            echo.bpm = bpm;
+            Fx::Pedal(Box::new(echo))
         }
         Effect::Compressor { threshold_db, ratio, attack_ms, release_ms, makeup_db, sidechain } => {
             let mut c = Compressor::<f32>::new()
@@ -248,8 +262,15 @@ fn build_one(effect: &Effect, spec: &ProcessSpec) -> Result<Fx, EffectError> {
             }
             Fx::Compressor(c)
         }
-        Effect::Chorus { rate_hz, depth_ms, mix } => {
-            let c = Chorus::<f32>::new().with_rate_hz(*rate_hz).with_depth_ms(*depth_ms).with_mix(*mix);
+        Effect::Chorus { rate_hz, depth_ms, mix, voices, delay_ms, spread, feedback } => {
+            let c = Chorus::<f32>::new()
+                .with_voices(voices.round().clamp(1.0, 8.0) as usize)
+                .with_center_delay_ms(*delay_ms)
+                .with_spread(*spread)
+                .with_feedback(*feedback)
+                .with_rate_hz(*rate_hz)
+                .with_depth_ms(*depth_ms)
+                .with_mix(*mix);
             Fx::Chorus(c)
         }
         Effect::Eq { shape, frequency, q, gain_db } => {
@@ -260,14 +281,37 @@ fn build_one(effect: &Effect, spec: &ProcessSpec) -> Result<Fx, EffectError> {
             let l = Limiter::<f32>::new().with_ceiling_db(*ceiling_db).with_release_ms(*release_ms);
             Fx::Limiter(l)
         }
-        Effect::Phaser { rate_hz, feedback, mix } => {
-            let p = Phaser::<f32>::new().with_rate_hz(*rate_hz).with_feedback(*feedback).with_mix(*mix);
+        Effect::Phaser { rate_hz, feedback, mix, stages, depth_octaves, center_hz, spread } => {
+            let p = Phaser::<f32>::new()
+                .with_stages(stages.round().clamp(2.0, 12.0) as usize)
+                .with_depth_octaves(*depth_octaves)
+                .with_center_hz(*center_hz)
+                .with_spread(*spread)
+                .with_rate_hz(*rate_hz)
+                .with_feedback(*feedback)
+                .with_mix(*mix);
             Fx::Phaser(p)
         }
-        Effect::Flanger { rate_hz, feedback, mix } => {
-            // Chorus::flanger() 预设（2ms 中心延迟），再覆盖 rate/feedback/mix。
-            let f = Chorus::<f32>::flanger().with_rate_hz(*rate_hz).with_feedback(*feedback).with_mix(*mix);
+        Effect::Flanger { rate_hz, feedback, mix, depth_ms, delay_ms, spread } => {
+            // 合唱的同一个引擎：一个声部，延迟只有一两毫秒，带反馈
+            let f = Chorus::<f32>::flanger()
+                .with_depth_ms(*depth_ms)
+                .with_center_delay_ms(*delay_ms)
+                .with_spread(*spread)
+                .with_rate_hz(*rate_hz)
+                .with_feedback(*feedback)
+                .with_mix(*mix);
             Fx::Chorus(f)
+        }
+        Effect::SpringReverb { mix, decay_seconds, tone_hz, drip } => Fx::Pedal(Box::new(crate::pedals::Spring::new(*mix, *decay_seconds, *tone_hz, *drip))),
+        Effect::PitchShift { semitones, cents, grain_ms, mix } => Fx::Pedal(Box::new(crate::pedals::PitchShift::new(*semitones, *cents, *grain_ms, *mix))),
+        Effect::Rotary { rate_hz, depth, spread, mix } => Fx::Pedal(Box::new(crate::pedals::Rotary::new(*rate_hz, *depth, *spread, *mix))),
+        Effect::GraphicEq { b100, b200, b400, b800, b1600, b3200, b6400, level_db } => {
+            Fx::Pedal(Box::new(crate::pedals::GraphicEq::new([*b100, *b200, *b400, *b800, *b1600, *b3200, *b6400], *level_db)))
+        }
+        Effect::Swell { attack_ms, threshold_db } => Fx::Pedal(Box::new(crate::pedals::Swell::new(*attack_ms, *threshold_db))),
+        Effect::Feedback { harmonic, onset_ms, level_db, threshold_db } => {
+            Fx::Pedal(Box::new(crate::pedals::Feedback::new(*harmonic, *onset_ms, *level_db, *threshold_db)))
         }
         Effect::Bitcrusher { bits, downsample, mix } => Fx::Bitcrusher(Bitcrusher::new().with_bits(*bits).with_downsample(*downsample).with_mix(*mix)),
         Effect::Tremolo { rate_hz, depth, stereo_phase, shape } => {

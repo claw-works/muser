@@ -674,7 +674,7 @@ mod tests {
         use muser_core::Effect;
         let mut p = demo_project();
         // 轨级 chorus + EQ
-        p.tracks[0].effects.push((Effect::Chorus { rate_hz: 0.8, depth_ms: 3.0, mix: 0.4 }).into());
+        p.tracks[0].effects.push(serde_json::from_value::<muser_core::EffectSlot>(serde_json::json!({ "type": "chorus" })).unwrap());
         p.tracks[0].effects.push((Effect::Eq { shape: "high_shelf".to_string(), frequency: 6000.0, q: 0.707, gain_db: 3.0 }).into());
         // 主总线 limiter
         p.master_effects.push((Effect::Limiter { ceiling_db: -0.3, release_ms: 50.0 }).into());
@@ -687,10 +687,9 @@ mod tests {
 
     #[test]
     fn phaser_flanger_render() {
-        use muser_core::Effect;
         let mut p = demo_project();
-        p.tracks[0].effects.push((Effect::Phaser { rate_hz: 0.5, feedback: 0.4, mix: 0.5 }).into());
-        p.master_effects.push((Effect::Flanger { rate_hz: 0.2, feedback: 0.7, mix: 0.5 }).into());
+        p.tracks[0].effects.push(serde_json::from_value::<muser_core::EffectSlot>(serde_json::json!({ "type": "phaser", "feedback": 0.4 })).unwrap());
+        p.master_effects.push(serde_json::from_value::<muser_core::EffectSlot>(serde_json::json!({ "type": "flanger" })).unwrap());
         let audio = render(&p, RenderSettings { tail_seconds: 1.0, ..Default::default() }).expect("phaser/flanger 渲染应成功");
         assert!(audio.peak() > 0.0, "应发声");
     }
@@ -1345,6 +1344,9 @@ mod tests {
             "granular_delay",
             "formant_filter",
             "wah",
+            "spring_reverb",
+            "pitch_shift",
+            "rotary",
         ];
         let song = |effects: serde_json::Value| {
             proj(serde_json::json!({ "tempo": 120, "tracks": [

@@ -1615,7 +1615,7 @@ impl Renderer {
             // shortcut: 插件效果器的延迟要打开才知道，这里不查（带延迟的插件中途加进来，那一轨会错开几毫秒）；要查时把这里建好的链传给 build 复用。
             let builtin: Vec<muser_core::EffectSlot> =
                 list[o.slots.len()..].iter().filter(|e| !matches!(e.effect, muser_core::Effect::Plugin { .. })).cloned().collect();
-            let tail = effects::build_chain(&builtin, &self.cx.spec)?;
+            let tail = effects::build_chain(&builtin, &self.cx.spec, p.tempo)?;
             if effects::chain_latency(&tail) > 0 {
                 return Err(invalid("an effect added mid-session cannot have latency (e.g. a limiter): put it in the template".into()));
             }
@@ -1704,7 +1704,7 @@ impl Renderer {
                 if let (Some(Source::Live(l)), Node::Track(i)) = (o.source.as_mut(), node) {
                     l.reschedule(project, i, &cx, beats)?;
                 }
-                let tail = effects::build_chain(&effects_list[o.chain.len()..], &cx.spec)?;
+                let tail = effects::build_chain(&effects_list[o.chain.len()..], &cx.spec, project.tempo)?;
                 o.chain.extend(tail);
                 (o.node, o.active, o.muted, o.gain_db, o.pan, o.law, o.lanes, o.keys) = (Some(node), active, muted, gain_db, pan, law, lanes, keys);
                 (o.windows, o.slots, o.rank) = (cx.windows(effects_list), effects_list.to_vec(), rank(node));
@@ -1744,7 +1744,7 @@ impl Renderer {
                 }
                 _ => None,
             };
-            let chain = if active { effects::build_chain(effects_list, &cx.spec)? } else { Vec::new() };
+            let chain = if active { effects::build_chain(effects_list, &cx.spec, project.tempo)? } else { Vec::new() };
             let windows = cx.windows(effects_list);
             strips.push(Strip {
                 node: Some(node),
@@ -1781,14 +1781,14 @@ impl Renderer {
         let master_lanes = TrackLanes { instrument: Vec::new(), effects: fx_lanes, gain, pan: Vec::new(), sends: Default::default() };
         let master_keys: Vec<Option<usize>> = master_keys.iter().map(|k| k.map(|n| index[&n])).collect();
         if let Some(mut o) = reuse.as_mut().and_then(|r| r.strips.remove("")) {
-            let tail = effects::build_chain(&project.master_effects[o.chain.len()..], &cx.spec)?;
+            let tail = effects::build_chain(&project.master_effects[o.chain.len()..], &cx.spec, project.tempo)?;
             o.chain.extend(tail);
             (o.gain_db, o.lanes, o.keys, o.windows, o.slots) =
                 (project.master_gain_db, master_lanes, master_keys, cx.windows(&project.master_effects), project.master_effects.clone());
             (o.inputs, o.tap_inputs, o.readers) = (Vec::new(), Vec::new(), Vec::new());
             strips.push(o);
         } else {
-            let chain = effects::build_chain(&project.master_effects, &cx.spec)?;
+            let chain = effects::build_chain(&project.master_effects, &cx.spec, project.tempo)?;
             strips.push(Strip {
                 node: None,
                 ident: String::new(),

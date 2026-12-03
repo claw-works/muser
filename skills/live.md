@@ -35,7 +35,7 @@ the human can change direction in the conversation at any time. This is the **me
       "automation": [{ "target": "instrument", "param": "cutoff", "shape": "points", "points": [[0, 400], [32, 2400]] }] },
     { "name": "pad", "instrument": "poly.glass_pad", "output": "verb", "gain_db": -16,
       "clips": [{ "start": 0, "length": 32, "notes": [{ "pitch": 57, "start": 0, "length": 32 }] }] },
-    { "name": "lead", "effects_add": [{ "type": "delay", "time_seconds": 0.36, "feedback": 0.4, "mix": 0.25 }] }
+    { "name": "lead", "effects_add": [{ "type": "delay", "time_beats": 0.75, "feedback": 0.4, "mix": 0.25 }] }
   ] }
 ```
 

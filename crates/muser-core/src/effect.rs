@@ -150,6 +150,15 @@ pub enum Effect {
         /// 干湿比 0.0-1.0。
         #[serde(default = "default_delay_mix")]
         mix: f64,
+        /// 延迟时间按拍写（跟着速度走）：大于 0 时用它，不看 `time_seconds`。
+        #[serde(default)]
+        time_beats: f64,
+        /// 回声每重复一遍收掉多少高频（回路里的低通）：20000 不收（数字延迟）；2000–4000 是磁带 / 模拟延迟
+        #[serde(default = "default_open_hz")]
+        tone_hz: f64,
+        /// 乒乓：回声左右来回跳。0 不跳；1 一左一右
+        #[serde(default)]
+        ping_pong: f64,
     },
     /// 压缩器。
     Compressor {
@@ -198,6 +207,17 @@ pub enum Effect {
         /// 干湿比 0.0-1.0。
         #[serde(default = "default_chorus_mix")]
         mix: f64,
+        /// 叠几个声部
+        #[serde(default = "default_three")]
+        voices: f64,
+        /// 声部离原声多远（毫秒）
+        #[serde(default = "default_chorus_delay")]
+        delay_ms: f64,
+        /// 左右声道的调制错开多少：0 一起动；1 错得最开（最宽）
+        #[serde(default = "default_unit")]
+        spread: f64,
+        #[serde(default)]
+        feedback: f64,
     },
     /// 均衡器：一个滤波/EQ 频段。
     Eq {
@@ -235,6 +255,17 @@ pub enum Effect {
         /// 干湿比 0.0-1.0。
         #[serde(default = "default_phaser_mix")]
         mix: f64,
+        /// 几级全通（几个凹口的两倍）：4 是经典的四级踏板
+        #[serde(default = "default_four")]
+        stages: f64,
+        /// 扫多宽（八度）
+        #[serde(default = "default_two")]
+        depth_octaves: f64,
+        /// 扫的中心
+        #[serde(default = "default_phaser_center")]
+        center_hz: f64,
+        #[serde(default)]
+        spread: f64,
     },
     /// 镶边：短延迟的调制，营造金属感的扫动。
     Flanger {
@@ -247,6 +278,14 @@ pub enum Effect {
         /// 干湿比 0.0-1.0。
         #[serde(default = "default_flanger_mix")]
         mix: f64,
+        /// 扫多深（毫秒）
+        #[serde(default = "default_flanger_depth")]
+        depth_ms: f64,
+        /// 延迟的中心（踏板上的 manual）
+        #[serde(default = "default_two")]
+        delay_ms: f64,
+        #[serde(default = "default_unit")]
+        spread: f64,
     },
     /// 降位降采样：变粗、变脏的数码失真（8-bit、老采样器、lo-fi 质感）。
     Bitcrusher {
@@ -539,6 +578,81 @@ pub enum Effect {
         #[serde(default = "default_one")]
         mix: f64,
     },
+    /// 弹簧混响：吉他音箱里的那种，带"滴水"声。
+    SpringReverb {
+        #[serde(default = "default_spring_mix")]
+        mix: f64,
+        #[serde(default = "default_spring_decay")]
+        decay_seconds: f64,
+        #[serde(default = "default_spring_tone")]
+        tone_hz: f64,
+        /// "滴水"的多少（频散：高低频不是同时到）
+        #[serde(default = "default_spring_drip")]
+        drip: f64,
+    },
+    /// 移调：八度、和声、whammy（给 `semitones` 写自动化）。
+    PitchShift {
+        #[serde(default = "default_minus_twelve")]
+        semitones: f64,
+        /// 微调（音分）：±5 – 15 配上 mix 0.5 是叠轨的加厚
+        #[serde(default)]
+        cents: f64,
+        #[serde(default = "default_grain_ms")]
+        grain_ms: f64,
+        #[serde(default = "default_half")]
+        mix: f64,
+    },
+    /// 旋转音箱（Leslie）：高音号角和低音鼓各自转，多普勒加音量起伏。
+    Rotary {
+        #[serde(default = "default_rotary_rate")]
+        rate_hz: f64,
+        #[serde(default = "default_rotary_depth")]
+        depth: f64,
+        #[serde(default = "default_unit")]
+        spread: f64,
+        #[serde(default = "default_unit")]
+        mix: f64,
+    },
+    /// 七段图示均衡（经典的那块踏板）：100 Hz 到 6.4 kHz 每个八度一段。
+    GraphicEq {
+        #[serde(default)]
+        b100: f64,
+        #[serde(default)]
+        b200: f64,
+        #[serde(default)]
+        b400: f64,
+        #[serde(default)]
+        b800: f64,
+        #[serde(default)]
+        b1600: f64,
+        #[serde(default)]
+        b3200: f64,
+        #[serde(default)]
+        b6400: f64,
+        #[serde(default)]
+        level_db: f64,
+    },
+    /// 音量渐入：每个音的音头削掉，慢慢进来（像拉弦）。
+    Swell {
+        #[serde(default = "default_swell_attack")]
+        attack_ms: f64,
+        #[serde(default = "default_swell_threshold")]
+        threshold_db: f64,
+    },
+    /// 回授：长音拖住以后，它的一个泛音慢慢起来（吉他对着音箱的啸叫）。
+    Feedback {
+        /// 起来的是第几次泛音：2 高八度，3 八度加五度
+        #[serde(default = "default_two")]
+        harmonic: f64,
+        /// 拖多久它才起来
+        #[serde(default = "default_feedback_onset")]
+        onset_ms: f64,
+        /// 起足了以后比原来的音响多少
+        #[serde(default = "default_feedback_level")]
+        level_db: f64,
+        #[serde(default = "default_swell_threshold")]
+        threshold_db: f64,
+    },
     /// 箱体的脉冲响应：把一条录下来的箱体响应（wav）卷上去。
     Cabinet {
         /// 音色库里的一只箱体（`yinse:cabinet/<作者>/<名>`），或一个脉冲响应文件（wav）：绝对路径、`~/…`、相对当前目录、`$MUSER_IR_PATH` 下面的
@@ -683,6 +797,66 @@ fn default_tape_mix() -> f64 {
 }
 fn default_half() -> f64 {
     0.5
+}
+fn default_unit() -> f64 {
+    1.0
+}
+fn default_two() -> f64 {
+    2.0
+}
+fn default_three() -> f64 {
+    3.0
+}
+fn default_four() -> f64 {
+    4.0
+}
+fn default_open_hz() -> f64 {
+    20000.0
+}
+fn default_chorus_delay() -> f64 {
+    15.0
+}
+fn default_phaser_center() -> f64 {
+    1000.0
+}
+fn default_flanger_depth() -> f64 {
+    1.5
+}
+fn default_spring_mix() -> f64 {
+    0.3
+}
+fn default_spring_decay() -> f64 {
+    2.2
+}
+fn default_spring_tone() -> f64 {
+    4000.0
+}
+fn default_spring_drip() -> f64 {
+    0.6
+}
+fn default_minus_twelve() -> f64 {
+    -12.0
+}
+fn default_grain_ms() -> f64 {
+    60.0
+}
+fn default_rotary_rate() -> f64 {
+    6.0
+}
+fn default_rotary_depth() -> f64 {
+    0.7
+}
+fn default_swell_attack() -> f64 {
+    300.0
+}
+fn default_swell_threshold() -> f64 {
+    -40.0
+}
+fn default_feedback_onset() -> f64 {
+    800.0
+}
+fn default_feedback_level() -> f64 {
+    -6.0
 }
 fn default_gate_threshold_db() -> f64 {
     -50.0
@@ -921,14 +1095,17 @@ pub static EFFECT_SPECS: &[EffectSpec] = &[
     EffectSpec {
         name: "delay",
         summary: "Delay/echo: repeats the signal after a set time.",
-        placement: "Good for lead, chords and vocals; put it before the reverb. Setting time from the tempo keeps it in sync: 60/tempo seconds = one beat.",
+        placement: "Good for lead, chords and vocals; put it after the amp and before the reverb. Write the time in beats (time_beats) to keep it in step with the tempo.",
         params: &[
             p("time_seconds", 0.0, 10.0, 0.3, "s", "Echo interval. Set it from the tempo: quarter note = 60/tempo, eighth = 30/tempo, dotted eighth = 45/tempo"),
             p("feedback", 0.0, 0.99, 0.35, "", "Echo repeats. 0.2 one or two; 0.4-0.5 many; >0.7 builds up for a long time"),
             p("mix", 0.0, 1.0, 0.3, "", "Dry/wet mix. 0.2-0.35 normal; >0.5 echoes louder than the original"),
+            p("time_beats", 0.0, 16.0, 0.0, "beats", "Echo interval in beats, following the tempo: 1 a quarter note, 0.5 an eighth, 0.75 a dotted eighth (the rock lead echo), 0.333 a triplet. Above 0 it is used instead of time_seconds"),
+            p("tone_hz", 200.0, 20000.0, 20000.0, "Hz", "How dark each repeat gets (a low-pass in the loop): 20000 every repeat as bright as the first (digital delay); 2000-4000 a tape or analog echo, repeats sinking into the background"),
+            p("ping_pong", 0.0, 1.0, 0.0, "", "Repeats bounce between left and right: 0 off; 1 one left, the next right"),
         ],
         choices: &[],
-        example: r#"{ "type": "delay", "time_seconds": 0.35, "feedback": 0.4, "mix": 0.3 }"#,
+        example: r#"{ "type": "delay", "time_beats": 0.75, "feedback": 0.35, "tone_hz": 3000, "mix": 0.25 }"#,
     },
     EffectSpec {
         name: "compressor",
@@ -952,6 +1129,10 @@ pub static EFFECT_SPECS: &[EffectSpec] = &[
             p("rate_hz", 0.0, 100.0, 0.8, "Hz", "Modulation rate. 0.2-1 slow and natural; 2-5 obvious wobble"),
             p("depth_ms", 0.0, 50.0, 3.0, "ms", "Modulation depth. 1-3 subtle; 5-10 obviously detuned"),
             p("mix", 0.0, 1.0, 0.4, "", "Dry/wet mix. 0.3-0.5 normal"),
+            p("voices", 1.0, 8.0, 3.0, "", "How many detuned copies: 1 a simple pedal chorus; 3 thick; 6+ an ensemble"),
+            p("delay_ms", 0.0, 100.0, 15.0, "ms", "How far behind the dry sound the copies sit: 5-8 tight and metallic; 15 a chorus; 25-35 a doubling"),
+            p("spread", 0.0, 1.0, 1.0, "", "How far apart left and right are modulated: 0 mono-safe; 1 widest"),
+            p("feedback", -0.95, 0.95, 0.0, "", "Feeds the copies back: towards a flanger"),
         ],
         choices: &[],
         example: r#"{ "type": "chorus", "rate_hz": 0.6, "depth_ms": 4, "mix": 0.5 }"#,
@@ -992,6 +1173,10 @@ pub static EFFECT_SPECS: &[EffectSpec] = &[
             p("rate_hz", 0.0, 100.0, 0.5, "Hz", "Sweep rate. 0.1-0.5 slow; 1-3 obvious"),
             p("feedback", -0.95, 0.95, 0.3, "", "Resonance. A larger absolute value is sharper; negative values sound different"),
             p("mix", 0.0, 1.0, 0.5, "", "Dry/wet mix. 0.5 gives the strongest effect"),
+            p("stages", 2.0, 12.0, 4.0, "", "All-pass stages (two per notch): 4 the classic four-stage pedal (also the Uni-Vibe); 6-8 denser; 10-12 thick and synthetic"),
+            p("depth_octaves", 0.0, 6.0, 2.0, "oct", "How wide the sweep is"),
+            p("center_hz", 50.0, 8000.0, 1000.0, "Hz", "Centre of the sweep: 400-700 dark and chewy; 1000 normal; 2000+ glassy"),
+            p("spread", 0.0, 1.0, 0.0, "", "Left and right swept apart: 0 together; 1 opposite"),
         ],
         choices: &[],
         example: r#"{ "type": "phaser", "rate_hz": 0.3, "feedback": 0.5, "mix": 0.5 }"#,
@@ -1004,6 +1189,9 @@ pub static EFFECT_SPECS: &[EffectSpec] = &[
             p("rate_hz", 0.0, 100.0, 0.2, "Hz", "Sweep rate. 0.1-0.3 slow sweep; >1 fast wobble"),
             p("feedback", -0.95, 0.95, 0.7, "", "Resonance. Higher = more metallic"),
             p("mix", 0.0, 1.0, 0.5, "", "Dry/wet mix. 0.5 gives the strongest effect"),
+            p("depth_ms", 0.0, 10.0, 1.5, "ms", "How far the short delay sweeps: 0.5 a gentle shimmer; 1.5 normal; 3+ a deep jet"),
+            p("delay_ms", 0.1, 20.0, 2.0, "ms", "Centre of the sweep (the pedal's manual knob): 1 high and whistling; 2 normal; 5-8 lower, towards a chorus"),
+            p("spread", 0.0, 1.0, 1.0, "", "Left and right swept apart: 0 together; 1 widest"),
         ],
         choices: &[],
         example: r#"{ "type": "flanger", "rate_hz": 0.2, "feedback": 0.7, "mix": 0.5 }"#,
@@ -1177,6 +1365,86 @@ pub static EFFECT_SPECS: &[EffectSpec] = &[
         example: r#"{ "type": "cabinet", "ir": "yinse:cabinet/cloudbeer/stack-4x12" }"#,
     },
     EffectSpec {
+        name: "spring_reverb",
+        summary: "Spring reverb: the reverb tank of a guitar amp - a bright, boingy tail with the 'drip' of the springs after a sharp attack.",
+        placement: "After the amp on a clean or crunch guitar (surf, rockabilly, blues, reggae skank); also on organ and vintage keys. Not a room: for space on a whole mix use `reverb`.",
+        params: &[
+            p("mix", 0.0, 1.0, 0.3, "", "Dry/wet mix. 0.15-0.3 an amp's reverb knob at 3-5; 0.5+ surf"),
+            p("decay_seconds", 0.3, 6.0, 2.2, "s", "How long the springs ring"),
+            p("tone_hz", 1000.0, 8000.0, 4000.0, "Hz", "Top of the tank: springs carry little above 4-5 kHz"),
+            p("drip", 0.0, 1.0, 0.6, "", "How much the springs smear a sharp attack into a chirp (the drip): 0 smooth; 0.6 an amp tank; 1 splashy"),
+        ],
+        choices: &[],
+        example: r#"{ "type": "spring_reverb", "mix": 0.3, "decay_seconds": 2.2 }"#,
+    },
+    EffectSpec {
+        name: "pitch_shift",
+        summary: "Pitch shifter: moves the sound up or down by an interval - an octave under a riff, a harmony above a lead, a whammy dive when `semitones` is automated, a slight detune for thickening.",
+        placement: "Before the amp for an octave pedal ([pitch_shift, amp]); after it for a clean harmony voice. Works best on single notes; chords warble. With mix 0.5 the shifted voice is added to the original; with mix 1 only the shifted one is heard.",
+        params: &[
+            p("semitones", -24.0, 24.0, -12.0, "st", "Interval: -12 an octave down (octaver); +12 an octave up; +7 a fifth; +3 / +4 a third; automate it for a whammy"),
+            p("cents", -100.0, 100.0, 0.0, "cents", "Fine tuning on top: with semitones 0 and mix 0.5, 8-15 cents is a doubling"),
+            p("grain_ms", 20.0, 120.0, 60.0, "ms", "Length of the pieces it works in: shorter follows fast notes better but is rougher on low notes; 60 is a middle"),
+            p("mix", 0.0, 1.0, 0.5, "", "Dry/wet mix: 0.5 the shifted voice beside the original; 1 only the shifted voice"),
+        ],
+        choices: &[],
+        example: r#"{ "type": "pitch_shift", "semitones": -12, "mix": 0.5 }"#,
+    },
+    EffectSpec {
+        name: "rotary",
+        summary: "Rotary speaker (Leslie): a spinning horn for the highs and a spinning drum for the lows - pitch, volume and position all go round.",
+        placement: "On organ (its home), and on guitar after the amp for the swirling late-sixties sound. rate_hz 0.8 is the slow 'chorale', 6-7 the fast 'tremolo'; automate rate_hz between them for the speed-up. For a Uni-Vibe use `phaser` with 4 stages instead.",
+        params: &[
+            p("rate_hz", 0.1, 10.0, 6.0, "Hz", "Rotation speed of the horn (the drum turns a little slower): 0.8 slow; 6-7 fast"),
+            p("depth", 0.0, 1.0, 0.7, "", "How strongly it swirls"),
+            p("spread", 0.0, 1.0, 1.0, "", "Stereo: 0 one microphone; 1 two microphones on opposite sides"),
+            p("mix", 0.0, 1.0, 1.0, "", "Dry/wet mix"),
+        ],
+        choices: &[],
+        example: r#"{ "type": "rotary", "rate_hz": 6.5, "depth": 0.7 }"#,
+    },
+    EffectSpec {
+        name: "graphic_eq",
+        summary: "Seven-band graphic EQ, the classic pedal: one slider an octave from 100 Hz to 6.4 kHz.",
+        placement: "Before the amp to shape what drives it (a mid hump for a lead, less 100 Hz for tightness), or after it to shape the finished tone (a scooped 'V' for metal rhythm). For a single surgical band use `eq`.",
+        params: &[
+            p("b100", -15.0, 15.0, 0.0, "dB", "100 Hz: weight; cut it before a high-gain amp for a tight low end"),
+            p("b200", -15.0, 15.0, 0.0, "dB", "200 Hz: body, boom"),
+            p("b400", -15.0, 15.0, 0.0, "dB", "400 Hz: boxiness; cut for clarity"),
+            p("b800", -15.0, 15.0, 0.0, "dB", "800 Hz: the middle that cuts through; scooped in metal rhythm, pushed in leads"),
+            p("b1600", -15.0, 15.0, 0.0, "dB", "1.6 kHz: bite, nasal when too much"),
+            p("b3200", -15.0, 15.0, 0.0, "dB", "3.2 kHz: presence, pick attack"),
+            p("b6400", -15.0, 15.0, 0.0, "dB", "6.4 kHz: fizz and air"),
+            p("level_db", -15.0, 15.0, 0.0, "dB", "Output level"),
+        ],
+        choices: &[],
+        example: r#"{ "type": "graphic_eq", "b100": -4, "b800": 5, "b1600": 3 }"#,
+    },
+    EffectSpec {
+        name: "swell",
+        summary: "Auto volume swell: takes the attack off every note and lets it fade in, like a bowed string or a volume pedal rolled up after each pick.",
+        placement: "Before delay and reverb ([amp, swell, delay, reverb]) for ambient pads from a guitar; leave a gap between notes so it can tell a new one has started.",
+        params: &[
+            p("attack_ms", 10.0, 3000.0, 300.0, "ms", "How long a note takes to fade in: 80-150 only softens the pick; 300-600 a violin-like swell; 1000+ slow pads"),
+            p("threshold_db", -80.0, 0.0, -40.0, "dB", "A note counts as new when the level climbs back over this after falling under it"),
+        ],
+        choices: &[],
+        example: r#"{ "type": "swell", "attack_ms": 400 }"#,
+    },
+    EffectSpec {
+        name: "feedback",
+        summary: "Guitar feedback: when a note is held, one of its harmonics slowly blooms over it, the way a guitar held in front of a loud amp starts to sing.",
+        placement: "Before the amp ([feedback, amp]) so the amp distorts the note and its feedback together. It follows single held notes; fast lines and chords do not feed back (as on a real guitar, where the note has to ring).",
+        params: &[
+            p("harmonic", 1.0, 5.0, 2.0, "", "Which harmonic takes over: 1 the note itself (endless sustain); 2 an octave up; 3 an octave and a fifth; 4 two octaves; 5 two octaves and a third"),
+            p("onset_ms", 50.0, 5000.0, 800.0, "ms", "How long the note has to ring before the feedback has come up"),
+            p("level_db", -30.0, 12.0, -6.0, "dB", "How loud the feedback gets, against the loudest moment of the note (the note itself fades, the feedback stays up as long as the string rings)"),
+            p("threshold_db", -80.0, 0.0, -40.0, "dB", "The note has to be louder than this to feed back"),
+        ],
+        choices: &[],
+        example: r#"{ "type": "feedback", "harmonic": 2, "onset_ms": 900 }"#,
+    },
+    EffectSpec {
         name: "distortion",
         summary: "Distortion modelled on a guitar amp (mid push before two clipping stages, cabinet with presence peak): overdrive, distortion, fuzz or wavefolding; loudness is compensated automatically, so more drive means more grit, not more volume.",
         placement: "On a guitar, bass, organ or synth track for rock / metal / grunge; lightly (overdrive, drive 6-12) on drums or a bus for grit. For a rock guitar: yinse.pluck.electric_guitar + { \"mode\": \"distortion\", \"drive_db\": 24, \"cabinet\": \"guitar\" }; play power chords (root + fifth), not full triads, since distortion turns thirds muddy.",
@@ -1283,6 +1551,12 @@ impl Effect {
             Effect::Vocoder { .. } => "vocoder",
             Effect::GranularDelay { .. } => "granular_delay",
             Effect::FormantFilter { .. } => "formant_filter",
+            Effect::SpringReverb { .. } => "spring_reverb",
+            Effect::PitchShift { .. } => "pitch_shift",
+            Effect::Rotary { .. } => "rotary",
+            Effect::GraphicEq { .. } => "graphic_eq",
+            Effect::Swell { .. } => "swell",
+            Effect::Feedback { .. } => "feedback",
             Effect::Gate { .. } => "gate",
             Effect::Wah { .. } => "wah",
             Effect::Cabinet { .. } => "cabinet",
@@ -1301,14 +1575,29 @@ impl Effect {
     pub fn numeric_params(&self) -> Vec<(&'static str, f64)> {
         match *self {
             Effect::Reverb { mix, decay_seconds, damping, size } => vec![("mix", mix), ("decay_seconds", decay_seconds), ("damping", damping), ("size", size)],
-            Effect::Delay { time_seconds, feedback, mix } => {
-                vec![("time_seconds", time_seconds), ("feedback", feedback), ("mix", mix)]
+            Effect::Delay { time_seconds, feedback, mix, time_beats, tone_hz, ping_pong } => {
+                vec![
+                    ("time_seconds", time_seconds),
+                    ("feedback", feedback),
+                    ("mix", mix),
+                    ("time_beats", time_beats),
+                    ("tone_hz", tone_hz),
+                    ("ping_pong", ping_pong),
+                ]
             }
             Effect::Compressor { threshold_db, ratio, attack_ms, release_ms, makeup_db, .. } => {
                 vec![("threshold_db", threshold_db), ("ratio", ratio), ("attack_ms", attack_ms), ("release_ms", release_ms), ("makeup_db", makeup_db)]
             }
-            Effect::Chorus { rate_hz, depth_ms, mix } => {
-                vec![("rate_hz", rate_hz), ("depth_ms", depth_ms), ("mix", mix)]
+            Effect::Chorus { rate_hz, depth_ms, mix, voices, delay_ms, spread, feedback } => {
+                vec![
+                    ("rate_hz", rate_hz),
+                    ("depth_ms", depth_ms),
+                    ("mix", mix),
+                    ("voices", voices),
+                    ("delay_ms", delay_ms),
+                    ("spread", spread),
+                    ("feedback", feedback),
+                ]
             }
             Effect::Eq { frequency, q, gain_db, .. } => {
                 vec![("frequency", frequency), ("q", q), ("gain_db", gain_db)]
@@ -1316,8 +1605,38 @@ impl Effect {
             Effect::Limiter { ceiling_db, release_ms } => {
                 vec![("ceiling_db", ceiling_db), ("release_ms", release_ms)]
             }
-            Effect::Phaser { rate_hz, feedback, mix } | Effect::Flanger { rate_hz, feedback, mix } => {
-                vec![("rate_hz", rate_hz), ("feedback", feedback), ("mix", mix)]
+            Effect::Phaser { rate_hz, feedback, mix, stages, depth_octaves, center_hz, spread } => {
+                vec![
+                    ("rate_hz", rate_hz),
+                    ("feedback", feedback),
+                    ("mix", mix),
+                    ("stages", stages),
+                    ("depth_octaves", depth_octaves),
+                    ("center_hz", center_hz),
+                    ("spread", spread),
+                ]
+            }
+            Effect::Flanger { rate_hz, feedback, mix, depth_ms, delay_ms, spread } => {
+                vec![("rate_hz", rate_hz), ("feedback", feedback), ("mix", mix), ("depth_ms", depth_ms), ("delay_ms", delay_ms), ("spread", spread)]
+            }
+            Effect::SpringReverb { mix, decay_seconds, tone_hz, drip } => {
+                vec![("mix", mix), ("decay_seconds", decay_seconds), ("tone_hz", tone_hz), ("drip", drip)]
+            }
+            Effect::PitchShift { semitones, cents, grain_ms, mix } => vec![("semitones", semitones), ("cents", cents), ("grain_ms", grain_ms), ("mix", mix)],
+            Effect::Rotary { rate_hz, depth, spread, mix } => vec![("rate_hz", rate_hz), ("depth", depth), ("spread", spread), ("mix", mix)],
+            Effect::GraphicEq { b100, b200, b400, b800, b1600, b3200, b6400, level_db } => vec![
+                ("b100", b100),
+                ("b200", b200),
+                ("b400", b400),
+                ("b800", b800),
+                ("b1600", b1600),
+                ("b3200", b3200),
+                ("b6400", b6400),
+                ("level_db", level_db),
+            ],
+            Effect::Swell { attack_ms, threshold_db } => vec![("attack_ms", attack_ms), ("threshold_db", threshold_db)],
+            Effect::Feedback { harmonic, onset_ms, level_db, threshold_db } => {
+                vec![("harmonic", harmonic), ("onset_ms", onset_ms), ("level_db", level_db), ("threshold_db", threshold_db)]
             }
             Effect::Bitcrusher { bits, downsample, mix, .. } => vec![("bits", bits), ("downsample", downsample), ("mix", mix)],
             Effect::Tremolo { rate_hz, depth, stereo_phase, .. } => vec![("rate_hz", rate_hz), ("depth", depth), ("stereo_phase", stereo_phase)],
@@ -1527,7 +1846,7 @@ mod tests {
 
     #[test]
     fn delay_roundtrip() {
-        let e = Effect::Delay { time_seconds: 0.25, feedback: 0.5, mix: 0.4 };
+        let e = Effect::Delay { time_seconds: 0.25, feedback: 0.5, mix: 0.4, time_beats: 0.0, tone_hz: 20000.0, ping_pong: 0.0 };
         let json = serde_json::to_string(&e).unwrap();
         let back: Effect = serde_json::from_str(&json).unwrap();
         assert_eq!(e, back);
