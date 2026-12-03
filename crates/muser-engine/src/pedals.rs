@@ -365,8 +365,9 @@ impl Pedal for Echo {
 
 /// 弹簧混响：三根弹簧，每根是一个回路——一串"拉开了的"全通滤波器（频散：不同频率走得不一样快，一下脆响被拉成一声"啾"，
 /// 就是弹簧的滴水声）加一段延迟，绕一圈衰减一点。做法照 Välimäki / Parker 的弹簧混响模型的低频那一半（拉开的全通串在反馈回路里）。
-/// 弹簧的长度（37 / 43 / 51 ms 一圈）、全通的系数是这类模型常用的数，不是从哪一只音箱量的。
+/// 几根弹簧、各多长、全通的系数是一只弹簧箱的数据（[`SpringModel`]，在音色库里）。
 pub struct Spring {
+    model: SpringModel,
     pub mix: f64,
     decay: f64,
     tone_hz: f64,
@@ -388,12 +389,81 @@ struct Tank {
     low: f32,
 }
 
-const SPRINGS: [f64; 3] = [0.037, 0.043, 0.051];
-const ALLPASS: f32 = 0.6;
+/// 一只弹簧箱的数据（音色库里 `effects/pedal/<作者>/<名>/<名>.yinse.json`）。
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct SpringModel {
+    pub format: String,
+    pub version: u32,
+    pub name: String,
+    /// 每根弹簧绕一圈多少毫秒（一到六根）
+    pub springs_ms: Vec<f64>,
+    /// 频散的全通滤波器的系数（0.3 – 0.8：越大一下脆响被拉得越开）
+    pub allpass: f64,
+    /// 换能器带不动的低频：这以下进不了弹簧（Hz）
+    pub low_cut_hz: f64,
+    /// 绕回来的声音每圈过一次的低通（Hz）：越低尾巴暗得越快
+    pub loop_tone_hz: f64,
+    /// 右声道的弹簧比左声道长多少（比例；0 是单声道的弹簧箱）
+    pub stereo_offset: f64,
+}
+
+pub const SPRING_FORMAT: &str = "muser-yinse-spring";
+
+impl SpringModel {
+    /// 没写、或库里没有那一只时用的：三根弹簧，37 / 43 / 51 ms。
+    pub fn plain() -> Self {
+        Self {
+            format: SPRING_FORMAT.into(),
+            version: 1,
+            name: "plain".into(),
+            springs_ms: vec![37.0, 43.0, 51.0],
+            allpass: 0.6,
+            low_cut_hz: 120.0,
+            // 48 kHz 下每个采样往新值走 0.55
+            loop_tone_hz: 6100.0,
+            stereo_offset: 0.07,
+        }
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        if self.springs_ms.is_empty()
+            || self.springs_ms.len() > 6
+            || self.springs_ms.iter().any(|ms| !(10.0..=150.0).contains(ms))
+            || !(0.3..=0.8).contains(&self.allpass)
+            || !(20.0..=500.0).contains(&self.low_cut_hz)
+            || !(1000.0..=20_000.0).contains(&self.loop_tone_hz)
+            || !(0.0..=0.3).contains(&self.stereo_offset)
+        {
+            return Err(format!(
+                "spring tank '{}': one to six springs_ms of 10 - 150, allpass 0.3 - 0.8, low_cut_hz 20 - 500, loop_tone_hz 1000 - 20000, stereo_offset 0 - 0.3",
+                self.name
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn load(spec: &str) -> Result<Self, String> {
+        if spec.trim().is_empty() {
+            return Ok(Self::plain());
+        }
+        match crate::fx_library::load::<Self>(spec, SPRING_FORMAT)? {
+            Some(m) => m.check().map(|()| m),
+            None => {
+                crate::trace(|| format!("spring_reverb: '{spec}' is not in the yinse libraries, using the plain tank"));
+                Ok(Self::plain())
+            }
+        }
+    }
+}
 
 impl Spring {
-    pub fn new(mix: f64, decay: f64, tone_hz: f64, drip: f64) -> Self {
-        Self { mix, decay, tone_hz, drip, sr: 48_000.0, tanks: Vec::new(), edge: Vec::new() }
+    /// `model`：`yinse:pedal/…`（空着是 [`SpringModel::plain`]）。
+    pub fn new(model: &str, mix: f64, decay: f64, tone_hz: f64, drip: f64) -> Result<Self, String> {
+        Ok(Self::with(SpringModel::load(model)?, mix, decay, tone_hz, drip))
+    }
+
+    pub fn with(model: SpringModel, mix: f64, decay: f64, tone_hz: f64, drip: f64) -> Self {
+        Self { model, mix, decay, tone_hz, drip, sr: 48_000.0, tanks: Vec::new(), edge: Vec::new() }
     }
 
     fn build(&mut self, channels: usize) {
@@ -401,14 +471,15 @@ impl Spring {
         let k = ((self.sr / (2.0 * self.tone_hz)).round() as usize).clamp(1, 32);
         let stages = (20.0 + 100.0 * self.drip.clamp(0.0, 1.0)) as usize;
         // 一级全通在低处让声音晚到 K·(1-a)/(1+a) 个采样
-        let smear = stages as f64 * k as f64 * f64::from((1.0 - ALLPASS) / (1.0 + ALLPASS)) / self.sr;
+        let smear = stages as f64 * k as f64 * (1.0 - self.model.allpass) / (1.0 + self.model.allpass) / self.sr;
         self.tanks = (0..channels)
             .map(|c| {
-                SPRINGS
+                self.model
+                    .springs_ms
                     .iter()
-                    .map(|&len| {
+                    .map(|&ms| {
                         // 右声道的弹簧长一点：左右的回声不重合，有宽度
-                        let len = len * (1.0 + 0.07 * c as f64);
+                        let len = ms / 1000.0 * (1.0 + self.model.stereo_offset * c as f64);
                         let round = len + smear;
                         Tank {
                             line: vec![0.0; ((len * self.sr) as usize).max(2)],
@@ -433,14 +504,16 @@ impl Processor<f32> for Spring {
     }
 
     fn process(&mut self, buffer: &mut AudioBuffer<f32>) {
-        let high = 1.0 - (-std::f64::consts::TAU * 120.0 / self.sr).exp();
+        let high = 1.0 - (-std::f64::consts::TAU * self.model.low_cut_hz / self.sr).exp();
         let top = 1.0 - (-std::f64::consts::TAU * self.tone_hz / self.sr).exp();
+        let dark = (1.0 - (-std::f64::consts::TAU * self.model.loop_tone_hz / self.sr).exp()) as f32;
+        let allpass = self.model.allpass as f32;
         let mix = self.mix as f32;
         for c in 0..buffer.num_channels().min(self.tanks.len()) {
             let edge = &mut self.edge[c];
             for v in buffer.channel_mut(c).iter_mut() {
                 let dry = *v;
-                // 弹簧的换能器带不动 120 Hz 以下
+                // 弹簧的换能器带不动低频
                 edge[0] += high * (f64::from(dry) - edge[0]);
                 let x = dry - edge[0] as f32;
                 let mut wet = 0.0;
@@ -448,11 +521,11 @@ impl Processor<f32> for Spring {
                     let n = t.line.len();
                     let out = t.line[t.at];
                     // 绕回来的声音每圈暗一点
-                    t.low += 0.55 * (out - t.low);
+                    t.low += dark * (out - t.low);
                     let mut y = x + t.feedback * t.low;
                     let k = t.stages[0].0.len();
                     for (xs, ys) in &mut t.stages {
-                        let o = ALLPASS * y + xs[t.k_at] - ALLPASS * ys[t.k_at];
+                        let o = allpass * y + xs[t.k_at] - allpass * ys[t.k_at];
                         xs[t.k_at] = y;
                         ys[t.k_at] = o;
                         y = o;
@@ -621,8 +694,9 @@ impl Pedal for PitchShift {
 
 /// 旋转音箱（Leslie）：800 Hz 以上给转着的号角——朝着话筒转过来时响、近（多普勒：音高跟着高一点低一点）；
 /// 以下给转着的鼓，只有响度起伏，转得比号角慢一点。两支话筒在两边。
-/// 分频点、号角的行程（半径二十厘米上下 = 0.6 ms）是这类音箱通常的数，不是从哪一台量的。
+/// 分频点在哪儿、号角和鼓各转多深是一台音箱的数据（[`RotaryModel`]，在音色库里）。
 pub struct Rotary {
+    model: RotaryModel,
     rate: f64,
     depth: f64,
     spread: f64,
@@ -635,9 +709,78 @@ pub struct Rotary {
     drum: f64,
 }
 
+/// 一台旋转音箱的数据（音色库里 `effects/pedal/<作者>/<名>/<名>.yinse.json`）。
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct RotaryModel {
+    pub format: String,
+    pub version: u32,
+    pub name: String,
+    /// 这以上给号角、以下给鼓（Hz）
+    pub crossover_hz: f64,
+    /// 号角口离话筒的远近来回变多少（毫秒，单边；声音走 0.3 ms 是十厘米）：多普勒的深浅
+    pub horn_travel_ms: f64,
+    /// 号角背着话筒时轻多少（dB）、鼓背着话筒时轻多少（dB）——`depth` 开到 1 的时候
+    pub horn_depth_db: f64,
+    pub drum_depth_db: f64,
+    /// 鼓转得是号角的几分之几
+    pub drum_ratio: f64,
+}
+
+pub const ROTARY_FORMAT: &str = "muser-yinse-rotary";
+
+impl RotaryModel {
+    /// 没写、或库里没有那一台时用的。
+    pub fn plain() -> Self {
+        // 背着话筒时剩 0.4 / 0.6 倍：-8 dB、-4.4 dB
+        Self {
+            format: ROTARY_FORMAT.into(),
+            version: 1,
+            name: "plain".into(),
+            crossover_hz: 800.0,
+            horn_travel_ms: 0.3,
+            horn_depth_db: 7.96,
+            drum_depth_db: 4.44,
+            drum_ratio: 0.85,
+        }
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        if !(200.0..=3000.0).contains(&self.crossover_hz)
+            || !(0.0..=2.0).contains(&self.horn_travel_ms)
+            || !(0.0..=24.0).contains(&self.horn_depth_db)
+            || !(0.0..=24.0).contains(&self.drum_depth_db)
+            || !(0.3..=1.5).contains(&self.drum_ratio)
+        {
+            return Err(format!(
+                "rotary speaker '{}': crossover_hz 200 - 3000, horn_travel_ms 0 - 2, horn_depth_db and drum_depth_db 0 - 24, drum_ratio 0.3 - 1.5",
+                self.name
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn load(spec: &str) -> Result<Self, String> {
+        if spec.trim().is_empty() {
+            return Ok(Self::plain());
+        }
+        match crate::fx_library::load::<Self>(spec, ROTARY_FORMAT)? {
+            Some(m) => m.check().map(|()| m),
+            None => {
+                crate::trace(|| format!("rotary: '{spec}' is not in the yinse libraries, using the plain cabinet"));
+                Ok(Self::plain())
+            }
+        }
+    }
+}
+
 impl Rotary {
-    pub fn new(rate: f64, depth: f64, spread: f64, mix: f64) -> Self {
-        Self { rate, depth, spread, mix, sr: 48_000.0, low: [0.0; 2], line: Vec::new(), at: 0, horn: 0.0, drum: 0.25 }
+    /// `model`：`yinse:pedal/…`（空着是 [`RotaryModel::plain`]）。
+    pub fn new(model: &str, rate: f64, depth: f64, spread: f64, mix: f64) -> Result<Self, String> {
+        Ok(Self::with(RotaryModel::load(model)?, rate, depth, spread, mix))
+    }
+
+    pub fn with(model: RotaryModel, rate: f64, depth: f64, spread: f64, mix: f64) -> Self {
+        Self { model, rate, depth, spread, mix, sr: 48_000.0, low: [0.0; 2], line: Vec::new(), at: 0, horn: 0.0, drum: 0.25 }
     }
 }
 
@@ -654,8 +797,10 @@ impl Processor<f32> for Rotary {
             return;
         }
         let channels = buffer.num_channels();
-        let a = 1.0 - (-std::f64::consts::TAU * 800.0 / self.sr).exp();
+        let a = 1.0 - (-std::f64::consts::TAU * self.model.crossover_hz / self.sr).exp();
         let (depth, mix) = (self.depth.clamp(0.0, 1.0), self.mix as f32);
+        let travel = self.model.horn_travel_ms / 1000.0;
+        let (horn_dip, drum_dip) = (1.0 - 10f64.powf(-self.model.horn_depth_db / 20.0), 1.0 - 10f64.powf(-self.model.drum_depth_db / 20.0));
         for i in 0..buffer.num_frames() {
             let x: f32 = (0..channels).map(|c| buffer.channel(c)[i]).sum::<f32>() / channels as f32;
             // 两级一阶低通是低的那一路，剩下的是高的那一路（两路加起来正好是原来的）
@@ -664,19 +809,19 @@ impl Processor<f32> for Rotary {
             let lo = self.low[1] as f32;
             self.line[self.at] = x - lo;
             self.horn = (self.horn + self.rate / self.sr).fract();
-            self.drum = (self.drum + 0.85 * self.rate / self.sr).fract();
+            self.drum = (self.drum + self.model.drum_ratio * self.rate / self.sr).fract();
             for c in 0..channels {
                 // 这支话筒在哪个方向（第二支在对面，`spread` 往回收）
                 let at = if c == 0 { 0.0 } else { 0.5 * self.spread };
                 let h = std::f64::consts::TAU * (self.horn + at);
                 let d = std::f64::consts::TAU * (self.drum + at);
-                // 号角：离话筒的远近来回变（延迟 0.6 ms ± 0.3 ms），朝着话筒时响
-                let delay = (0.0006 + 0.0003 * depth * h.sin()) * self.sr;
+                // 号角：离话筒的远近来回变，朝着话筒时响
+                let delay = ((2.0 * travel + travel * depth * h.sin()) * self.sr).max(1.0);
                 let (whole, frac) = (delay as usize, (delay - delay.floor()) as f32);
                 let k = (self.at + n - whole) % n;
                 let hi = self.line[k] * (1.0 - frac) + self.line[(k + n - 1) % n] * frac;
-                let hi = hi * (1.0 - 0.6 * depth * (0.5 - 0.5 * h.cos())) as f32;
-                let lo = lo * (1.0 - 0.4 * depth * (0.5 - 0.5 * d.cos())) as f32;
+                let hi = hi * (1.0 - horn_dip * depth * (0.5 - 0.5 * h.cos())) as f32;
+                let lo = lo * (1.0 - drum_dip * depth * (0.5 - 0.5 * d.cos())) as f32;
                 let dry = buffer.channel(c)[i];
                 buffer.channel_mut(c)[i] = dry * (1.0 - mix) + (hi + lo) * mix;
             }
@@ -1044,7 +1189,7 @@ mod tests {
     fn spring_rings_as_long_as_asked() {
         let mut x = vec![0f32; 4 * 48_000];
         x[0] = 1.0;
-        let out = run(&mut Spring::new(1.0, 2.0, 4_000.0, 0.6), &x);
+        let out = run(&mut Spring::with(SpringModel::plain(), 1.0, 2.0, 4_000.0, 0.6), &x);
         let db = |a: usize, b: usize| 10.0 * (out[0][a..b].iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / (b - a) as f64).log10();
         let fall = db(4_800, 14_400) - db(52_800, 62_400);
         assert!((fall - 30.0).abs() < 6.0, "one second later it is {fall:.0} dB down (30 for a 2 s decay)");

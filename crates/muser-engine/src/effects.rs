@@ -303,9 +303,13 @@ fn build_one(effect: &Effect, spec: &ProcessSpec, bpm: f64) -> Result<Fx, Effect
                 .with_mix(*mix);
             Fx::Chorus(f)
         }
-        Effect::SpringReverb { mix, decay_seconds, tone_hz, drip } => Fx::Pedal(Box::new(crate::pedals::Spring::new(*mix, *decay_seconds, *tone_hz, *drip))),
+        Effect::SpringReverb { model, mix, decay_seconds, tone_hz, drip } => {
+            Fx::Pedal(Box::new(crate::pedals::Spring::new(model, *mix, *decay_seconds, *tone_hz, *drip).map_err(EffectError::Library)?))
+        }
         Effect::PitchShift { semitones, cents, grain_ms, mix } => Fx::Pedal(Box::new(crate::pedals::PitchShift::new(*semitones, *cents, *grain_ms, *mix))),
-        Effect::Rotary { rate_hz, depth, spread, mix } => Fx::Pedal(Box::new(crate::pedals::Rotary::new(*rate_hz, *depth, *spread, *mix))),
+        Effect::Rotary { model, rate_hz, depth, spread, mix } => {
+            Fx::Pedal(Box::new(crate::pedals::Rotary::new(model, *rate_hz, *depth, *spread, *mix).map_err(EffectError::Library)?))
+        }
         Effect::GraphicEq { b100, b200, b400, b800, b1600, b3200, b6400, level_db } => {
             Fx::Pedal(Box::new(crate::pedals::GraphicEq::new([*b100, *b200, *b400, *b800, *b1600, *b3200, *b6400], *level_db)))
         }

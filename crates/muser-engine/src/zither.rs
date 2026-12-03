@@ -676,26 +676,43 @@ impl Tone {
             // 没指定演奏法的泛音用表里量的泛音那一组（没有就还是普通的）。
             let art = if art.is_empty() && technique == Technique::Harmonic { "harmonic" } else { art };
             let loudness = velocity * if accent { 10f64.powf(s.accent_db / 20.0) } else { 1.0 };
-            let v = if technique == Technique::Harmonic && !names.iter().any(|n| n == "harmonic") {
-                // 表里没有量过泛音（古筝）：按触弦的道理从低的那根弦推出来——在 1/node 处轻触，只有 node 的整数倍次分音留下。
+            let mut v = if technique == Technique::Harmonic && !names.iter().any(|n| n == "harmonic") {
+                // 表里没有量过泛音：按触弦的道理从低的那根弦推出来——在 1/node 处轻触，只有 node 的整数倍次分音留下。
+                // 别的分音不是一开始就没有：拨的那一下各次都在，手指碰着的那些很快耗掉。
+                // 量的是一段吉他泛音调弦的录音（Wikimedia Commons 的 Guitar harmonic tuning.ogg，五品、七品的三个音）：
+                // 拨的时候不在节点上的分音和留下的差不多响，70–120 ms 以后低了 20–40 dB（到 -60 dB 约 0.2 秒，
+                // 各次之间 0.15–0.6 秒不等，看不出规律），不留底。
                 let node = p.harmonic.round().clamp(2.0, 8.0);
                 let mut low = table.voice(pitch - 12.0 * node.log2(), loudness, "");
-                let kept: Vec<crate::modal::Partial> = low
+                // 第几次分音：版本 2 的表记着（量不到的分音表里没有，不能按在表里排第几个数）；老的表按排的位置
+                let number = |i: usize, q: &crate::modal::Partial| if q.n > 0 { q.n as usize } else { i + 1 };
+                let stays = |i: usize, q: &crate::modal::Partial| number(i, q) % node as usize == 0;
+                let whole = |q: &crate::modal::Partial| q.amp + q.fast_amp;
+                // 低弦的那几个分音本来不强：整体补到和这个音高的普通音差不多响，略轻。
+                let level = |list: &mut dyn Iterator<Item = f64>| list.map(|a| a * a).sum::<f64>().sqrt();
+                let kept = level(&mut low.partials.iter().enumerate().filter(|(i, q)| stays(*i, q)).map(|(_, q)| whole(q)));
+                let gain = 0.7 * level(&mut table.voice(pitch, loudness, "").partials.iter().map(whole)) / kept.max(1e-9);
+                let top = low.partials.iter().enumerate().filter(|(i, q)| stays(*i, q)).map(|(_, q)| whole(q) * gain).fold(0.0, f64::max);
+                low.partials = low
                     .partials
                     .iter()
                     .enumerate()
-                    // 第几次分音：版本 2 的表记着（量不到的分音表里没有，不能按在表里排第几个数）；老的表按排的位置
-                    .filter(|(i, q)| (if q.n > 0 { q.n as usize } else { i + 1 }) % node as usize == 0)
-                    .map(|(_, q)| crate::modal::Partial { ratio: q.ratio / node, n: q.n / node as u32, ..*q })
+                    .map(|(i, q)| {
+                        if stays(i, q) {
+                            crate::modal::Partial { ratio: q.ratio / node, n: q.n / node as u32, amp: q.amp * gain, fast_amp: q.fast_amp * gain, ..*q }
+                        } else {
+                            // 耗掉的那些：只在音头里，不比留下的最响的那个响
+                            crate::modal::Partial { ratio: q.ratio / node, n: 0, amp: 0.0, fast_amp: (whole(q) * gain).min(top), fast_t60: 0.2, ..*q }
+                        }
+                    })
                     .collect();
-                // 低弦的那几个分音本来不强：整体补到和这个音高的普通音差不多响，略轻。
-                let level = |list: &[crate::modal::Partial]| list.iter().map(|q| (q.amp + q.fast_amp).powi(2)).sum::<f64>().sqrt();
-                let gain = 0.7 * level(&table.voice(pitch, loudness, "").partials) / level(&kept).max(1e-9);
-                low.partials = kept.into_iter().map(|q| crate::modal::Partial { amp: q.amp * gain, fast_amp: q.fast_amp * gain, ..q }).collect();
                 low
             } else {
                 table.voice(pitch, loudness, art)
             };
+            if p.articulation == crate::modal::PINCH {
+                crate::modal::pinched(&mut v.partials, p.harmonic.round() as usize);
+            }
             // 内置的乐器（古琴、古筝）：表是散音、按音的平均状态；`decay` 相对默认值整体拉长缩短，按音按 `pressure` 多耗掉一些
             //（按得重，余音短而暗：高的分音耗得更多；按得轻，余音长一些）。
             let built_in = core::ptr::eq(pr, &GUQIN) || core::ptr::eq(pr, &GUZHENG);

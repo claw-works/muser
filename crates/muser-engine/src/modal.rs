@@ -1811,15 +1811,60 @@ pub(crate) fn articulation_index(table: &ModalTable, name: &str) -> u8 {
         // 没录过的闷音、哑音：算出来（见 [`damped`]）
         None if name == "mute" => PALM_MUTE,
         None if name == "dead" => DEAD_NOTE,
+        None if name == "pinch" => PINCH,
         None => 0,
     }
 }
 
-/// 没有录音也能弹的演奏法（算出来的）：掌根闷音、哑音、泛音。录了的用录的。
-pub const COMPUTED: &[&str] = &["mute", "dead", "harmonic"];
+/// 没有录音也能弹的演奏法（算出来的）：掌根闷音、哑音、泛音、擦弦泛音。录了的用录的。
+pub const COMPUTED: &[&str] = &["mute", "dead", "harmonic", "pinch"];
 /// [`articulation_index`] 给这两样的编号（录音里的演奏法从 1 往上数，到不了这儿）。
 pub(crate) const PALM_MUTE: u8 = 254;
 pub(crate) const DEAD_NOTE: u8 = 253;
+pub(crate) const PINCH: u8 = 252;
+
+/// 擦弦泛音（拨完，拇指的侧面紧跟着蹭一下弦）：把一个普通音的分音改成擦出来的样子。`node`：叫出来的是第几次泛音。
+///
+/// 照一段录音量的（Wikimedia Commons 的 Pinch harmonics.ogg，木吉他，十三个音里看了四个，每个分音每 10 ms 的响度）：
+/// - 拨的那一下各次分音都在；30–60 ms 以内，不是 `node` 整数倍的那些掉下去 10–30 dB，然后照原来的样子慢慢衰减。
+/// - 基音没有被掐掉：稳下来以后和叫出来的那一次差不多响（四个音里差 0、+1、-1、-8 dB）。
+/// - 第 2 次比基音低 10–13 dB，别的低 20–30 dB。
+///
+/// 所以它不是"高两个八度的一个音"，是原来的音上有一次泛音和基音一样响，而且是在音头以后才分出来的。
+/// 量的是分音之间的比例；整个音多响没有可比的（那段录音里没有同一个音的普通弹法），这里让基音比普通弹的低 3 dB、
+/// 叫出来的那一次提到和它一样响——两个加起来和原来的基音差不多。
+pub(crate) fn pinched(partials: &mut [Partial], node: usize) {
+    let node = node.clamp(2, 8);
+    let number = |i: usize, q: &Partial| if q.n > 0 { q.n as usize } else { i + 1 };
+    let whole = |q: &Partial| q.amp + q.fast_amp;
+    let Some(first) = partials.iter().enumerate().find(|(i, q)| number(*i, q) == 1).map(|(_, q)| whole(q)) else { return };
+    let Some(target) = partials.iter().enumerate().find(|(i, q)| number(*i, q) == node).map(|(_, q)| whole(q)) else { return };
+    let level = first * 10f64.powf(-3.0 / 20.0);
+    // 叫出来的那一次（和它的整数倍）提多少；本来就比基音响的不动
+    let lift = (level / target.max(1e-9)).max(1.0);
+    for (i, q) in partials.iter_mut().enumerate() {
+        let k = number(i, q);
+        if k % node == 0 {
+            q.amp *= lift;
+            q.fast_amp *= lift;
+            continue;
+        }
+        let keep = level
+            * 10f64.powf(
+                match k {
+                    1 => 0.0,
+                    2 => -12.0,
+                    _ => -26.0,
+                } / 20.0,
+            );
+        // 多出来的那一截在音头里很快耗掉（60 dB 用 0.12 秒：40 ms 掉 20 dB）
+        let stay = q.amp.min(keep);
+        let (gone, had) = (q.amp - stay + q.fast_amp, q.fast_amp);
+        q.fast_t60 = if had > 0.0 { q.fast_t60.min(0.12) } else { 0.12 };
+        q.fast_amp = gone;
+        q.amp = stay;
+    }
+}
 
 /// 手压在弦上以后一个分音（`hz`）还能响多久（到 -60 dB 的秒数）：原来的损耗上再加一份，频率越高加得越多。
 ///
@@ -2128,6 +2173,20 @@ mod tests {
     }
 
     /// 钟、木琴的分音不成整数倍：也收，而且标成不在泛音列上（n = 0）。
+    /// 擦弦泛音：音头里各次分音都在，稳下来以后基音和叫出来的那一次一样响，别的低下去。
+    #[test]
+    fn a_pinched_note_keeps_its_fundamental_beside_the_harmonic() {
+        let mut list: Vec<Partial> = (1..=8).map(|n| Partial { ratio: n as f64, n, amp: 1.0 / n as f64, t60: 4.0, ..Default::default() }).collect();
+        let before: f64 = list.iter().map(|q| q.amp + q.fast_amp).sum();
+        pinched(&mut list, 4);
+        let after: f64 = list.iter().map(|q| q.amp + q.fast_amp).sum();
+        assert!(after >= before, "nothing is missing at the pick");
+        assert!((list[0].amp - list[3].amp).abs() < 1e-9 && (list[0].amp - 0.708).abs() < 0.01, "{} {}", list[0].amp, list[3].amp);
+        assert!(list[1].amp < 0.3 * list[0].amp && list[2].amp < 0.06 * list[0].amp && list[4].amp < 0.06 * list[0].amp);
+        assert!(list[2].fast_amp > 0.25 && list[2].fast_t60 <= 0.12, "the rest goes within the attack");
+        assert!((list[7].amp - 0.125 * list[3].amp / 0.25).abs() < 1e-9, "its multiples are lifted with it");
+    }
+
     #[test]
     fn partials_off_the_harmonic_series_are_found() {
         let dir = std::env::temp_dir().join(format!("muser-modal-bell-{}", std::process::id()));

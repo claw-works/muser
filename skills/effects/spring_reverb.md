@@ -2,7 +2,7 @@
 
 # Effect: spring_reverb
 
-Spring reverb: the reverb tank of a guitar amp - a bright, boingy tail with the 'drip' of the springs after a sharp attack.
+Spring reverb: the reverb tank of a guitar amp - a bright, boingy tail with the 'drip' of the springs after a sharp attack. Which tank (how many springs, how long) is a `model` of the yinse library; without one it is a plain three-spring tank.
 
 **Where to put it**: After the amp on a clean or crunch guitar (surf, rockabilly, blues, reggae skank); also on organ and vintage keys. Not a room: for space on a whole mix use `reverb`.
 
@@ -33,6 +33,12 @@ All parameters can be omitted and take their default when omitted; when a value 
   {"type": "spring_reverb", "mix": 0.3}
   ```
 
+- The same with a tank of the yinse library
+
+  ```json
+  {"type": "spring_reverb", "model": "yinse:pedal/cloudbeer/spring-tank", "mix": 0.3}
+  ```
+
 - Surf: wet and dripping
 
   ```json
@@ -49,4 +55,4 @@ All parameters can be omitted and take their default when omitted; when a value 
 
 - After the amp for the reverb of a combo amp; before a distorting amp it is the garage sound, the reverb itself distorted.
 - The drip is heard on short, hard notes (muted picking, staccato chords); on long chords it is a metallic shimmer in the tail.
-- The springs are the usual ones of such models (three, 37 to 51 ms a round trip), not measured from one amplifier. For a room or a hall use `reverb`.
+- `"model": "yinse:pedal/<owner>/<name>"` is a tank of the yinse library (`muser yinse search pedal`, see [../yinse.md](../yinse.md)): how many springs, how long, how dark. Without one it is a plain three-spring tank (37 to 51 ms a round trip) - the usual figures, not measured from one amplifier. For a room or a hall use `reverb`.

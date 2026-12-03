@@ -1893,7 +1893,8 @@ impl Shared {
 fn effect_specs() -> Value {
     let mut specs = json!(muser_core::effect::EFFECT_SPECS);
     let library = muser_engine::fx_library::library();
-    let of = |kind: &str| library.iter().filter(|e| e.kind == kind).map(|e| e.spec.clone()).collect::<Vec<_>>();
+    // amp / cabinet 按类找；踏板有好几种（哇音、弹簧箱、旋转音箱），按文件的格式找
+    let of = |kind: &str| library.iter().filter(|e| e.kind == kind || e.format == kind).map(|e| e.spec.clone()).collect::<Vec<_>>();
     let choice = |name: &str, first: &[&str], kind: &str, description: &str| {
         let mut choices: Vec<String> = first.iter().map(|s| (*s).to_string()).collect();
         choices.extend(of(kind));
@@ -1916,7 +1917,28 @@ fn effect_specs() -> Value {
                 ),
             ],
             Some("wah") => {
-                vec![choice("model", &[""], "pedal", "The pedal: its sweep range and peak, from the yinse library. Empty is the built-in 400 Hz - 2.2 kHz.")]
+                vec![choice(
+                    "model",
+                    &[""],
+                    "muser-yinse-wah",
+                    "The pedal: its sweep range and peak, from the yinse library. Empty is the built-in 400 Hz - 2.2 kHz.",
+                )]
+            }
+            Some("spring_reverb") => {
+                vec![choice(
+                    "model",
+                    &[""],
+                    "muser-yinse-spring",
+                    "The tank: how many springs and how long, from the yinse library. Empty is the plain built-in tank.",
+                )]
+            }
+            Some("rotary") => {
+                vec![choice(
+                    "model",
+                    &[""],
+                    "muser-yinse-rotary",
+                    "The cabinet: crossover, how far horn and drum swing, from the yinse library. Empty is the plain built-in one.",
+                )]
             }
             Some("cabinet") => {
                 vec![choice("ir", &[""], "cabinet", "A cabinet of the yinse library (an impulse response file is written in the project file).")]

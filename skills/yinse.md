@@ -12,6 +12,8 @@ and you install what the project needs. Files are small JSON tables (no audio), 
 | An amp model | `{ "type": "amp", "model": "yinse:amp/<owner>/<name>" }` | an `amp` effect |
 | A speaker cabinet | `"cabinet": "yinse:cabinet/<owner>/<name>"` on an `amp`, or `{ "type": "cabinet", "ir": "yinse:cabinet/<owner>/<name>" }` | `amp` / `cabinet` effect |
 | A pedal (the sweep of a wah) | `{ "type": "wah", "model": "yinse:pedal/<owner>/<name>" }` | a `wah` effect |
+| A spring reverb tank | `{ "type": "spring_reverb", "model": "yinse:pedal/<owner>/<name>" }` | a `spring_reverb` effect |
+| A rotary speaker | `{ "type": "rotary", "model": "yinse:pedal/<owner>/<name>" }` | a `rotary` effect |
 
 ## Find, install, use
 
@@ -37,7 +39,7 @@ as a folder: clone the repository and put its path in `MUSER_YINSE_PATH` (severa
 2. **Install what is missing, then write it.** When the sound the song needs is in `search` but not in `list`, run `muser yinse install <name>`
    and say in one line what you installed.
 3. **A project that names something not installed still renders.** `muser validate` and `muser render` print a WARNING and play a stand-in:
-   a plain built-in instrument of the same kind for a missing instrument, the plain built-in amp / cabinet / wah sweep for a missing effect model.
+   a plain built-in instrument of the same kind for a missing instrument, the plain built-in amp / cabinet / wah sweep / spring tank / rotary speaker for a missing effect model.
    The WARNING for an effect model carries the command (`install it: muser yinse install amp/…`): run it and render again.
    For an instrument, `muser yinse search <its name>` and install it. Do not leave a stand-in in a finished piece without telling the user.
 4. **Tell the user the licence when it asks for credit.** `install` prints the source and licence; CC-BY ones need the author named when the music is published.
@@ -56,7 +58,9 @@ as a folder: clone the repository and put its path in `MUSER_YINSE_PATH` (severa
 ```
 
 `muser yinse install pluck/freepats/electric-guitar-di` and `muser yinse install amp/cloudbeer/crunch` make it play as written.
-The effects themselves are described in [effects/amp.md](effects/amp.md), [effects/cabinet.md](effects/cabinet.md), [effects/wah.md](effects/wah.md).
+The effects themselves are described in [effects/amp.md](effects/amp.md), [effects/cabinet.md](effects/cabinet.md), [effects/wah.md](effects/wah.md), [effects/spring_reverb.md](effects/spring_reverb.md), [effects/rotary.md](effects/rotary.md).
+
+The rule for what is in the library: an effect that is an algorithm in muser plus the numbers of one piece of gear has its gear there. An effect that is only an algorithm with knobs (delay, pitch_shift, graphic_eq, swell, feedback …) is in muser alone.
 
 ## Making your own
 

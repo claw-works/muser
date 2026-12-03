@@ -600,6 +600,9 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
                 let technique = crate::zither::NoteTag {
                     technique: if computed_harmonic {
                         Some((muser_core::Technique::Harmonic, Some(note.harmonic.unwrap_or(2))))
+                    } else if art == Some("pinch") {
+                        // 擦弦泛音：音还是按着弹的那个音，只带上"叫出来的是第几次"（没写是第 4 次：高两个八度）
+                        Some((muser_core::Technique::Auto, Some(note.harmonic.unwrap_or(4))))
                     } else {
                         note.string_technique()
                     },

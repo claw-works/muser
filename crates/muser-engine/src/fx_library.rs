@@ -48,6 +48,8 @@ pub struct Entry {
     pub name: String,
     /// amp / cabinet / pedal。
     pub kind: String,
+    /// 文件里写的格式（`muser-yinse-wah` …）：同是 pedal，哇音、弹簧箱、旋转音箱各是各的
+    pub format: String,
     pub description: String,
     /// 这些数是不是对着录音量出来的（不是的话是照通常的做法定的）。
     pub measured: bool,
@@ -83,6 +85,11 @@ pub fn library() -> Vec<Entry> {
                         spec,
                         name: if zh.is_empty() { n.clone() } else { format!("{n} ({zh})") },
                         kind: base(&kind),
+                        format: std::fs::read_to_string(&path)
+                            .ok()
+                            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                            .map(|v| text(&v["format"]))
+                            .unwrap_or_default(),
                         description: text(&meta["description"]),
                         measured: meta["measured"].as_bool().unwrap_or(false),
                         license: text(&meta["source"]["license"]),
@@ -121,6 +128,8 @@ pub fn missing(project: &muser_core::Project) -> Vec<String> {
             }
             Effect::Cabinet { ir, .. } => one("cabinet", ir, "the plain built-in cabinet"),
             Effect::Wah { model, .. } => one("wah model", model, "the built-in sweep (400 Hz - 2.2 kHz)"),
+            Effect::SpringReverb { model, .. } => one("spring tank", model, "the plain built-in tank"),
+            Effect::Rotary { model, .. } => one("rotary speaker", model, "the plain built-in one"),
             _ => {}
         }
     };

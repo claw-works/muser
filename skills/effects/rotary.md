@@ -2,7 +2,7 @@
 
 # Effect: rotary
 
-Rotary speaker (Leslie): a spinning horn for the highs and a spinning drum for the lows - pitch, volume and position all go round.
+Rotary speaker (Leslie): a spinning horn for the highs and a spinning drum for the lows - pitch, volume and position all go round. Which cabinet (crossover, how far horn and drum swing) is a `model` of the yinse library; without one it is a plain one.
 
 **Where to put it**: On organ (its home), and on guitar after the amp for the swirling late-sixties sound. rate_hz 0.8 is the slow 'chorale', 6-7 the fast 'tremolo'; automate rate_hz between them for the speed-up. For a Uni-Vibe use `phaser` with 4 stages instead.
 
@@ -33,6 +33,12 @@ All parameters can be omitted and take their default when omitted; when a value 
   {"type": "rotary", "rate_hz": 6.5}
   ```
 
+- The same with a cabinet of the yinse library
+
+  ```json
+  {"type": "rotary", "model": "yinse:pedal/cloudbeer/rotary-speaker", "rate_hz": 6.5}
+  ```
+
 - Slow (chorale speed: a slow turning)
 
   ```json
@@ -49,4 +55,4 @@ All parameters can be omitted and take their default when omitted; when a value 
 
 - Above 800 Hz a horn turns (loudness and a pitch wobble, ±13 cents at 2 kHz with the default depth), below it a drum (loudness only, a little slower); two microphones on opposite sides, so it needs stereo to be heard as turning.
 - On an organ put it last, after the organ's own drive; on a guitar after the amp.
-- The crossover and the horn's travel are the usual ones of such cabinets, not measured from one.
+- `"model": "yinse:pedal/<owner>/<name>"` is a cabinet of the yinse library: its crossover, how far the horn swings, how deep horn and drum dip. Without one it is a plain one - the usual figures of such cabinets, not measured from one.

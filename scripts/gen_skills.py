@@ -350,13 +350,14 @@ EFFECT_EXTRA = {
     "spring_reverb": {
         "presets": [
             ("The reverb of a guitar amp (clean arpeggios)", {"type": "spring_reverb", "mix": 0.3}),
+            ("The same with a tank of the yinse library", {"type": "spring_reverb", "model": "yinse:pedal/cloudbeer/spring-tank", "mix": 0.3}),
             ("Surf: wet and dripping", {"type": "spring_reverb", "mix": 0.45, "drip": 1.0, "decay_seconds": 2.8}),
             ("Short and dark", {"type": "spring_reverb", "mix": 0.25, "decay_seconds": 1.2, "tone_hz": 2500, "drip": 0.3}),
         ],
         "tips": [
             "After the amp for the reverb of a combo amp; before a distorting amp it is the garage sound, the reverb itself distorted.",
             "The drip is heard on short, hard notes (muted picking, staccato chords); on long chords it is a metallic shimmer in the tail.",
-            "The springs are the usual ones of such models (three, 37 to 51 ms a round trip), not measured from one amplifier. For a room or a hall use `reverb`.",
+            "`\"model\": \"yinse:pedal/<owner>/<name>\"` is a tank of the yinse library (`muser yinse search pedal`, see [../yinse.md](../yinse.md)): how many springs, how long, how dark. Without one it is a plain three-spring tank (37 to 51 ms a round trip) - the usual figures, not measured from one amplifier. For a room or a hall use `reverb`.",
         ],
     },
     "pitch_shift": {
@@ -376,13 +377,14 @@ EFFECT_EXTRA = {
     "rotary": {
         "presets": [
             ("Fast (the organ's tremolo speed; shimmering guitar chords)", {"type": "rotary", "rate_hz": 6.5}),
+            ("The same with a cabinet of the yinse library", {"type": "rotary", "model": "yinse:pedal/cloudbeer/rotary-speaker", "rate_hz": 6.5}),
             ("Slow (chorale speed: a slow turning)", {"type": "rotary", "rate_hz": 0.8}),
             ("Speeding up: automate rate_hz from 0.8 to 6.5 over a bar", {"type": "rotary", "rate_hz": 0.8, "depth": 0.8}),
         ],
         "tips": [
             "Above 800 Hz a horn turns (loudness and a pitch wobble, ±13 cents at 2 kHz with the default depth), below it a drum (loudness only, a little slower); two microphones on opposite sides, so it needs stereo to be heard as turning.",
             "On an organ put it last, after the organ's own drive; on a guitar after the amp.",
-            "The crossover and the horn's travel are the usual ones of such cabinets, not measured from one.",
+            "`\"model\": \"yinse:pedal/<owner>/<name>\"` is a cabinet of the yinse library: its crossover, how far the horn swings, how deep horn and drum dip. Without one it is a plain one - the usual figures of such cabinets, not measured from one.",
         ],
     },
     "graphic_eq": {
@@ -459,6 +461,8 @@ and you install what the project needs. Files are small JSON tables (no audio), 
 | An amp model | `{ "type": "amp", "model": "yinse:amp/<owner>/<name>" }` | an `amp` effect |
 | A speaker cabinet | `"cabinet": "yinse:cabinet/<owner>/<name>"` on an `amp`, or `{ "type": "cabinet", "ir": "yinse:cabinet/<owner>/<name>" }` | `amp` / `cabinet` effect |
 | A pedal (the sweep of a wah) | `{ "type": "wah", "model": "yinse:pedal/<owner>/<name>" }` | a `wah` effect |
+| A spring reverb tank | `{ "type": "spring_reverb", "model": "yinse:pedal/<owner>/<name>" }` | a `spring_reverb` effect |
+| A rotary speaker | `{ "type": "rotary", "model": "yinse:pedal/<owner>/<name>" }` | a `rotary` effect |
 
 ## Find, install, use
 
@@ -484,7 +488,7 @@ as a folder: clone the repository and put its path in `MUSER_YINSE_PATH` (severa
 2. **Install what is missing, then write it.** When the sound the song needs is in `search` but not in `list`, run `muser yinse install <name>`
    and say in one line what you installed.
 3. **A project that names something not installed still renders.** `muser validate` and `muser render` print a WARNING and play a stand-in:
-   a plain built-in instrument of the same kind for a missing instrument, the plain built-in amp / cabinet / wah sweep for a missing effect model.
+   a plain built-in instrument of the same kind for a missing instrument, the plain built-in amp / cabinet / wah sweep / spring tank / rotary speaker for a missing effect model.
    The WARNING for an effect model carries the command (`install it: muser yinse install amp/…`): run it and render again.
    For an instrument, `muser yinse search <its name>` and install it. Do not leave a stand-in in a finished piece without telling the user.
 4. **Tell the user the licence when it asks for credit.** `install` prints the source and licence; CC-BY ones need the author named when the music is published.
@@ -503,7 +507,9 @@ as a folder: clone the repository and put its path in `MUSER_YINSE_PATH` (severa
 ```
 
 `muser yinse install pluck/freepats/electric-guitar-di` and `muser yinse install amp/cloudbeer/crunch` make it play as written.
-The effects themselves are described in [effects/amp.md](effects/amp.md), [effects/cabinet.md](effects/cabinet.md), [effects/wah.md](effects/wah.md).
+The effects themselves are described in [effects/amp.md](effects/amp.md), [effects/cabinet.md](effects/cabinet.md), [effects/wah.md](effects/wah.md), [effects/spring_reverb.md](effects/spring_reverb.md), [effects/rotary.md](effects/rotary.md).
+
+The rule for what is in the library: an effect that is an algorithm in muser plus the numbers of one piece of gear has its gear there. An effect that is only an algorithm with knobs (delay, pitch_shift, graphic_eq, swell, feedback …) is in muser alone.
 
 ## Making your own
 
@@ -1877,7 +1883,8 @@ Three techniques need no recording on a plucked instrument (they are computed fr
 
 - **Palm mute**: `"mute": true` (or `"articulation": "mute"`) on a note. The palm rests on the strings at the bridge: every partial dies faster, the higher the faster (about 0.3 s low down, tens of milliseconds at 3 kHz), the pick attack stays. Rock and metal rhythm guitar (mute the eighth notes, leave the accents open), muted arpeggios in a pop verse.
 - **Dead note**: `"articulation": "dead"`. The fretting hand lies on the strings without pressing: a click with a trace of pitch (0.14 s low down, as measured on ghost notes of a bass). Funk strumming: sixteenth notes all the way, a few pressed chords, the rest dead.
-- **Natural harmonic**: `"articulation": "harmonic"` with `"harmonic": 2` (12th fret, the default), `3` (7th fret) or `4` (5th fret). Write the pitch that sounds: the open string's pitch plus an octave, an octave and a fifth, or two octaves (on a guitar: E4 B4 E5 on the low E string, and so on). Only the partials that have a node under the finger remain: a pure, bell-like tone that rings long.
+- **Natural harmonic**: `"articulation": "harmonic"` with `"harmonic": 2` (12th fret, the default), `3` (7th fret) or `4` (5th fret). Write the pitch that sounds: the open string's pitch plus an octave, an octave and a fifth, or two octaves (on a guitar: E4 B4 E5 on the low E string, and so on). Every partial sounds at the pluck; the ones without a node under the finger are gone within about a tenth of a second (measured on recorded guitar harmonics: 20 to 40 dB down after 70 to 120 ms) and the rest ring on: a pure, bell-like tone with the pluck of the whole string in front of it.
+- **Pinch harmonic** (the squeal of a lead guitar): `"articulation": "pinch"` with `"harmonic": 4` (two octaves up, the default), `5` (a major third above that) or `3` (an octave and a fifth). Write the note that is fretted, with its bends and vibrato. Unlike the natural harmonic the note is still there: every partial sounds at the pick, within about 50 ms the ones that are not the chosen harmonic fall away, and the harmonic is left as loud as the fundamental; through a high-gain amp it is the harmonic that sings. The proportions are measured from a recording of pinch harmonics on a steel-string guitar (four notes); how fast an electric guitar through an amp turns over was not measured.
 
 Tag recordings in the file name and they become playing techniques of the instrument; a note picks one with
 `"articulation": "<name>"`. `muser instruments yinse:<file>` lists what an instrument has; a name it lacks fails validation.

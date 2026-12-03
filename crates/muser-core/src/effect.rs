@@ -580,6 +580,9 @@ pub enum Effect {
     },
     /// 弹簧混响：吉他音箱里的那种，带"滴水"声。
     SpringReverb {
+        /// 哪一只弹簧箱：音色库里的（`yinse:pedal/<作者>/<名>`：几根弹簧、各多长）；不写是引擎里朴素的三根
+        #[serde(default)]
+        model: String,
         #[serde(default = "default_spring_mix")]
         mix: f64,
         #[serde(default = "default_spring_decay")]
@@ -604,6 +607,9 @@ pub enum Effect {
     },
     /// 旋转音箱（Leslie）：高音号角和低音鼓各自转，多普勒加音量起伏。
     Rotary {
+        /// 哪一台旋转音箱：音色库里的（`yinse:pedal/<作者>/<名>`：分频点、号角和鼓各转多深）；不写是引擎里朴素的那一台
+        #[serde(default)]
+        model: String,
         #[serde(default = "default_rotary_rate")]
         rate_hz: f64,
         #[serde(default = "default_rotary_depth")]
@@ -1366,7 +1372,7 @@ pub static EFFECT_SPECS: &[EffectSpec] = &[
     },
     EffectSpec {
         name: "spring_reverb",
-        summary: "Spring reverb: the reverb tank of a guitar amp - a bright, boingy tail with the 'drip' of the springs after a sharp attack.",
+        summary: "Spring reverb: the reverb tank of a guitar amp - a bright, boingy tail with the 'drip' of the springs after a sharp attack. Which tank (how many springs, how long) is a `model` of the yinse library; without one it is a plain three-spring tank.",
         placement: "After the amp on a clean or crunch guitar (surf, rockabilly, blues, reggae skank); also on organ and vintage keys. Not a room: for space on a whole mix use `reverb`.",
         params: &[
             p("mix", 0.0, 1.0, 0.3, "", "Dry/wet mix. 0.15-0.3 an amp's reverb knob at 3-5; 0.5+ surf"),
@@ -1392,7 +1398,7 @@ pub static EFFECT_SPECS: &[EffectSpec] = &[
     },
     EffectSpec {
         name: "rotary",
-        summary: "Rotary speaker (Leslie): a spinning horn for the highs and a spinning drum for the lows - pitch, volume and position all go round.",
+        summary: "Rotary speaker (Leslie): a spinning horn for the highs and a spinning drum for the lows - pitch, volume and position all go round. Which cabinet (crossover, how far horn and drum swing) is a `model` of the yinse library; without one it is a plain one.",
         placement: "On organ (its home), and on guitar after the amp for the swirling late-sixties sound. rate_hz 0.8 is the slow 'chorale', 6-7 the fast 'tremolo'; automate rate_hz between them for the speed-up. For a Uni-Vibe use `phaser` with 4 stages instead.",
         params: &[
             p("rate_hz", 0.1, 10.0, 6.0, "Hz", "Rotation speed of the horn (the drum turns a little slower): 0.8 slow; 6-7 fast"),
@@ -1619,11 +1625,11 @@ impl Effect {
             Effect::Flanger { rate_hz, feedback, mix, depth_ms, delay_ms, spread } => {
                 vec![("rate_hz", rate_hz), ("feedback", feedback), ("mix", mix), ("depth_ms", depth_ms), ("delay_ms", delay_ms), ("spread", spread)]
             }
-            Effect::SpringReverb { mix, decay_seconds, tone_hz, drip } => {
+            Effect::SpringReverb { mix, decay_seconds, tone_hz, drip, .. } => {
                 vec![("mix", mix), ("decay_seconds", decay_seconds), ("tone_hz", tone_hz), ("drip", drip)]
             }
             Effect::PitchShift { semitones, cents, grain_ms, mix } => vec![("semitones", semitones), ("cents", cents), ("grain_ms", grain_ms), ("mix", mix)],
-            Effect::Rotary { rate_hz, depth, spread, mix } => vec![("rate_hz", rate_hz), ("depth", depth), ("spread", spread), ("mix", mix)],
+            Effect::Rotary { rate_hz, depth, spread, mix, .. } => vec![("rate_hz", rate_hz), ("depth", depth), ("spread", spread), ("mix", mix)],
             Effect::GraphicEq { b100, b200, b400, b800, b1600, b3200, b6400, level_db } => vec![
                 ("b100", b100),
                 ("b200", b200),
@@ -1755,6 +1761,9 @@ impl Effect {
             }
             Effect::Compressor { .. } | Effect::Vocoder { .. } if self.sidechain().is_some_and(|s| s.trim().is_empty()) => {
                 return Err(format!("{name}.sidechain must not be an empty string"));
+            }
+            Effect::SpringReverb { model, .. } | Effect::Rotary { model, .. } if !model.trim().is_empty() && !model.trim().starts_with("yinse:") => {
+                return Err(format!("{name}.model = '{model}' is invalid: write a model of the yinse library, \"yinse:pedal/<owner>/<name>\" (see `muser yinse search pedal`), or leave it out"));
             }
             Effect::Wah { model, .. } if !model.trim().is_empty() && !model.trim().starts_with("yinse:") => {
                 return Err(format!("wah.model = '{model}' is invalid: write a pedal of the yinse library, \"yinse:pedal/<owner>/<name>\" (see `muser yinse search pedal`), or leave it out"));
