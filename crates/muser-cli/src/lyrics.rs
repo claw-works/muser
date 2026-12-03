@@ -467,9 +467,9 @@ fn preview(path: &Path, b: &PreviewBody, backing: &Mutex<Backing>) -> Result<Vec
     let frames = (((b.to - b.from) * 60.0 / tempo + tail) * f64::from(SR)) as usize;
     let mut out = [vec![0f32; frames], vec![0f32; frames]];
     if !tracks.is_empty() {
-        // 页面上的音高已经是实际唱的音高：这里不再移调。整首的分段、自动化也不带。
+        // 页面上的音高已经是实际唱的音高：这里不再移调。整首的分段、自动化也不带，速度的伸缩也不带（这一页的时间线是匀速的）。
         let mut v = file.clone();
-        for key in ["transpose", "lyrics", "sections", "form", "automation"] {
+        for key in ["transpose", "lyrics", "sections", "form", "automation", "rubato"] {
             v.as_object_mut().unwrap().remove(key);
         }
         v["tracks"] = json!(tracks);

@@ -45,6 +45,10 @@ pub struct Project {
     pub lyrics: Option<String>,
     /// 速度（每分钟四分音符数）。
     pub tempo: f64,
+    /// 速度的伸缩（rubato、自由节奏、延长）：`[[拍, 倍数], …]`，倍数是照写着的速度的几倍走（0.6 慢到六成），
+    /// 两点之间连过去；第一个点之前、最后一个点之后保持那个点的倍数。拍子的位置不变。默认空。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rubato: Vec<(f64, f64)>,
     /// 拍号，默认 4/4。
     #[serde(default)]
     pub time_signature: TimeSignature,
@@ -96,6 +100,7 @@ impl Project {
             name: name.into(),
             lyrics: None,
             tempo,
+            rubato: Vec::new(),
             time_signature: TimeSignature::default(),
             master_gain_db: 0.0,
             master_effects: Vec::new(),
@@ -143,7 +148,7 @@ impl Project {
             }
             t += f64::from(s.bars) * bpb;
         }
-        m
+        m.with_rubato(&self.rubato)
     }
 
     /// 段落里换调律的地方：(起点拍, 从那里起的调律)，按时间排好。没有段落写 `tuning` 时为空（整首用工程的 `tuning`）。
@@ -375,6 +380,16 @@ impl Project {
 impl Project {
     /// 段落、曲式、parts 的写法。
     fn validate_arrangement(&self) -> Result<(), String> {
+        for (i, &(beat, factor)) in self.rubato.iter().enumerate() {
+            if !(beat.is_finite() && beat >= 0.0) || !(0.1..=4.0).contains(&factor) {
+                return Err(format!(
+                    "rubato[{i}] = [{beat}, {factor}]: write [beat, factor] with beat 0 or later and factor 0.1 - 4 (1 is the written tempo, 0.5 half as fast)"
+                ));
+            }
+            if i > 0 && beat < self.rubato[i - 1].0 {
+                return Err(format!("rubato[{i}]: beat {beat} is before the point in front of it ({}); the points go in order", self.rubato[i - 1].0));
+            }
+        }
         for (name, sec) in &self.sections {
             if let Some(t) = sec.tempo {
                 if !(t.is_finite() && t > 0.0 && t <= 999.0) {

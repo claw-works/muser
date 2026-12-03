@@ -318,21 +318,149 @@ impl Playable for crate::chinese::Erhu {
 
 /// 歌声：一个单音的声部，歌词交给它。不经过 Synth：Synth 每个新音前会把还在收尾的声音一下切掉（choke），
 /// 人声上听得出"破音"；这里新音直接接着上一个音（声门、声道都不断），像歌手换字。
+///
+/// 齐唱（`singers` 大于 1）：同一条旋律、同一句词由几个人唱。每个人是一个自己的歌声，
+/// 声道大小、亮度、揉音各差一点，音高差几个音分，每个字进得早晚不一样，左右排开。
+/// 第一个人就是一个人唱时的那个声音（不偏、不晚），其余的人围着他。
+///
+/// 差多少（都是定的，不是从哪个合唱团量的；照合唱声学里通常给的范围——齐唱的人之间音高散开十来个音分、起音差几十毫秒）：
+/// 音高 ±14 音分以内，起音晚 0–45 ms（每个人有自己的习惯，每个字再各不相同），声道 ±4%，亮度 ±0.08，揉音快慢 ±6%。
 struct Singer {
-    voice: crate::singer::SingerVoice,
+    members: Vec<Member>,
     params: crate::singer::SingerParams,
     key: Option<u8>,
     /// 当前这个键按下了几次没松（辅音提前时，同一个音高的下一个字会在上一个字松开之前开始）。
     downs: u32,
+    /// 到现在渲染了多少帧
+    now: u64,
+    sr: f64,
+    scratch: AudioBuffer<f32>,
+    rng: u64,
+}
+
+/// 齐唱里的一个人。
+struct Member {
+    voice: crate::singer::SingerVoice,
+    /// 还没到时候的事：(第几帧做, 做什么)
+    queue: std::collections::VecDeque<(u64, Sung)>,
+    /// 这个人习惯晚多少（秒）、这一个字晚多少帧
+    habit: f64,
+    late: u64,
+    /// 左右各多响
+    pan: [f32; 2],
+    /// 和第一个人差多少：声道、亮度、揉音快慢
+    tract: f64,
+    bright: f64,
+    rate: f64,
+}
+
+/// 交给一个人的事（晚一点到）。
+enum Sung {
+    On(NoteRef, f32, bool),
+    Off(f32),
+    Lyric(String, u64, u64),
+    Slide(u8, u64),
+    Inhale(u64),
+    Midi(MidiMessage),
+}
+
+impl Singer {
+    fn new(p: crate::singer::SingerParams) -> Self {
+        let n = (p.singers.round() as usize).clamp(1, 16);
+        // 每个人的差别：固定的一串数（同一个工程每次渲染一样）
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        let mut unit = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
+        };
+        let members = (0..n)
+            .map(|i| {
+                let mut voice = crate::singer::SingerVoice::new(p);
+                // 第一个人在中间、不偏不晚；其余的人从左到右排开
+                let (detune, habit, tract, bright, rate) = if i == 0 {
+                    (0.0, 0.0, 1.0, 0.0, 1.0)
+                } else {
+                    (0.14 * unit(), 0.0125 + 0.0125 * unit(), 1.0 + 0.04 * unit(), 0.08 * unit(), 1.0 + 0.06 * unit())
+                };
+                voice.detune = detune;
+                voice.seed = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                let at = if n == 1 || i == 0 { 0.0 } else { ((i - 1) as f64 / (n - 2).max(1) as f64 * 2.0 - 1.0) * 0.7 };
+                let angle = (at + 1.0) * std::f64::consts::FRAC_PI_4;
+                // 一个人：照原来的两边一样响；几个人：等功率地排开，总的响度按人数的平方根收回来
+                let pan = if n == 1 { [1.0, 1.0] } else { [angle.cos(), angle.sin()].map(|g| (g * std::f64::consts::SQRT_2 / (n as f64).sqrt()) as f32) };
+                Member { voice, queue: std::collections::VecDeque::new(), habit, late: 0, pan, tract, bright, rate }
+            })
+            .collect();
+        let mut singer = Self { members, params: p, key: None, downs: 0, now: 0, sr: 48_000.0, scratch: AudioBuffer::new(2, 0), rng: 0x9E37_79B9_7F4A_7C15 };
+        singer.apply_params();
+        singer
+    }
+
+    /// 参数交给每个人，各自带上自己的那点差别。
+    fn apply_params(&mut self) {
+        let p = self.params;
+        for m in &mut self.members {
+            let mut own = p;
+            own.formant_shift *= m.tract;
+            own.brightness = (own.brightness + m.bright).clamp(0.0, 1.0);
+            own.vibrato_rate *= m.rate;
+            m.voice.set_params(own);
+        }
+    }
+
+    /// 一件事交给每个人。`new_syllable`：这是一个新的字的开头，每个人重新定这个字晚多少。
+    fn tell(&mut self, new_syllable: bool, make: impl Fn() -> Sung) {
+        let (now, sr) = (self.now, self.sr);
+        for (i, m) in self.members.iter_mut().enumerate() {
+            if i == 0 {
+                apply(&mut m.voice, make());
+                continue;
+            }
+            if new_syllable {
+                self.rng ^= self.rng << 13;
+                self.rng ^= self.rng >> 7;
+                self.rng ^= self.rng << 17;
+                let extra = (self.rng >> 11) as f64 / (1u64 << 53) as f64 * 0.02;
+                m.late = ((m.habit + extra) * sr) as u64;
+            }
+            // 不抢在前一件事前面
+            let at = (now + m.late).max(m.queue.back().map_or(0, |q| q.0));
+            m.queue.push_back((at, make()));
+        }
+    }
+}
+
+fn apply(voice: &mut crate::singer::SingerVoice, what: Sung) {
+    use manguebyte::prelude::Voice;
+    match what {
+        Sung::On(note, velocity, accent) => {
+            voice.accent_next = accent;
+            voice.note_on(note, velocity);
+        }
+        Sung::Off(velocity) => voice.note_off(velocity),
+        Sung::Lyric(text, frames, lead) => voice.lyric(&text, frames, lead),
+        Sung::Slide(key, frames) => voice.slide(key, frames),
+        Sung::Inhale(frames) => voice.inhale(frames),
+        Sung::Midi(MidiMessage::PitchBend { value, .. }) => voice.pitch_bend(f64::from(value) / 8192.0 * 2.0),
+        // CC1：下一个音揉多深（音分）；CC11：表情，100 是原来的响度，增益按 (值/100)² 走。和录的歌声音源一样。
+        Sung::Midi(MidiMessage::ControlChange { controller: 1, value, .. }) => voice.vib_next = Some(f64::from(value)),
+        Sung::Midi(MidiMessage::ControlChange { controller: 11, value, .. }) => voice.expression = (f64::from(value) / 100.0).powi(2),
+        Sung::Midi(_) => {}
+    }
 }
 
 impl Playable for Singer {
     fn prepare(&mut self, spec: &ProcessSpec) {
-        manguebyte::prelude::Voice::prepare(&mut self.voice, spec);
+        self.sr = spec.sample_rate;
+        for m in &mut self.members {
+            manguebyte::prelude::Voice::prepare(&mut m.voice, spec);
+        }
     }
     fn note_on(&mut self, note: NoteRef, velocity: f32, accent: bool) {
-        self.voice.accent_next = accent;
-        manguebyte::prelude::Voice::note_on(&mut self.voice, note, velocity);
+        // 歌词先到的话，晚多少在歌词那儿已经定了
+        self.tell(false, || Sung::On(note, velocity, accent));
         self.downs = if self.key == Some(note.key) { self.downs + 1 } else { 1 };
         self.key = Some(note.key);
     }
@@ -340,40 +468,67 @@ impl Playable for Singer {
         if self.key == Some(note.key) {
             self.downs = self.downs.saturating_sub(1);
             if self.downs == 0 {
-                manguebyte::prelude::Voice::note_off(&mut self.voice, velocity);
+                self.tell(false, || Sung::Off(velocity));
                 self.key = None;
             }
         }
     }
     fn process(&mut self, buffer: &mut AudioBuffer<f32>) {
         buffer.clear();
-        manguebyte::prelude::Voice::render(&mut self.voice, buffer);
+        let n = buffer.num_frames();
+        if self.members.len() == 1 {
+            manguebyte::prelude::Voice::render(&mut self.members[0].voice, buffer);
+            self.now += n as u64;
+            return;
+        }
+        let channels = buffer.num_channels();
+        for m in &mut self.members {
+            let mut at = 0;
+            while at < n {
+                // 到时候的事先做，然后渲染到下一件事（或这一块的末尾）
+                while m.queue.front().is_some_and(|q| q.0 <= self.now + at as u64) {
+                    let (_, what) = m.queue.pop_front().expect("刚看过有");
+                    apply(&mut m.voice, what);
+                }
+                let until = m.queue.front().map_or(n, |q| ((q.0 - self.now) as usize).min(n));
+                let len = until - at;
+                if self.scratch.num_frames() != len || self.scratch.num_channels() != channels {
+                    self.scratch = AudioBuffer::new(channels, len);
+                }
+                self.scratch.clear();
+                manguebyte::prelude::Voice::render(&mut m.voice, &mut self.scratch);
+                for c in 0..channels {
+                    let g = m.pan[c.min(1)];
+                    for (out, v) in buffer.channel_mut(c)[at..until].iter_mut().zip(self.scratch.channel(c)) {
+                        *out += v * g;
+                    }
+                }
+                at = until;
+            }
+        }
+        self.now += n as u64;
     }
     fn midi(&mut self, message: MidiMessage) {
-        match message {
-            MidiMessage::PitchBend { value, .. } => manguebyte::prelude::Voice::pitch_bend(&mut self.voice, f64::from(value) / 8192.0 * 2.0),
-            // CC1：下一个音揉多深（音分）；CC11：表情，100 是原来的响度，增益按 (值/100)² 走。和录的歌声音源一样。
-            MidiMessage::ControlChange { controller: 1, value, .. } => self.voice.vib_next = Some(f64::from(value)),
-            MidiMessage::ControlChange { controller: 11, value, .. } => self.voice.expression = (f64::from(value) / 100.0).powi(2),
-            _ => {}
-        }
+        self.tell(false, || Sung::Midi(message));
     }
     fn slide(&mut self, key: u8, frames: u64) {
-        self.voice.slide(key, frames);
+        self.tell(false, || Sung::Slide(key, frames));
     }
     fn inhale(&mut self, frames: u64) {
-        self.voice.inhale(frames);
+        self.tell(false, || Sung::Inhale(frames));
     }
     fn lyric(&mut self, text: &str, frames: u64, lead: u64) {
-        self.voice.lyric(text, frames, lead);
+        self.tell(true, || Sung::Lyric(text.to_string(), frames, lead));
     }
     fn set_param(&mut self, name: &str, value: f64) {
-        if params::set_number(params::SINGER, &mut self.params, name, value) {
-            self.voice.set_params(self.params);
+        if name != "singers" && params::set_number(params::SINGER, &mut self.params, name, value) {
+            self.apply_params();
         }
     }
     fn set_tuning(&mut self, tuning: &manguebyte::dsp::Tuning) {
-        manguebyte::prelude::Voice::set_tuning(&mut self.voice, tuning);
+        for m in &mut self.members {
+            manguebyte::prelude::Voice::set_tuning(&mut m.voice, tuning);
+        }
     }
 }
 
@@ -662,7 +817,7 @@ impl Patch {
             Patch::Zither(p) => TrackInstrument::new(crate::zither::Zither::new(p), 0),
             Patch::Dizi(p) => TrackInstrument::new(crate::chinese::Dizi::new(p), 0),
             Patch::Erhu(p) => TrackInstrument::new(crate::chinese::Erhu::new(p), 0),
-            Patch::Singer(p) => TrackInstrument::new(Singer { voice: crate::singer::SingerVoice::new(p), params: p, key: None, downs: 0 }, 0),
+            Patch::Singer(p) => TrackInstrument::new(Singer::new(p), 0),
             Patch::Accordion(p) => {
                 tunable(Synth::with_voices(16, move || crate::accordion::AccordionVoice::new(p)), p, params::ACCORDION, |v, p| v.set_params(p))
             }

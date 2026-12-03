@@ -389,6 +389,18 @@ pub(crate) static SINGER: &[ParamDef<crate::singer::SingerParams>] = &[
     num!("ring", 0.0, 1.0, "", "Singer's formant: F3-F5 drawn together near 3 kHz for a ringing, carrying tone: 0 none (pop, folk); 0.5-0.8 classical", |p| p.ring),
     num!("attack", 0.005, 1.0, "s", "How fast a note starts after a break", |p| p.attack),
     num!("release", 0.01, 2.0, "s", "How fast a note ends", |p| p.release),
+    ParamDef {
+        spec: InstParamSpec {
+            name: "singers",
+            kind: ParamKind::Number { min: 1.0, max: 16.0, unit: "", integer: true, names: &[] },
+            description: "How many people sing this line in unison: 1 a soloist; 4-6 a small schola (chant); 8-16 a choir section. Each has a slightly different voice, pitch (a few cents apart) and timing (tens of milliseconds), spread left to right. Set before rendering; not automatable",
+        },
+        get: |p| json!(p.singers),
+        set: Setter::Num(|p, v| {
+            p.singers = v.round().clamp(1.0, 16.0);
+            Ok(())
+        }),
+    },
 ];
 
 pub(crate) const NEXT_ACCORDION: &[&str] = &["musette", "attack"];

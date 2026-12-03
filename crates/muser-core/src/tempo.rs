@@ -152,6 +152,45 @@ impl TempoMap {
         }
     }
 
+    /// 在这张速度表上加伸缩（rubato）：`points` 是 (拍, 倍数)，倍数是"照写着的速度的几倍走"（0.6 慢到六成，1 照原样），
+    /// 两点之间连过去，第一个点之前、最后一个点之后保持那个点的倍数。拍子的位置都不变，变的只是每一拍多长。
+    pub fn with_rubato(&self, points: &[(f64, f64)]) -> TempoMap {
+        if points.is_empty() {
+            return self.clone();
+        }
+        let factor = |beat: f64| {
+            let i = points.partition_point(|p| p.0 <= beat);
+            match (i.checked_sub(1).map(|i| points[i]), points.get(i).copied()) {
+                (None, Some(p)) | (Some(p), None) => p.1,
+                (Some(a), Some(b)) => a.1 + (b.1 - a.1) * (beat - a.0) / (b.0 - a.0).max(1e-9),
+                (None, None) => 1.0,
+            }
+        };
+        // 速度会拐弯的地方：原来换速度的点、渐变结束的点、伸缩的每个点
+        let mut at: Vec<f64> =
+            self.pieces.iter().flat_map(|p| [Some(p.beat), p.ramp.map(|r| r.0)]).flatten().chain(points.iter().map(|p| p.0)).chain([0.0]).collect();
+        at.sort_by(f64::total_cmp);
+        at.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        let mut pieces: Vec<Piece> = Vec::new();
+        let mut secs = 0.0;
+        for (i, &beat) in at.iter().enumerate() {
+            let from = self.bpm_at(beat) * factor(beat);
+            let piece = match at.get(i + 1) {
+                // 到下一个点：原来的速度取那个点左边的（那个点上可能正好换速度）
+                Some(&next) => {
+                    let to = self.bpm_at(next - 1e-9) * factor(next - 1e-9);
+                    Piece { beat, secs, bpm: from, ramp: ((to - from).abs() > 1e-9).then_some((next, to)) }
+                }
+                None => Piece { beat, secs, bpm: from, ramp: None },
+            };
+            if let Some(&next) = at.get(i + 1) {
+                secs += piece.secs_for(next - beat);
+            }
+            pieces.push(piece);
+        }
+        TempoMap { pieces }
+    }
+
     /// 每一个换速度的点：(拍, BPM, 到下一个点是不是按时间线性渐变)。给插件走带、MIDI 导出用。
     pub fn points(&self) -> Vec<(f64, f64, bool)> {
         self.pieces.iter().map(|p| (p.beat, p.bpm, p.ramp.is_some())).collect()
@@ -172,6 +211,24 @@ mod tests {
         m.change(8.0, mid, 0.0);
         assert!((m.bpm_at(20.0) - mid).abs() < 1e-9, "{} vs {mid}", m.bpm_at(20.0));
         assert!((m.secs_between(10.0, 6.0) - 6.0 * 60.0 / mid).abs() < 1e-9);
+    }
+
+    /// 伸缩：拍子不动，句尾慢下来的那几拍变长，过了以后照原速。
+    #[test]
+    fn rubato_stretches_the_beats_it_covers() {
+        let m = TempoMap::constant(60.0).with_rubato(&[(4.0, 1.0), (6.0, 0.5), (6.0, 1.0)]);
+        assert!((m.secs_at(4.0) - 4.0).abs() < 1e-9);
+        // 4–6 拍从 60 慢到 30：按时间线性，2 拍用 120·2/(60+30) = 2.667 秒
+        assert!((m.secs_at(6.0) - 4.0 - 120.0 * 2.0 / 90.0).abs() < 1e-9, "{}", m.secs_at(6.0));
+        assert!((m.secs_between(6.0, 2.0) - 2.0).abs() < 1e-9, "back to tempo after the last point");
+        for b in [0.0, 3.0, 4.5, 5.9, 6.0, 9.0] {
+            assert!((m.beat_at(m.secs_at(b)) - b).abs() < 1e-9, "{b}");
+        }
+        // 叠在段落换速度上：倍数乘在当时的速度上
+        let mut base = TempoMap::constant(120.0);
+        base.change(8.0, 60.0, 0.0);
+        let m = base.with_rubato(&[(0.0, 0.5)]);
+        assert!((m.secs_at(8.0) - 8.0).abs() < 1e-9 && (m.secs_between(8.0, 4.0) - 8.0).abs() < 1e-9);
     }
 
     #[test]

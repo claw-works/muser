@@ -31,18 +31,19 @@ Override the sound of the chosen instrument/preset; write only the items you wan
 | `ring` | 0 – 1 | ✓ | Singer's formant: F3-F5 drawn together near 3 kHz for a ringing, carrying tone: 0 none (pop, folk); 0.5-0.8 classical |
 | `attack` | 0.005 – 1 s | next note | How fast a note starts after a break |
 | `release` | 0.01 – 2 s | ✓ | How fast a note ends |
+| `singers` | 1 – 16 (integer) | — | How many people sing this line in unison: 1 a soloist; 4-6 a small schola (chant); 8-16 a choir section. Each has a slightly different voice, pitch (a few cents apart) and timing (tens of milliseconds), spread left to right. Set before rendering; not automatable |
 
 Automation column: ✓ = notes already sounding follow immediately; next note = affects only notes that start afterward; — = cannot be automated. See [automation.md](../automation.md).
 
 Preset values of each instrument:
 
-| instrument | `part` | `language` | `formant_shift` | `breath` | `brightness` | `vibrato_depth` | `vibrato_rate` | `vibrato_delay` | `glide` | `jitter` | `ring` | `attack` | `release` |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `yinse.voice.soprano` | 0 | 0 | 1 | 1 | 0.62 | 42 | 5.5 | 0.35 | 0.09 | 0.4 | 0 | 0.06 | 0.12 |
-| `yinse.voice.alto` | 1 | 0 | 1 | 1 | 0.45 | 35 | 5.5 | 0.35 | 0.09 | 0.4 | 0 | 0.06 | 0.12 |
-| `yinse.voice.tenor` | 2 | 0 | 1 | 1 | 0.55 | 35 | 5.5 | 0.35 | 0.09 | 0.4 | 0 | 0.06 | 0.12 |
-| `yinse.voice.bass` | 3 | 0 | 1 | 1 | 0.45 | 30 | 5.5 | 0.35 | 0.09 | 0.4 | 0 | 0.06 | 0.12 |
-| `yinse.voice.child` | 4 | 0 | 1 | 1 | 0.6 | 25 | 5.5 | 0.35 | 0.09 | 0.4 | 0 | 0.06 | 0.12 |
+| instrument | `part` | `language` | `formant_shift` | `breath` | `brightness` | `vibrato_depth` | `vibrato_rate` | `vibrato_delay` | `glide` | `jitter` | `ring` | `attack` | `release` | `singers` |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `yinse.voice.soprano` | 0 | 0 | 1 | 1 | 0.62 | 42 | 5.5 | 0.35 | 0.09 | 0.4 | 0 | 0.06 | 0.12 | 1 |
+| `yinse.voice.alto` | 1 | 0 | 1 | 1 | 0.45 | 35 | 5.5 | 0.35 | 0.09 | 0.4 | 0 | 0.06 | 0.12 | 1 |
+| `yinse.voice.tenor` | 2 | 0 | 1 | 1 | 0.55 | 35 | 5.5 | 0.35 | 0.09 | 0.4 | 0 | 0.06 | 0.12 | 1 |
+| `yinse.voice.bass` | 3 | 0 | 1 | 1 | 0.45 | 30 | 5.5 | 0.35 | 0.09 | 0.4 | 0 | 0.06 | 0.12 | 1 |
+| `yinse.voice.child` | 4 | 0 | 1 | 1 | 0.6 | 25 | 5.5 | 0.35 | 0.09 | 0.4 | 0 | 0.06 | 0.12 | 1 |
 
 ### Tuning examples
 
@@ -64,6 +65,12 @@ Preset values of each instrument:
   { "instrument": "yinse.voice.tenor", "instrument_params": {"ring": 0.7, "vibrato_depth": 50} }
   ```
 
+- A schola of five singing chant in Latin, straight tone
+
+  ```json
+  { "instrument": "yinse.voice.tenor", "instrument_params": {"singers": 5, "language": "latin", "vibrato_depth": 8} }
+  ```
+
 
 ## Tips and common mistakes
 
@@ -74,6 +81,8 @@ Preset values of each instrument:
 - With the default `"language": "pinyin"`, a word that is not a pinyin syllable is read as English, so Chinese and English can share a track; words that are both (`you`, `she`, `me`, `long`, `can`) are sung as pinyin there: write them as phonemes (`Y-UW`) or use `"english"`.
 - **Work in progress**: words are getting clearer but not yet natural. In tests a speech recognizer got about 68% of sung Chinese syllables and 85% of English words.
 - One note at a time: a note that overlaps the next is sung legato and glides (`glide`); a gap starts a fresh note. Vibrato comes in after `vibrato_delay`.
+- **Several people on one line**: `"singers": 5` in `instrument_params` has that many people sing the same melody and words in unison (chant, a choir section, a crowd on a chorus): each with a slightly different voice, a few cents apart, each syllable some tens of milliseconds early or late, spread from left to right. The first singer is the soloist you get with 1; loudness stays about the same. For harmony use one track per part. The spreads are the ranges choir acoustics usually gives, not measured from one choir.
+- A vowel sung over several notes (`pa + + cem`, a melisma) stays even: the level a vowel gets from where its harmonics fall against the formants is mostly compensated (the same syllable used to drop 5 dB from one note to the next).
 - **Slides (滑音)**: `"slide": true` on a note (ABC: `!slide!` before it) starts the word at the previous note's pitch and slides into its own over the word's start (up to 0.4 s, at most half the note): `c6 !slide!e2` with `w: zhao liang` sings 'liang' sliding up from 'zhao'. `"slide_out": true` (ABC `!slideout!`) is the other way: the word holds its pitch and its last part (up to 0.35 s, at most 40%) slides to the next note's pitch, where the next word starts: `!slideout!A4 E4` with `w: lai le` sings 'lai' and falls into 'le'.
 - **Breaths (气口)**: `"breath": true` on a note (ABC: `!breath!`) takes a breath before it: the previous note stops about 0.22 s early and a soft inhale fills the gap, and legato does not join across it. Mark the start of each phrase (every one or two bars); a voice that never breathes sounds like a machine.
 - Write the melody in the part's range (soprano 60-84, alto 55-79, tenor 48-72, bass 40-64); high soprano notes open the first formant automatically, as singers do.

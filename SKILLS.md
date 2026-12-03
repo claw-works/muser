@@ -276,6 +276,25 @@ Write `tuning` on the project, and pitched built-in instruments and the SFZ samp
 - MIDI / ABC export writes keys, without the tuning.
 - **Changing tuning mid-song**: a section in `sections` (or a live section) can carry its own `"tuning"`: from that section on the new tuning applies (sustained notes keep their pitch), later sections keep it until another one writes a tuning; `{ "scale": "equal" }` returns to 12-TET. E.g. a jazz chorus in equal temperament, then a raga section in `custom` shruti deviations, then back.
 
+## Free rhythm and rubato: rubato
+
+`"rubato": [[beat, factor], …]` on the project stretches time without moving anything off its beat: `factor` is how fast the music goes
+against the written tempo (1 as written, 0.6 at six tenths of it, 1.2 pushing ahead), drawn as a line from point to point; before the first
+point and after the last it stays at that point's factor. Two points on the same beat are a jump (slow into the cadence, then back to tempo at once).
+
+```json
+"tempo": 96,
+"rubato": [[0, 1], [6, 1], [8, 0.5], [8, 1]]
+```
+
+- **A ritardando at a phrase end, a held last note, a breath before the next phrase**: slow down over the last notes; a factor of 0.4-0.5 on the final note is a fermata.
+- **Music without a metre** (chant, an unmeasured prelude, alap, 散板): write every note as the same short value with no bar lines
+  (`"abc": "L:1/8\nD F G F G A G D2"`), and let `rubato` give the phrases their shape. Bar lines and a time signature are not required.
+- **Romantic rubato**: push ahead through the middle of a phrase (1.1) and give the time back at its end (0.8).
+- It multiplies whatever tempo is in force (a section's `tempo`, a `tempo_ramp_bars`). Beats stay beats: clips, automation, lyrics and
+  `export-data` all follow. Points are in beats from the start of the piece, in order.
+- The lyric editor and the loop editor draw time evenly and audition without the rubato; the mixing page and renders have it.
+
 ## Sustain pedal: pedal
 
 A clip's `pedal` is the ranges `[[start, end], ...]` during which the sustain pedal (CC64) is down (in beats, relative to the clip start, increasing, non-overlapping). Keys released while it is down keep sounding,

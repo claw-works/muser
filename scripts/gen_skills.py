@@ -666,6 +666,8 @@ FAMILY_PAGES = {
         "With the default `\"language\": \"pinyin\"`, a word that is not a pinyin syllable is read as English, so Chinese and English can share a track; words that are both (`you`, `she`, `me`, `long`, `can`) are sung as pinyin there: write them as phonemes (`Y-UW`) or use `\"english\"`.",
         "**Work in progress**: words are getting clearer but not yet natural. In tests a speech recognizer got about 68% of sung Chinese syllables and 85% of English words.",
         "One note at a time: a note that overlaps the next is sung legato and glides (`glide`); a gap starts a fresh note. Vibrato comes in after `vibrato_delay`.",
+        "**Several people on one line**: `\"singers\": 5` in `instrument_params` has that many people sing the same melody and words in unison (chant, a choir section, a crowd on a chorus): each with a slightly different voice, a few cents apart, each syllable some tens of milliseconds early or late, spread from left to right. The first singer is the soloist you get with 1; loudness stays about the same. For harmony use one track per part. The spreads are the ranges choir acoustics usually gives, not measured from one choir.",
+        "A vowel sung over several notes (`pa + + cem`, a melisma) stays even: the level a vowel gets from where its harmonics fall against the formants is mostly compensated (the same syllable used to drop 5 dB from one note to the next).",
         "**Slides (滑音)**: `\"slide\": true` on a note (ABC: `!slide!` before it) starts the word at the previous note's pitch and slides into its own over the word's start (up to 0.4 s, at most half the note): `c6 !slide!e2` with `w: zhao liang` sings 'liang' sliding up from 'zhao'. "
         "`\"slide_out\": true` (ABC `!slideout!`) is the other way: the word holds its pitch and its last part (up to 0.35 s, at most 40%) slides to the next note's pitch, where the next word starts: `!slideout!A4 E4` with `w: lai le` sings 'lai' and falls into 'le'.",
         "**Breaths (气口)**: `\"breath\": true` on a note (ABC: `!breath!`) takes a breath before it: the previous note stops about 0.22 s early and a soft inhale fills the gap, and legato does not join across it. Mark the start of each phrase (every one or two bars); a voice that never breathes sounds like a machine.",
@@ -937,7 +939,8 @@ PARAM_EXAMPLES = {
                ("Electric: glassy, twangy single coil on the bridge, lighter palm mutes", "yinse.pluck.electric_guitar_clean", {"pickup": "bridge", "mute": 0.4})],
     "voice": [("A breathy, soft alto with little vibrato", "yinse.voice.alto", {"breath": 3, "brightness": 0.35, "vibrato_depth": 10}),
               ("An operatic soprano", "yinse.voice.soprano", {"vibrato_depth": 70, "brightness": 0.8, "ring": 0.6}),
-              ("A classical tenor with a ringing tone", "yinse.voice.tenor", {"ring": 0.7, "vibrato_depth": 50})],
+              ("A classical tenor with a ringing tone", "yinse.voice.tenor", {"ring": 0.7, "vibrato_depth": 50}),
+              ("A schola of five singing chant in Latin, straight tone", "yinse.voice.tenor", {"singers": 5, "language": "latin", "vibrato_depth": 8})],
     "chinese": [("Guzheng without vibrato, softer picks", "yinse.pluck.guzheng", {"vibrato": 0, "pluck_brightness": 4000}),
                 ("Guzheng with a deep, slow vibrato on held notes", "yinse.pluck.guzheng", {"vibrato": 45, "vibrato_rate": 4}),
                 ("A plainer, softer erhu", "yinse.bow.erhu", {"vibrato_depth": 15, "pressure": 0.4}),

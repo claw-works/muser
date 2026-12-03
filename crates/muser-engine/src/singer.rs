@@ -652,6 +652,8 @@ pub struct SingerParams {
     /// 歌手共振峰：F3–F5 往 3 kHz 上下靠拢、变窄，声音里多一圈"亮"（美声的穿透力）；0 没有。
     pub ring: f64,
     pub level: f64,
+    /// 几个人齐唱（1 是一个人）。见 [`crate::instrument`] 里的 `Singer`。
+    pub singers: f64,
 }
 
 impl SingerParams {
@@ -672,6 +674,7 @@ impl SingerParams {
             release: 0.12,
             ring: 0.0,
             level: 0.04,
+            singers: 1.0,
         }
     }
 }
@@ -715,6 +718,12 @@ impl Resonator {
         self.y2 = self.y1;
         self.y1 = y;
         y
+    }
+    /// 在 `hz` 处把声音放大多少倍（的平方）。
+    fn power_at(&self, hz: f64, sr: f64) -> f64 {
+        let w = TAU * hz / sr;
+        let (re, im) = (1.0 - self.b * w.cos() - self.c * (2.0 * w).cos(), self.b * w.sin() + self.c * (2.0 * w).sin());
+        self.a * self.a / (re * re + im * im).max(1e-12)
     }
 }
 
@@ -805,6 +814,8 @@ pub(crate) struct SingerVoice {
     asp_lp: f64,
     /// 元音响度的补偿（见 tick 里的说明），慢慢跟过去。
     loud: f64,
+    /// 这个音高上谐波正好踩在（或正好错开）共振峰上，出来比平常响（轻）多少：补回去的倍数。见 [`SingerVoice::evenness`]。
+    even: f64,
     /// 上一个样本的声门气流导数（限带修正要改前一个样本，所以晚一个样本出声）。
     glottal: f64,
     // 音节：元音序列与这个音的长度（帧），已唱了几帧。
@@ -849,6 +860,9 @@ pub(crate) struct SingerVoice {
     dynamics: f64,
     /// 下一个音的歌词（`Lyric` 先到，`note_on` 再用）。
     pending: Option<(Syllable, u64, u64)>,
+    /// 齐唱里的这一个人：比谱上高（低）多少（半音）、随机数从哪儿起。一个人唱时都是 0。
+    pub(crate) detune: f64,
+    pub(crate) seed: u64,
 }
 
 impl SingerVoice {
@@ -875,6 +889,7 @@ impl SingerVoice {
             air: [0.0; 2],
             asp_lp: 0.0,
             loud: 1.0,
+            even: 1.0,
             syl: Syllable::one(Vowel::A),
             note_frames: 48_000,
             lead_frames: 0,
@@ -903,7 +918,31 @@ impl SingerVoice {
             accent: 1.0,
             dynamics: 1.0,
             pending: None,
+            detune: 0.0,
+            seed: 0,
         }
+    }
+
+    /// 同一个元音唱在不同的音高上，响度差得多：谐波正好踩在第一共振峰上的音响，夹在两个谐波中间的轻
+    ///（量过：男高音唱"啊"，G4 的第二谐波 784 Hz 在共振峰上，A4 的 880 Hz 错开了，一个音节里换这一个音轻了 5 dB；
+    /// 不同的字之间差到 10 dB）。真人唱的时候会自己找平（用力、口形都在跟），不会一个字里忽大忽小。
+    ///
+    /// 这里算两个数：这个音高的各次谐波过声道以后有多响；谐波要是不在这些位置、平均地铺开会有多响。
+    /// 两个的比就是"这个音高碰巧占了（吃了）多少便宜"，补回去四分之三，最多 6 dB。
+    /// 留四分之一、封在 6 dB 是定的，不是量的：全补平了听着像压过的。按不带揉音的音高算——揉音带出来的响度起伏是真的，留着。
+    fn evenness(&self) -> f64 {
+        let sr = self.sr;
+        let f0 = 440.0 * ((self.pitch - 69.0) / 12.0).exp2();
+        if !(40.0..=2_000.0).contains(&f0) {
+            return 1.0;
+        }
+        // 声源（过了嘴唇以后）每高一倍低 6 dB；算到 4 kHz
+        let through = |hz: f64| self.tract.iter().map(|r| r.power_at(hz, sr)).product::<f64>() / (hz * hz);
+        let harmonics: f64 = (1..).map(|k| f64::from(k) * f0).take_while(|&hz| hz < 4_000.0).map(through).sum();
+        // 平均铺开：从半个基音起每 25 Hz 取一点，一个基音宽里的平均
+        let step = 25.0;
+        let spread: f64 = (0..).map(|i| 0.5 * f0 + step * f64::from(i)).take_while(|&hz| hz < 4_000.0).map(through).sum::<f64>() * step / f0;
+        (spread / harmonics.max(1e-30)).sqrt().powf(0.75).clamp(0.5, 2.0)
     }
 
     pub(crate) fn set_params(&mut self, p: SingerParams) {
@@ -1025,7 +1064,7 @@ impl SingerVoice {
         let t = self.at as f64 / sr;
         let vib_amt = ((t - p.vibrato_delay) / 0.3).clamp(0.0, 1.0) * self.vib_note.unwrap_or(p.vibrato_depth) / 100.0 * (1.0 + 0.5 * deeper);
         self.vib_phase = (self.vib_phase + p.vibrato_rate * (1.0 + 0.12 * faster) / sr).fract();
-        let semis = self.pitch + self.bend + 0.1 * drift + vib_amt * (TAU * self.vib_phase).sin();
+        let semis = self.pitch + self.bend + self.detune + 0.1 * drift + vib_amt * (TAU * self.vib_phase).sin();
         let f0 = 440.0 * ((semis - 69.0) / 12.0).exp2();
 
         let scale = part.formants * p.formant_shift;
@@ -1115,6 +1154,7 @@ impl SingerVoice {
             for (r, (hz, bw)) in self.upper.iter_mut().zip(UPPER) {
                 r.set(hz * scale, bw, sr);
             }
+            self.even = self.evenness();
             // 鼻腔：鼻音（声母的 m n、韵尾的 n ng）时零点挪到堵住的地方；鼻音前后的元音也带一点鼻化
             // （零点挪到约 600 Hz）。放开鼻音的那一下零点很快回去（这一下"放开"是听出 m n 的关键）。
             let v = self.at.saturating_sub(self.lead_frames);
@@ -1199,6 +1239,7 @@ impl SingerVoice {
         // 按第一共振峰补回来（F1 低一半约补 5.5 dB），最多补 9 dB；闭着嘴的哼声（鼻音声母、鼻韵尾）不补。
         let humming = murmur_gain < 1.0 || (now.phase != Phase::Vowel && cons.voiced());
         let want = if humming { 1.0 } else { (850.0 * scale / self.formants[0].max(1.0)).clamp(1.0, 3.2).powf(0.9) };
+        let want = if humming { want } else { want * self.even };
         self.loud += (want - self.loud) * (1.0 - (-1.0 / (0.015 * sr)).exp());
         x *= self.loud;
         // 摩擦、爆破：噪声经过各自的带通（舌、唇前面的那一小段腔），不经过整条声道。
@@ -1282,7 +1323,7 @@ impl Voice<f32> for SingerVoice {
             self.formants = start.map(|f| f * self.part().formants * self.params.formant_shift);
         }
         self.at = 0;
-        self.rng = Rng(0x9E37_79B9_7F4A_7C15 ^ (u64::from(note.key) << 32) ^ self.notes);
+        self.rng = Rng(0x9E37_79B9_7F4A_7C15 ^ (u64::from(note.key) << 32) ^ self.notes ^ self.seed);
         self.held = true;
         self.active = true;
     }
