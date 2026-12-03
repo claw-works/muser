@@ -214,6 +214,8 @@ pub(crate) struct ZitherParams {
     pub slide_time: f64,
     /// 扫弦：同时起音的三个以上的音，每根弦比前一根晚这么多毫秒（渲染器排的，见 render.rs 的 `strum_offsets`）；0 一起响。
     pub strum: f64,
+    /// 掌根闷音压得多重（写了 `"mute": true` 的音）：见 [`crate::modal::damped`]。
+    pub mute: f64,
     pub slide_noise: f64,
     pub sympathetic: f64,
     pub profile: &'static Profile,
@@ -253,6 +255,7 @@ impl Default for ZitherParams {
             pressure: 0.65,
             slide_time: 0.008,
             strum: 0.0,
+            mute: 0.85,
             slide_noise: 0.35,
             sympathetic: 0.18,
             profile: &GUQIN,
@@ -721,7 +724,7 @@ impl Tone {
             let press = if built_in && technique == Technique::Pressed { p.profile.contact * (p.pressure - 0.65) } else { 0.0 };
             // 掌根闷音、哑音（没录过的，算出来）：每个分音按它的频率多耗掉一份，拨的那一下照旧
             let muted = p.articulation;
-            let hush = |t60: f64, ratio: f64| crate::modal::damped(t60, f0 * ratio, muted);
+            let hush = |t60: f64, ratio: f64| crate::modal::damped(t60, f0 * ratio, muted, p.mute);
             tone.modes = [Mode::default(); MODES];
             tone.count = v.partials.len().clamp(1, MODES);
             for (i, q) in v.partials.iter().take(MODES).enumerate() {
@@ -754,8 +757,8 @@ impl Tone {
             for b in v.bands.iter().filter(|b| b.amp + b.tail > 0.0).take(tone.bands.len()) {
                 // 闷着的音：音身里的噪声（弦擦品、琴身的余响）也跟着短
                 let b = crate::modal::NoiseBand {
-                    t60: crate::modal::damped(b.t60.max(0.002), b.hz, muted),
-                    tail_t60: crate::modal::damped(b.tail_t60.max(0.002), b.hz, muted),
+                    t60: crate::modal::damped(b.t60.max(0.002), b.hz, muted, p.mute),
+                    tail_t60: crate::modal::damped(b.tail_t60.max(0.002), b.hz, muted, p.mute),
                     ..*b
                 };
                 tone.bands[tone.bands_on] = Band::new(&b, sr);

@@ -283,8 +283,20 @@ pub(crate) static ELECTRIC: &[ParamDef<crate::electric::ElectricParams>] = &[
     num!("pluck_position", 0.02, 0.5, "", "Where the pick hits (fraction of the way from the bridge): 0.06 near the bridge, thin and twangy; 0.3 over the neck, round", |p| p.string.pluck_position),
 ];
 
-pub(crate) const NEXT_ZITHER: &[&str] =
-    &["decay", "release", "high_decay", "strike", "pluck_noise", "pluck_brightness", "pluck_position", "vibrato", "vibrato_rate", "vibrato_delay", "pressure"];
+pub(crate) const NEXT_ZITHER: &[&str] = &[
+    "decay",
+    "release",
+    "high_decay",
+    "strike",
+    "pluck_noise",
+    "pluck_brightness",
+    "pluck_position",
+    "vibrato",
+    "vibrato_rate",
+    "vibrato_delay",
+    "pressure",
+    "mute",
+];
 
 pub(crate) static ZITHER: &[ParamDef<crate::zither::ZitherParams>] = &[
     ParamDef {
@@ -314,6 +326,7 @@ pub(crate) static ZITHER: &[ParamDef<crate::zither::ZitherParams>] = &[
     num!("vibrato_delay", 0.0, 4.0, "s", "Delay after the pluck before pressed-string vibrato begins", |p| p.pluck.vibrato_delay),
     num!("tremolo_rate", 2.0, 30.0, "Hz", "Repeated plucks per second on notes marked tremolo", |p| p.pluck.tremolo_rate),
     num!("strum", 0.0, 50.0, "ms", "Strum (for a guitar): when 3 or more notes start together, each string sounds this long after the previous one; downstrokes (low string first) on the beat and the eighth notes, upstrokes (high string first) on the off-beats. 0 all at once; 8-12 a pick strum; 25+ a slow rake", |p| p.strum),
+    num!("mute", 0.0, 1.0, "", "Palm mute depth for notes marked `\"mute\": true` (instruments without recorded mutes): 0.3-0.5 the hand only resting on the strings - the note keeps its pitch and some ring (breakdowns, open chugs); 0.85 (default) the tight chug of fast riffs; 1 nearly a thud", |p| p.mute),
     num!("decay", 0.05, 60.0, "s", "Open-string fundamental decay at middle C to -60 dB; pressed-string contact adds damping", |p| p.pluck.string.decay),
     num!("release", 0.01, 30.0, "s", "Decay after note end: open and harmonic strings keep ringing; pressed strings retain more contact damping", |p| p.pluck.string.release),
     num!("high_decay", 0.01, 1.0, "", "Upper-mode decay at 3 kHz relative to the fundamental; harmonics keep a minimum of 0.2 for a clear ring", |p| p.pluck.string.high_decay),

@@ -1873,14 +1873,17 @@ pub(crate) fn pinched(partials: &mut [Partial], node: usize) {
 /// 照"每秒多耗掉多少"算是 49 + 0.03 × 频率（Hz）。
 /// 掌根闷音（手掌只压在琴桥边上）没有可用的录音：低处取 0.4 秒（内置电吉他的闷音用的就是这个数，Facet 的模型低音弦上也是 0.35 秒上下），
 /// 随频率加的那一份和哑音一样（都是肉压在弦上）——3 kHz 处剩 60 毫秒。
-pub(crate) fn damped(t60: f64, hz: f64, code: u8) -> f64 {
+///
+/// `depth`：掌根压得多重（乐器的 `mute` 参数，0–1），只管掌根闷音。0.85 是上面说的那一份；多加的损耗按 (depth / 0.85)² 走——
+/// 0.5 时 100 Hz 处响 0.9 秒（手掌只是搭着：还听得出音高和余音的"开着的闷音"），1 时 0.24 秒。这条曲线是定的，不是量的。
+pub(crate) fn damped(t60: f64, hz: f64, code: u8, depth: f64) -> f64 {
     let ln1000 = 3.0 * 10f64.ln();
-    let base = match code {
-        PALM_MUTE => ln1000 / 0.4,
-        DEAD_NOTE => ln1000 / 0.14,
+    let (base, scale) = match code {
+        PALM_MUTE => (ln1000 / 0.4, (depth.clamp(0.0, 1.0) / 0.85).powi(2)),
+        DEAD_NOTE => (ln1000 / 0.14, 1.0),
         _ => return t60,
     };
-    ln1000 / (ln1000 / t60.max(1e-3) + base + 0.03 * hz)
+    ln1000 / (ln1000 / t60.max(1e-3) + scale * (base + 0.03 * hz))
 }
 
 /// `yinse:` 后面的路径 → 文件。存在的文件（`~/` 展开）原样用；否则在每个库（[`roots`]）里找
@@ -2406,15 +2409,18 @@ mod tests {
     #[test]
     fn a_hand_on_the_string_shortens_every_partial() {
         // 哑音：量到的是低处 0.14 秒、1.5 kHz 上下 0.08 秒、5 kHz 上下 0.03 秒
-        assert!((damped(10.0, 100.0, DEAD_NOTE) - 0.13).abs() < 0.02);
-        assert!((damped(5.0, 1500.0, DEAD_NOTE) - 0.075).abs() < 0.015);
-        assert!((damped(2.0, 5000.0, DEAD_NOTE) - 0.035).abs() < 0.01);
+        assert!((damped(10.0, 100.0, DEAD_NOTE, 0.85) - 0.13).abs() < 0.02);
+        assert!((damped(5.0, 1500.0, DEAD_NOTE, 0.85) - 0.075).abs() < 0.015);
+        assert!((damped(2.0, 5000.0, DEAD_NOTE, 0.85) - 0.035).abs() < 0.01);
         // 掌根闷音：低处 0.4 秒上下，3 kHz 处几十毫秒；比哑音长
-        assert!((damped(10.0, 100.0, PALM_MUTE) - 0.33).abs() < 0.06);
-        assert!(damped(5.0, 3000.0, PALM_MUTE) < 0.08);
-        assert!(damped(10.0, 200.0, PALM_MUTE) > damped(10.0, 200.0, DEAD_NOTE) * 1.5);
+        assert!((damped(10.0, 100.0, PALM_MUTE, 0.85) - 0.33).abs() < 0.06);
+        assert!(damped(5.0, 3000.0, PALM_MUTE, 0.85) < 0.08);
+        assert!(damped(10.0, 200.0, PALM_MUTE, 0.85) > damped(10.0, 200.0, DEAD_NOTE, 0.85) * 1.5);
         // 录音里的演奏法（编号 1 起）、普通音（0）不受影响
-        assert_eq!(damped(3.0, 500.0, 0), 3.0);
-        assert_eq!(damped(3.0, 500.0, 2), 3.0);
+        assert_eq!(damped(3.0, 500.0, 0, 0.85), 3.0);
+        assert_eq!(damped(3.0, 500.0, 2, 0.85), 3.0);
+        // 压得轻：余音长得多；不压：和不闷一样
+        assert!((damped(10.0, 100.0, PALM_MUTE, 0.5) - 0.9).abs() < 0.05);
+        assert_eq!(damped(3.0, 500.0, PALM_MUTE, 0.0), 3.0);
     }
 }

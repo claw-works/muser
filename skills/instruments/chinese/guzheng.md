@@ -25,6 +25,7 @@ Override the sound of the chosen instrument/preset; write only the items you wan
 | `vibrato_delay` | 0 – 4 s | next note | Delay after the pluck before pressed-string vibrato begins |
 | `tremolo_rate` | 2 – 30 Hz | ✓ | Repeated plucks per second on notes marked tremolo |
 | `strum` | 0 – 50 ms | ✓ | Strum (for a guitar): when 3 or more notes start together, each string sounds this long after the previous one; downstrokes (low string first) on the beat and the eighth notes, upstrokes (high string first) on the off-beats. 0 all at once; 8-12 a pick strum; 25+ a slow rake |
+| `mute` | 0 – 1 | next note | Palm mute depth for notes marked `"mute": true` (instruments without recorded mutes): 0.3-0.5 the hand only resting on the strings - the note keeps its pitch and some ring (breakdowns, open chugs); 0.85 (default) the tight chug of fast riffs; 1 nearly a thud |
 | `decay` | 0.05 – 60 s | next note | Open-string fundamental decay at middle C to -60 dB; pressed-string contact adds damping |
 | `release` | 0.01 – 30 s | next note | Decay after note end: open and harmonic strings keep ringing; pressed strings retain more contact damping |
 | `high_decay` | 0.01 – 1 | next note | Upper-mode decay at 3 kHz relative to the fundamental; harmonics keep a minimum of 0.2 for a clear ring |
@@ -39,9 +40,9 @@ Automation column: ✓ = notes already sounding follow immediately; next note = 
 
 Preset values of each instrument:
 
-| instrument | `technique` | `harmonic` | `pressure` | `slide_time` | `slide_noise` | `sympathetic` | `vibrato` | `vibrato_rate` | `vibrato_delay` | `tremolo_rate` | `strum` | `decay` | `release` | `high_decay` | `pluck_brightness` | `pluck_position` | `strike` | `pluck_noise` | `body_mix` | `tone` |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `yinse.pluck.guzheng` | 0 | 4 | 0.65 | 0.008 | 0.35 | 0.3 | 10 | 5.5 | 0.3 | 10 | 0 | 9 | 1.2 | 0.12 | 9000 | 0.12 | 0.6 | 0.3 | 0 | 20000 |
+| instrument | `technique` | `harmonic` | `pressure` | `slide_time` | `slide_noise` | `sympathetic` | `vibrato` | `vibrato_rate` | `vibrato_delay` | `tremolo_rate` | `strum` | `mute` | `decay` | `release` | `high_decay` | `pluck_brightness` | `pluck_position` | `strike` | `pluck_noise` | `body_mix` | `tone` |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `yinse.pluck.guzheng` | 0 | 4 | 0.65 | 0.008 | 0.35 | 0.3 | 10 | 5.5 | 0.3 | 10 | 0 | 0.85 | 9 | 1.2 | 0.12 | 9000 | 0.12 | 0.6 | 0.3 | 0 | 20000 |
 
 ### Tuning examples
 
