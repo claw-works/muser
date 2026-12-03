@@ -72,9 +72,11 @@
   #meter i { display: block; height: 100%; width: 0; background: var(--accent); }
   #meter.hot i { background: var(--err); }
   canvas { width: 100%; height: 110px; background: var(--panel-2); border-radius: 10px; display: block; }
-  #result { min-height: 54px; margin-top: 10px; }
+  /* 检查的结果紧挨在拍子下面：录完眼睛就在这儿，不用往下找 */
+  #result { min-height: 54px; margin: 6px auto 12px; text-align: center; font-size: 15px; max-width: 760px; }
+  #result ul { list-style: none; padding: 0; margin: 4px 0 0; } #result .bad { font-weight: 650; }
   #result .ok { color: var(--accent); } #result .warn { color: var(--warn); } #result .bad { color: var(--err); }
-  #result li { margin-left: 18px; }
+  #result li { margin: 2px 0; }
   .facts { display: flex; gap: 18px; flex-wrap: wrap; color: var(--dim); font-size: 12px; margin-top: 6px; }
   .facts b { color: var(--text); font-weight: 600; }
   ol.tips { margin: 0; padding-left: 20px; color: var(--dim); } ol.tips li { margin: 3px 0; }
@@ -129,6 +131,7 @@
       <div id="hint"></div>
       <div id="beats"><i>1</i><i>2</i><i>3</i><i>4</i><i class="sing">●</i><i class="sing">●</i><i class="sing">○</i></div>
       <div id="cue"></div>
+      <div id="result"></div>
       <div class="row">
         <button class="primary big" id="rec"><span id="rec-label">Start</span><kbd>Space</kbd></button>
         <button id="play" disabled><span data-i18n="playback">Play it back</span><kbd>P</kbd></button>
@@ -144,7 +147,6 @@
       <div id="meter"><i></i></div>
       <div class="facts"><span><span data-i18n="input">Input</span> <b id="in-db">–</b></span><span><span data-i18n="room">Room noise</span> <b id="noise-db">–</b></span></div>
       <canvas id="wave" width="1400" height="220" style="margin-top:12px"></canvas>
-      <div id="result"></div>
     </div>
     <div class="card" id="done" style="margin-top:14px" hidden>
       <h2 data-i18n="tryTitle">Hear it sing</h2>
@@ -294,7 +296,7 @@ function render() {
   $("bank").textContent = `${state.name} · ${state.dir}`;
   const list = $("list"); list.innerHTML = "";
   state.list.forEach((x, i) => { if (x.link && !(state.list[i - 1] || {}).link) { const h = document.createElement("i"); h.className = "sep"; h.textContent = t("fineHead"); list.appendChild(h); }
-    const s = document.createElement("span"); const [w, st] = x.s.split("@"); s.textContent = x.link ? x.show : (han(x) && han(x) !== w ? han(x) + " " : "") + (st ? `${w}·${styleName(st)}` : w); if (x.link) s.classList.add("link"); if (x.done) s.classList.add("done"); if (i === cur) s.classList.add("cur"); s.onclick = () => go(i); list.appendChild(s); });
+    const s = document.createElement("span"); const [w, st] = x.s.split("@"); s.textContent = x.link ? x.show : (han(x) && han(x) !== w ? han(x) + " " : "") + (st ? `${w}·${styleName(st)}` : w); if (x.link) s.classList.add("link"); s.dataset.i = i; if (x.done) s.classList.add("done"); if (i === cur) s.classList.add("cur"); s.onclick = () => go(i); list.appendChild(s); });
   filterList();
   const c = list.querySelector(".cur"); if (c) c.scrollIntoView({ block: "nearest" });
   const it = state.list[cur];
@@ -331,13 +333,14 @@ function matches(x, q) {
   if (!q) return true;
   const w = x.link ? x.show : x.s.split("@")[0];
   // 假名的清单：打罗马字找（ka → か），打假名也行
-  if (/^[a-zü:]+$/i.test(q)) return (x.romaji || w).startsWith(q.toLowerCase().replace("ü", "v"));
+  if (/^[a-zü:]+$/i.test(q)) return (x.romaji || w).replace("·", "").startsWith(q.toLowerCase().replace("ü", "v"));
   if (x.romaji) return w.startsWith(q);
   return !!han(x) && [...q].includes(han(x));
 }
 function filterList() {
   const q = $("find").value.trim();
-  [...$("list").children].forEach((el, i) => el.classList.toggle("hide", !matches(state.list[i], q)));
+  // 清单里除了每个字的小块，还有"可选"那一行说明：按小块自己记着的序号对，不按它是第几个孩子
+  [...$("list").querySelectorAll("span[data-i]")].forEach(el => el.classList.toggle("hide", !matches(state.list[+el.dataset.i], q)));
 }
 $("find").oninput = filterList;
 $("find").onkeydown = e => {

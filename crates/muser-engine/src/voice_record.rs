@@ -547,8 +547,21 @@ fn analyze_link(x: &[f32], sr: f64, name: &str, mora: &str, target: Option<f64>)
     let voiced: Vec<Option<f64>> =
         (0..frames).map(|i| if i % 2 == 0 { crate::ysvocal::period_at(&y, i * hop, sr).map(|p| sr / p as f64) } else { None }).collect();
     let is_voiced = |i: usize| voiced[i - i % 2].is_some() && level[i] > loud - 25.0;
-    // 交界在哪儿找：前一拍至少唱了 80 ms 之后，后一拍至少还剩 150 ms
-    let (lo, hi) = (start + 16, end.saturating_sub(30));
+    // 前一拍从哪儿算起：嗓音第一次连着响够 60 ms 的地方。开口之前常有一段很轻的声音（吸气、漏进话筒的参考音，比唱的轻二三十 dB），
+    // 不算——算进去的话，它到前一拍开口之间那一大段"没有嗓音"的会被当成两拍之间的清辅音（い→きゅ 的 k），
+    // 于是前一拍只剩它前面那 80 ms，报"前一拍太短"（用户拖够了也过不了）。
+    // （60 ms 里至多有两帧没认出嗓音：周期认不准的时候会漏一两帧）
+    let sung = (start..end.saturating_sub(12)).find(|&i| is_voiced(i) && (i..i + 12).filter(|&k| is_voiced(k)).count() >= 10);
+    let Some(start) = sung else {
+        take.problems.push("no sung vowel found: sing the first syllable for a beat, then hold the second for about two beats".into());
+        return take;
+    };
+    // 唱到哪儿为止也照嗓音算：收声以后的底噪里偶尔有一下比"底噪 + 8 dB"高的，算进去的话后一拍就显得比实际长，
+    // 交界会被找到已经没声音的地方去。
+    let end = (start + 12..=end).rev().find(|&i| is_voiced(i) && (i - 11..=i).filter(|&k| is_voiced(k)).count() >= 10).unwrap_or(end);
+    // 交界在哪儿找：前一拍至少唱了 120 ms 之后，后一拍至少还剩 400 ms——短于这两个数的录音本来就不收（见下面的检查），
+    // 交界不会在这之外；而开口那一下、收声那一下音色和响度都变得厉害，不划出去的话会被当成交界。
+    let (lo, hi) = (start + 24, end.saturating_sub(80));
     if hi <= lo + 4 {
         take.problems.push("too short: sing the first syllable for a beat, then hold the second for about two beats".into());
         return take;
@@ -620,37 +633,98 @@ fn analyze_link(x: &[f32], sr: f64, name: &str, mora: &str, target: Option<f64>)
         out
     };
     let dist = |a: &[f64; 6], b: &[f64; 6]| a.iter().zip(b).map(|(x, y)| (x - y).powi(2)).sum::<f64>().sqrt();
-    let (first, second) = (median_shape(start + 4..start + 14), median_shape(start + (end - start) / 2..end));
-    // 音色从前一拍的样子变到后一拍的样子是在哪儿：从后往前，最后一处离前一拍更近的地方之后
-    let turn = (dist(&first, &second) >= 4.0)
-        .then(|| {
-            (lo..=hi).rev().find(|&i| {
-                dist(&shape[i], &first) < dist(&shape[i], &second) && dist(&shape[i.saturating_sub(2)], &first) < dist(&shape[i.saturating_sub(2)], &second)
-            })
+    // 两拍在哪儿分开：把唱的这一整段切成前后两段，切在哪儿两段各自最"一个样"、彼此差得最多（六个频段的占比加上整体的响度；
+    // 统计上的两段切分：让"段内的起伏"加起来最小的那一刀）。开口那 60 ms、收声那 100 ms 不算。
+    //（试过两种别的：拿"开口后 20–70 ms"当前一拍的样子、找第一处更像后一半的地方——ん 刚开口不稳，稳下来的哼声反倒更像后面的 う，
+    //   ん→ゆ 一开口就被判成到了后一拍，报"前一拍太短"；找"前后 100 ms 差得最多的一刻"——开口以后慢慢稳下来的那一段也算变化，い→ん 被切在开头。）
+    let feature = |i: usize| {
+        let mut f = [0.0; 7];
+        f[..6].copy_from_slice(&shape[i]);
+        f[6] = level[i];
+        f
+    };
+    let (s0, e0) = (start + 12, end.saturating_sub(20).max(start + 13));
+    let total = (s0..e0).fold([0.0; 7], |mut a, i| {
+        a.iter_mut().zip(feature(i)).for_each(|(x, y)| *x += y);
+        a
+    });
+    let mut left = [0.0; 7];
+    let mut best: Option<(f64, usize, f64)> = None;
+    for t in s0..e0 {
+        if t >= lo && t <= hi {
+            let (n1, n2) = ((t - s0) as f64, (e0 - t) as f64);
+            let gap2: f64 = left.iter().zip(&total).map(|(l, all)| (l / n1 - (all - l) / n2).powi(2)).sum();
+            let score = n1 * n2 / (n1 + n2) * gap2;
+            if best.is_none_or(|b| score > b.0) {
+                best = Some((score, t, gap2.sqrt()));
+            }
+        }
+        left.iter_mut().zip(feature(t)).for_each(|(x, y)| *x += y);
+    }
+    // 两段平均下来差不到 4 dB：听不出是两个音色（同一个元音接同一个元音）
+    let turn = best.filter(|b| b.2 >= 4.0).map(|b| b.1);
+    // 这一刀偏向切在中间（两段越均匀分数越高）：在它前后 120 ms 里再找前 100 ms 和后 100 ms 差得最多的那一刻，就是音色真正换过去的地方
+    let mean = |r: std::ops::Range<usize>| {
+        let n = r.len().max(1) as f64;
+        r.fold([0.0; 7], |mut a, i| {
+            a.iter_mut().zip(feature(i)).for_each(|(x, y)| *x += y / n);
+            a
         })
-        .flatten()
-        .map(|i| i + 1);
+    };
+    let local = |t: usize| mean(t.saturating_sub(20).max(s0)..t).iter().zip(mean(t..(t + 20).min(end))).map(|(x, y)| (x - y).powi(2)).sum::<f64>();
+    let turn = turn.map(|t| (t.saturating_sub(24).max(lo)..=(t + 24).min(hi)).max_by(|&a, &b| local(a).total_cmp(&local(b))).unwrap_or(t));
+    let (first, second) = (median_shape(start + 4..start + 14), median_shape(start + (end - start) / 2..end));
     crate::trace(|| format!("voice record: {name}: timbre of the two syllables differs by {:.1} dB, turns at {:?}", dist(&first, &second), turn.map(ms)));
+    // 前后两拍是不是同一个元音（`a ら`、`o の`）：是的话音色前后一样，"变到后一拍的样子"无从说起，只看凹下去的地方
+    let same_vowel = link(name).is_some_and(|(v, m)| crate::japanese::morae(&m).is_some_and(|r| r[0].ends_with(v)));
+    // 浊辅音在哪儿：嗓音不断，但响度凹下去——弹舌的 r、鼻音 m n 整体响度只掉一点，掉得多的是高处（2 kHz 以上），两样加起来看
+    let high: Vec<f32> = (0..y.len()).map(|i| if i >= 2 { y[i] - 2.0 * y[i - 1] + y[i - 2] } else { 0.0 }).collect();
+    let z: Vec<f64> = (0..frames).map(|i| level[i] + energy(&high, i)).collect();
     let (c0, p) = match gap.filter(|_| unvoiced) {
         Some(g) => g,
         None => {
-            // 响度凹下去的地方（浊辅音）：音色变了的那一刻前后 120 ms 里找；两拍是同一个元音（音色没变）时整段里找
-            let (from, to) = match turn {
+            // 两拍的元音不一样：音色变了的那一刻前后 120 ms 里找；一样：整段里找
+            let (from, to) = match turn.filter(|_| !same_vowel) {
                 Some(t) => (t.saturating_sub(24).max(lo), (t + 12).min(hi)),
                 None => (lo, hi),
             };
-            let m = (from..=to).min_by(|&a, &b| smooth(&level, a).total_cmp(&smooth(&level, b))).unwrap_or(from);
-            let before = pct(&level[start..m.max(start + 1)], 0.7);
-            let after = pct(&level[m..=end], 0.7);
-            let dip = before.min(after) - smooth(&level, m);
-            match turn {
-                _ if dip >= 3.0 => {
-                    let c0 = (lo..m).rev().find(|&i| level[i] >= before - 2.0).map_or(lo, |i| i + 1);
-                    let p = (m..=hi).find(|&i| level[i] >= after - 3.0).unwrap_or(hi);
+            // 凹：比它前后 150 ms 里最响的地方都低。（不能只找最低的地方：长音唱到后面慢慢轻下去，比辅音那一下还低。）
+            let around = |i: usize| {
+                let left = (i.saturating_sub(30).max(start)..i).map(|k| z[k]).fold(f64::MIN, f64::max);
+                let right = (i + 1..=(i + 30).min(end)).map(|k| z[k]).fold(f64::MIN, f64::max);
+                (left, right)
+            };
+            let depth = |i: usize| {
+                let (l, r) = around(i);
+                l.min(r) - smooth(&z, i)
+            };
+            let m = (from..=to).max_by(|&a, &b| depth(a).total_cmp(&depth(b))).unwrap_or(from);
+            let (before, after) = around(m);
+            let dip = depth(m);
+            crate::trace(|| format!("voice record: {name}: the dip is {dip:.1} dB deep at {:.0} ms (same vowel on both sides: {same_vowel})", ms(m)));
+            match turn.filter(|_| !same_vowel) {
+                _ if dip >= 5.0 => {
+                    let c0 = (lo..m).rev().find(|&i| z[i] >= before - 3.0).map_or(lo, |i| i + 1);
+                    let p = (m..=hi).find(|&i| z[i] >= after - 5.0).unwrap_or(hi);
                     (c0, p)
                 }
                 // 没有凹（元音接元音、y、w）：音色变过去的那一刻；辅音算它前面 40 ms
                 Some(t) => (t.saturating_sub(8).max(lo), t),
+                // 前后同一个元音、中间是 y / w（お→よ、う→ゆ）：响度不凹，音色前后也一样，只有滑过去的那一下音色离开了一会儿——
+                // 找离后一拍的音色最远的那一刻，它两边回到一半以内的地方就是这一下的头和尾
+                None if same_vowel => {
+                    let away = |i: usize| (i.saturating_sub(2)..=(i + 2).min(end)).map(|k| dist(&shape[k], &second)).sum::<f64>() / 5.0;
+                    let m = (lo..=hi).max_by(|&a, &b| away(a).total_cmp(&away(b))).unwrap_or(lo);
+                    let top = away(m);
+                    crate::trace(|| format!("voice record: {name}: the timbre is {top:.1} dB away from the second syllable at {:.0} ms", ms(m)));
+                    if top < 4.0 {
+                        take.problems.push("the two syllables could not be told apart: sing them clearly one after the other, the first for a beat".into());
+                        return take;
+                    }
+                    let c0 = (lo..m).rev().find(|&i| away(i) <= top / 2.0).map_or(lo, |i| i + 1);
+                    let p = (m..=hi).find(|&i| away(i) <= top / 2.0).unwrap_or(hi);
+                    (c0, p)
+                }
                 None => {
                     take.problems.push("the two syllables could not be told apart: sing them clearly one after the other, the first for a beat".into());
                     return take;
@@ -820,8 +894,11 @@ pub struct Levelled {
 }
 
 /// 把整个音源的录音拉到一样响（录完一批以后做一次）：每条按它元音那一段（先行发声之后到结束之前）的均方根，
-/// 乘一个数拉到同一个响度，-20 dBFS；有哪一条这样会破音（峰值超过 -1 dBFS）就全体少拉一点。录音文件原地改写。
+/// 乘一个数拉到同一个响度，-20 dBFS。哪一条这样会破音（峰值超过 -1 dBFS），就只有那一条少拉一点。录音文件原地改写。
 /// 同一个人不同时候录的、离话筒远近不一样的，唱出来就不会一个字响一个字轻。
+///
+/// 原来是"有哪一条会破音就全体少拉一点"：一条录音里有一下很响的杂音（碰了话筒、喷麦，峰值 -1 dBFS 而元音在 -50 dBFS），
+/// 整个音源四百条全被它拖到了 -50 dBFS，唱出来像蚊子叫。
 pub fn level(root: &Path) -> Result<Levelled, String> {
     // (文件, 采样, 采样率, 元音的均方根, 峰值)
     let mut takes: Vec<(PathBuf, Vec<f32>, u32, f64, f64)> = Vec::new();
@@ -843,6 +920,17 @@ pub fn level(root: &Path) -> Result<Levelled, String> {
             }
             let rms = (x[a..b].iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / (b - a) as f64).sqrt();
             let peak = f64::from(x.iter().fold(0f32, |m, v| m.max(v.abs())));
+            // oto.ini 标错了的（元音那一段标到了没声音的地方：均方根比峰值低 26 dB 以上）：不信它，量录音里响的那些地方
+            //（每 20 ms 一段，比最响的一段低不到 20 dB 的都算）。不然这一条会被放大几十倍。
+            let rms = if rms < 0.05 * peak {
+                let hop = (0.02 * f64::from(sr)) as usize;
+                let frames: Vec<f64> = x.chunks(hop.max(1)).map(|c| c.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / c.len() as f64).collect();
+                let top = frames.iter().cloned().fold(0.0, f64::max);
+                let loud: Vec<f64> = frames.into_iter().filter(|e| *e > top * 0.01).collect();
+                (loud.iter().sum::<f64>() / loud.len().max(1) as f64).sqrt()
+            } else {
+                rms
+            };
             if rms > 1e-5 {
                 takes.push((path, x, sr, rms, peak));
             }
@@ -852,12 +940,12 @@ pub fn level(root: &Path) -> Result<Levelled, String> {
         return Err(format!("{}: no recordings with an oto.ini line here", root.display()));
     }
     let ceiling = 10f64.powf(-1.0 / 20.0);
-    let target = takes.iter().map(|t| ceiling * t.3 / t.4.max(1e-9)).fold(0.1, f64::min);
+    let target = 0.1;
     let db = |v: f64| 20.0 * v.log10();
     let (mut changed, mut lowest, mut highest) = (0, 0f64, 0f64);
-    for (path, x, sr, rms, _) in &takes {
-        let gain = target / rms;
-        (lowest, highest) = (lowest.min(-db(gain)), highest.max(-db(gain)));
+    for (path, x, sr, rms, peak) in &takes {
+        let gain = (target / rms).min(ceiling / peak.max(1e-9));
+        (lowest, highest) = (lowest.min(-db(target / rms)), highest.max(-db(target / rms)));
         if db(gain).abs() < 0.3 {
             continue;
         }
@@ -1092,6 +1180,18 @@ mod tests {
         assert_eq!((l.takes, l.changed), (3, 3));
         assert!((l.highest_db - l.lowest_db - 6.0).abs() < 0.5, "{l:?}");
         assert_eq!(level(&root).unwrap().changed, 0);
+        // 一条录音里有一下很响的杂音（碰了话筒）：只有它自己拉不到那么响，别的不被它拖下去
+        let mut bumped = x.clone();
+        let at = bumped.len() - 4_000;
+        bumped[at..at + 40].iter_mut().for_each(|v| *v = 0.95);
+        let take = Take { syllable: "ka".into(), ..analyze(&x, sr, "ka", None) };
+        save(&root, "test voice", 57.0, &take, &bumped, sr as u32).unwrap();
+        let before = read(&set_dir(&root, 57.0).join("sa.wav")).unwrap().0;
+        level(&root).unwrap();
+        let after = read(&set_dir(&root, 57.0).join("sa.wav")).unwrap().0;
+        let rms = |v: &[f32]| (v.iter().map(|a| f64::from(*a).powi(2)).sum::<f64>() / v.len() as f64).sqrt();
+        assert!((rms(&after) / rms(&before) - 1.0).abs() < 0.05, "the other takes keep their level: {} -> {}", rms(&before), rms(&after));
+        remove(&root, 57.0, "ka").unwrap();
         remove(&root, 57.0, "la").unwrap();
         let bank = crate::ysvocal::load(&root).unwrap();
         assert_eq!(bank.name, "test voice");

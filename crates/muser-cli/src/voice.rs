@@ -419,6 +419,15 @@ fn handle(mut req: tiny_http::Request, port: u16, state: &Mutex<State>) {
             let x: Vec<f32> =
                 body.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).map(|v| if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 }).collect();
             let take = vr::analyze(&x, f64::from(sr), &s, Some(st.pitch));
+            // 没通过的那一条留一份在临时目录里（每个字只留最后一条）：说"明明唱对了却过不了"的时候，有录音可查
+            if !take.problems.is_empty() {
+                let dir = std::env::temp_dir().join("muser-voice-rejected");
+                if std::fs::create_dir_all(&dir).is_ok() {
+                    let pcm: Vec<u8> = x.iter().flat_map(|v| ((v * 32767.0) as i16).to_le_bytes()).collect();
+                    let _ = std::fs::write(dir.join(format!("{s}.wav")), wav_bytes(&pcm, sr, 1));
+                    let _ = std::fs::write(dir.join(format!("{s}.txt")), take.problems.join("\n"));
+                }
+            }
             let saved = match take.problems.is_empty() {
                 true => match vr::save(&st.dir, &st.name, st.pitch, &take, &x, sr) {
                     Ok(_) => true,
