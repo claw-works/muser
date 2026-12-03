@@ -280,6 +280,6 @@ Implemented:
 - Plugin instances are released about a minute later (on the same thread), so plugin background threads (such as JUCE's online update check) do not touch freed objects
 - CI / release: GitHub Actions builds and tests on Linux, macOS and Windows (default and plugin-host features); pushing a `v*` tag builds
   `muser` + `muser-mcp` (with the plugin host) for Linux x86_64 / arm64 (each in a desktop and a headless build), macOS arm64 / x86_64 and Windows x86_64, with the docs and SHA256 sums, published to a GitHub Release
-- MCP server (`muser-mcp`): 34 tools (project lifecycle + incremental editing + routing + automation + disk read / write + rendering + instrument / effect lookup + external plugins + audition + plugin profiles and state), over stdio
+- MCP server (`muser-mcp`): tools for (project lifecycle + incremental editing + routing + automation + disk read / write + rendering + instrument / effect lookup + external plugins + audition + plugin profiles and state), over stdio; the current list is what `tools/list` returns
 
 Not implemented yet (roadmap): the 0.6 yinse synthesizer (muser's own sound engine, made for AI), among others.

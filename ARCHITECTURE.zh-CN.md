@@ -274,6 +274,6 @@ muser render demo.muser.json -o demo.wav   # 离线渲染
 - 插件实例延迟约一分钟释放（同一线程内），避免插件后台线程（如 JUCE 联网检查更新）访问已释放对象
 - CI / 发布：GitHub Actions 在 Linux、macOS、Windows 上构建与测试（默认与插件宿主特性）；推送 `v*` 标签时构建
   Linux x86_64 / arm64（各有桌面版与 headless 版）、macOS arm64 / x86_64、Windows x86_64 的 `muser` + `muser-mcp`（含插件宿主），附文档与 SHA256，发布到 GitHub Release
-- MCP server（`muser-mcp`）：34 个 tools（工程生命周期 + 增量编辑 + 路由 + 自动化 + 磁盘读写 + 渲染 + 乐器/效果器查询 + 外置插件 + 试听 + 插件画像与状态），stdio 运行
+- MCP server（`muser-mcp`）：一组 tools（工程生命周期 + 增量编辑 + 路由 + 自动化 + 磁盘读写 + 渲染 + 乐器/效果器查询 + 外置插件 + 试听 + 插件画像与状态），stdio 运行；当前有哪些以 `tools/list` 的返回为准
 
 尚未实现（路线图）：0.6 的 yinse 合成器（muser 自己的、给 AI 用的音色引擎）等。

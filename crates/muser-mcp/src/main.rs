@@ -1680,8 +1680,8 @@ fn json_result<T: serde::Serialize + ?Sized>(value: &T) -> Result<CallToolResult
 }
 
 #[tool_handler(
+    // 不写 version：宏会用这个 crate 的 CARGO_PKG_VERSION，跟着发行版走
     name = "muser",
-    version = "0.2.0",
     instructions = "muser: a headless arrangement engine for AI. Create a project with create_project to get a project_id, \
 then arrange incrementally with add_track / add_clip / add_notes (or submit a complete JSON at once with set_project), \
 and finally render it offline to WAV with render. The time unit is the beat: 1.0 = a quarter note. \

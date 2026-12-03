@@ -3,7 +3,7 @@
 muser's interface layer is exposed to AI in two forms:
 
 1. **CLI** (implemented): the AI calls `muser <subcommand>` through the shell.
-2. **MCP server** (planned): wraps the same capabilities as tools an agent can call directly.
+2. **MCP server** (implemented: `muser-mcp`): wraps the same capabilities as tools an agent can call directly.
 
 Both share the same semantics, so behavior is consistent.
 

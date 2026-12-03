@@ -291,7 +291,7 @@ muser migrate old.muser.json --from 0.3.0 --write
 ### 以 MCP server 运行（给 agent 用）
 
 ```bash
-muser-mcp          # stdio MCP server，暴露 38 个 tools
+muser-mcp          # stdio MCP server（提供哪些 tools 见 tools/list）
 ```
 
 在 MCP 客户端（如 Claude Desktop）中把该可执行文件注册为一个 stdio server，

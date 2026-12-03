@@ -290,7 +290,7 @@ muser migrate old.muser.json --from 0.3.0 --write
 ### Run as an MCP server (for agents)
 
 ```bash
-muser-mcp          # stdio MCP server exposing 38 tools
+muser-mcp          # stdio MCP server (the tools it offers: see tools/list)
 ```
 
 Register this executable as a stdio server in an MCP client (such as Claude Desktop),
