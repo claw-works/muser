@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// `from` / `until`（拍）：只在这段时间里起作用——之前不处理（状态是空的，像中途才插上），
 /// 之后撤下（尾巴截断）。`muser live` 中途加、撤效果器就写成这样，离线渲染结果相同。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EffectSlot {
     #[serde(flatten)]
     pub effect: Effect,
@@ -23,9 +23,62 @@ pub struct EffectSlot {
     pub from: Option<crate::Beats>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<crate::Beats>,
+    /// 工程里写了、这种效果器没有的字段（写错的名字）。不起作用，也不写回去；校验和渲染时报出来（见 [`EffectSlot::ignored_note`]）。
+    #[serde(skip)]
+    pub ignored: Vec<String>,
+}
+
+/// 读进来：记下效果器不认识的字段。
+///
+/// 原来写错的字段名被默默丢掉、用了默认值，没有任何提示（`delay` 写成 `"time_beats": 0.75` 或 `"time_ms": 523`，
+/// 其实字段叫 `time_seconds`：校验通过，渲染出来的延迟却是默认的 0.3 秒）。现在报成警告。
+/// 不直接当错误：已经有不少工程带着这样的字段，按"它不起作用"的样子定了稿，一报错就打不开了。
+impl<'de> Deserialize<'de> for EffectSlot {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Raw {
+            #[serde(flatten)]
+            effect: Effect,
+            #[serde(default)]
+            bypass: bool,
+            #[serde(default)]
+            from: Option<crate::Beats>,
+            #[serde(default)]
+            until: Option<crate::Beats>,
+        }
+        let map = serde_json::Map::<String, serde_json::Value>::deserialize(d)?;
+        let raw: Raw = serde_json::from_value(serde_json::Value::Object(map.clone())).map_err(serde::de::Error::custom)?;
+        let mut slot = EffectSlot { effect: raw.effect, bypass: raw.bypass, from: raw.from, until: raw.until, ignored: Vec::new() };
+        // 这种效果器有哪些字段：把它写回 JSON 看（默认值都会写出来），加上不写就不出现的那几个
+        let mut known: Vec<String> = match serde_json::to_value(&slot.effect) {
+            Ok(serde_json::Value::Object(m)) => m.keys().cloned().collect(),
+            _ => Vec::new(),
+        };
+        known.extend(["type", "bypass", "from", "until", "sidechain", "id", "params"].map(String::from));
+        slot.ignored = map.keys().filter(|k| !known.contains(k)).cloned().collect();
+        Ok(slot)
+    }
 }
 
 impl EffectSlot {
+    /// 写了不认识的字段时的一句说明（没有就是 None）：哪几个字段没起作用，这种效果器有哪些字段。
+    pub fn ignored_note(&self) -> Option<String> {
+        if self.ignored.is_empty() {
+            return None;
+        }
+        let name = self.effect.type_name();
+        let mut fields: Vec<String> = match serde_json::to_value(&self.effect) {
+            Ok(serde_json::Value::Object(m)) => m.keys().filter(|k| *k != "type").cloned().collect(),
+            _ => Vec::new(),
+        };
+        fields.sort_unstable();
+        Some(format!(
+            "{name} has no field {} - ignored, the effect plays with its defaults for whatever that was meant to set (it has: {}; see `muser effects {name}`)",
+            self.ignored.iter().map(|k| format!("'{k}'")).collect::<Vec<_>>().join(", "),
+            fields.join(", ")
+        ))
+    }
+
     /// 参数与起止时间是否合理。
     pub fn validate(&self) -> Result<(), String> {
         let ok = |b: Option<crate::Beats>| b.is_none_or(|b| b.0.is_finite() && b.0 >= 0.0);
@@ -56,7 +109,7 @@ impl std::ops::DerefMut for EffectSlot {
 
 impl From<Effect> for EffectSlot {
     fn from(effect: Effect) -> Self {
-        Self { effect, bypass: false, from: None, until: None }
+        Self { effect, bypass: false, from: None, until: None, ignored: Vec::new() }
     }
 }
 
@@ -1433,6 +1486,22 @@ mod tests {
             let ex: Effect = serde_json::from_str(spec.example).unwrap();
             ex.validate().unwrap();
         }
+    }
+
+    /// 写错的字段名被记下来、报出来（原来被悄悄丢掉）。
+    #[test]
+    fn an_unknown_field_is_noted() {
+        let slot = serde_json::from_str::<EffectSlot>(r#"{ "type": "delay", "time_ms": 523, "mix": 0.2 }"#).unwrap();
+        let e = slot.ignored_note().unwrap();
+        assert!(e.contains("'time_ms'") && e.contains("time_seconds"), "{e}");
+        // 对的照常；旁通、起止、侧链这些不写就不出现的也认
+        let ok: EffectSlot = serde_json::from_str(r#"{ "type": "delay", "time_seconds": 0.5, "bypass": true, "from": 4, "until": 8 }"#).unwrap();
+        assert!(ok.bypass && ok.from.is_some() && ok.ignored_note().is_none());
+        serde_json::from_str::<EffectSlot>(r#"{ "type": "compressor", "sidechain": "kick" }"#).unwrap();
+        serde_json::from_str::<EffectSlot>(r#"{ "type": "plugin", "path": "/x.vst3", "id": "a", "params": { "Mix": 1 } }"#).unwrap();
+        // 写出去再读回来不变
+        let back: EffectSlot = serde_json::from_str(&serde_json::to_string(&ok).unwrap()).unwrap();
+        assert_eq!(back, ok);
     }
 
     #[test]

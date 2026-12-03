@@ -1948,7 +1948,7 @@
     },
     {
      "type": "delay",
-     "time_beats": 0.75,
+     "time_seconds": 0.402,
      "feedback": 0.25,
      "mix": 0.2
     }

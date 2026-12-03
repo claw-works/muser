@@ -279,6 +279,17 @@ pub fn validate_score(project: &muser_core::Project) -> Result<(), EngineError> 
 pub fn warnings(project: &muser_core::Project) -> Vec<String> {
     let mut out: Vec<String> = stand_in::find(project).iter().map(ToString::to_string).collect();
     out.extend(fx_library::missing(project));
+    // 效果器上写了它没有的字段（写错的名字）：不起作用，说出来
+    let noted = |at: String, fx: &[muser_core::EffectSlot], out: &mut Vec<String>| {
+        out.extend(fx.iter().enumerate().filter_map(|(i, e)| e.ignored_note().map(|n| format!("{at}effects[{i}]: {n}"))));
+    };
+    for (ti, t) in project.tracks.iter().enumerate() {
+        noted(format!("tracks[{ti}]."), &t.effects, &mut out);
+    }
+    for (bi, b) in project.buses.iter().enumerate() {
+        noted(format!("buses[{bi}]."), &b.effects, &mut out);
+    }
+    noted("master_".into(), &project.master_effects, &mut out);
     let bar = project.time_signature.beats_per_bar();
     // 段落有自己的拍号时，该段落的 part 按它检查。
     let meter_of = |key: &str| project.sections.get(key.split('#').next().unwrap_or(key)).map_or(bar, |s| project.section_meter(s).beats_per_bar());
