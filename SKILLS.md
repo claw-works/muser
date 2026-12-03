@@ -116,7 +116,7 @@ section content that fills only a short stretch with no `length` written (so it 
 | Synth presets | [poly.md](skills/instruments/poly.md) | 68: `poly.moog_bass` `poly.trance_supersaw` `poly.warm_analog_pad` `poly.juno_keys` ...; the full sound `patch` and the machine's sound library (`muser poly list / show`) |
 | General synths | [synth.md](skills/instruments/synth.md) | `synth.poly` `synth.fm` |
 | Guitar | [guitar.md](skills/instruments/guitar.md) | `guitar.nylon` `guitar.steel` `yinse.pluck.electric_guitar` `yinse.pluck.electric_guitar_clean` |
-| Singing voice (yinse) | [voice.md](skills/instruments/voice.md) | `yinse.voice.soprano` `yinse.voice.alto` `yinse.voice.tenor` `yinse.voice.bass` `yinse.voice.child` |
+| Singing voice (yinse) | [voice.md](skills/instruments/voice.md) | `yinse.voice.soprano` `yinse.voice.alto` `yinse.voice.tenor` `yinse.voice.bass` `yinse.voice.child` (pinyin, English, Japanese, Latin; `"singers": 5` for several people in unison) |
 | Chinese traditional | [chinese.md](skills/instruments/chinese.md) (overview), one page each in [chinese/](skills/instruments/chinese/) | `yinse.pluck.guzheng` `yinse.pluck.pipa` `yinse.pluck.guqin` `yinse.strike.yangqin` `yinse.bow.erhu` `yinse.blow.bangdi` `yinse.blow.qudi` `yinse.blow.xiao` `yinse.blow.hulusi` `yinse.blow.suona` `yinse.blow.suona_big` `yinse.blow.haidi` |
 | Accordion | [accordion.md](skills/instruments/accordion.md) | `yinse.blow.accordion` `yinse.blow.accordion_dry` `yinse.blow.bandoneon` |
 | Bass | [bass.md](skills/instruments/bass.md) | `bass.finger` `bass.slap` `bass.acid` |
