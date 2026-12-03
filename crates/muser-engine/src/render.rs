@@ -242,6 +242,7 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
     let (sr, tm) = (cx.sr, &*cx.tm);
     let mut acts: Vec<(usize, Act)> = Vec::new();
     let mut bent = 0usize;
+    let shared_wheel = track.instrument_params.get("@bend").and_then(serde_json::Value::as_str) == Some("track");
     // 歌声只有一个声部、一个弯音轮：上一个音把它留在了哪儿（句尾往下掉、画的曲线没回到 0）。
     let mut wheel = 0i16;
     let sings = track.instrument.trim().to_lowercase().starts_with("choir.");
@@ -442,11 +443,14 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
                     _ => Vec::new(),
                 };
             let bend: &[(f64, f64)] = if note.bend.is_empty() { &auto } else { &note.bend };
-            let ch = (!bend.is_empty()).then(|| {
+            // 带弯音的音符各用一个通道（这个音弯，同时响着的别的音不跟着弯）。`"@bend": "track"`：都在音轨自己的通道上，
+            // 弯音轮是整条轨的——单旋律的主音这样就够，而且有的插件给通道另派了用场（一个通道一根弦），音符换了通道就不是原来的意思了。
+            let bent_here = !bend.is_empty();
+            let ch = (bent_here && !shared_wheel).then(|| {
                 bent += 1;
                 BEND_CHANNELS[(bent - 1) % BEND_CHANNELS.len()]
             });
-            if ch.is_some() {
+            if bent_here {
                 // 每 ~5 ms 一个点，值不变就不发。
                 let step = ((sr * 0.005) as usize).max(1);
                 let mut last = None;
@@ -468,7 +472,7 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
             }
             // 上一个字的弯音没回到 0（句尾往下掉、画的曲线停在别处），这个字自己没写弯音：这个字一开口就回正，
             // 不然后面的字全跟着偏。和起音在同一帧（排在起音前面）；怎么过渡由声部自己管，这里不另外定一个时间。
-            let home = singer && ch.is_none() && wheel != 0;
+            let home = (singer || shared_wheel) && !bent_here && wheel != 0;
             if home {
                 wheel = 0;
             }

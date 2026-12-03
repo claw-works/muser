@@ -195,6 +195,9 @@ and that is often just the ambience mics, so the sound is distant and quiet. Use
 - `@warmup` (seconds, 0-60): after activation, run silently in real time and wait for the plugin to load samples on a background thread. A plugin like DrumGizmo loads the drum kit asynchronously,
   and offline rendering is much faster than real time, so without waiting the beginning is silent and the result differs each time. The cost is waiting this long before every render/start of playback.
 - Which drum kit to load is stored in the plugin state: first get a state file with `muser plugin save-state`, then change the `drumkitfile` / `midimapfile` paths in it to the kit's location.
+- `"@bend": "track"`: every note's `bend` goes out on the track's own MIDI channel. By default each bent note gets a channel of its own (so it bends alone);
+  a plugin that gives the channels a meaning (a guitar plugin where channels 2-7 pick the string) then plays the note on the wrong string, or not at all.
+  Use it for single-line leads on such plugins; chords would bend together.
 
 ### Separate stems: each channel to its own bus (`bus`)
 
