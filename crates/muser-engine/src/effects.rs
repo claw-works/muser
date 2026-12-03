@@ -562,6 +562,7 @@ pub fn chain_latency(chain: &[Fx]) -> usize {
         .iter()
         .map(|fx| match fx {
             Fx::Limiter(l) => l.latency_samples(),
+            Fx::Amp(a) => a.latency_samples(),
             Fx::Other(p) => p.latency_samples(),
             #[cfg(feature = "host")]
             Fx::Plugin(p) => p.latency_samples(),

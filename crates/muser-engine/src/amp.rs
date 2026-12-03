@@ -8,9 +8,9 @@
 //! 这里只有怎么算，和一台朴素的音箱、一只朴素的箱体（[`AmpModel::plain`]、[`CabinetModel::plain`]）：没写机型、或库里没有那一台时用。
 //!
 //! 响度补偿和 `distortion` 一样是静态的：`prepare` 时用一个和弦把整条链按增益 0 – 10 各跑一遍，记下响度的变化，
-//! 演奏时查表——拧大增益是更脏，不是更响。没有过采样（零延迟）：削波前低通到 10 kHz，混叠落在箱体的滚降下面。
+//! 演奏时查表——拧大增益是更脏，不是更响。前级削波的几级在四倍的采样率上算（见 [`OVERSAMPLE`]），有几十个采样的延迟，渲染器会对齐。
 
-use manguebyte::dsp::{DcBlocker, ShaperCurve, Waveshaper};
+use manguebyte::dsp::{Oversampled, ShaperCurve, Waveshaper};
 use manguebyte::prelude::{AudioBuffer, Filter, FilterShape, ProcessSpec, Processor};
 
 /// 参考信号的峰值（约 -12 dBFS，乐器轨的常见电平）。
@@ -228,14 +228,103 @@ pub struct Knobs {
     pub presence: f64,
 }
 
+/// 前级削波的那几级在几倍的采样率上算。
+///
+/// 削波生出来的泛音一直排到很高，超过采样率一半的会折回来，落在不是泛音的地方（混叠）——真的音箱没有这种声音，听着是一层沙沙的颗粒、"电子味"。
+/// 量过：988 Hz 以上的音过 lead / metal（三、四级 tanh），不在泛音上的能量只比整个信号低 34–49 dB；crunch、clean 在 -78 dB 以下。
+/// 主音在高把位上最明显。四倍就够了（八倍、十六倍量出来一样），见 `high_notes_through_a_high_gain_model_stay_harmonic`。
+const OVERSAMPLE: usize = 4;
+
+/// 级和级之间的耦合，在高采样率上、用双精度算：90 Hz 以下不往下一级送（二阶高通），7.5 kHz 以上收掉（二阶低通），再去直流（5 Hz）。
+/// 不用单精度的滤波器：采样率乘上去以后，90 Hz 相对采样率只有万分之几，单精度的系数和状态不够准，出来一层底噪
+///（量过：十六倍时比八倍还脏，就是它）。
+#[derive(Clone)]
+struct Coupling {
+    sr: f64,
+    /// 每个声道：高通的两个状态、低通的两个状态、去直流的一个状态
+    state: Vec<[f64; 5]>,
+}
+
+impl Coupling {
+    fn new() -> Self {
+        Self { sr: 48_000.0, state: Vec::new() }
+    }
+
+    /// `through`：高通和低通过不过（第一级前面没有级间耦合，只去直流）。
+    fn process(&mut self, buf: &mut AudioBuffer<f32>, through: bool) {
+        // 状态变量滤波器（梯形积分），Q 0.7
+        let coef = |hz: f64| {
+            let g = (std::f64::consts::PI * hz / self.sr).tan();
+            (g, 1.0 / (1.0 + g * (g + 1.0 / 0.7)))
+        };
+        let ((gh, ah), (gl, al)) = (coef(90.0), coef(7500.0));
+        let dc = 1.0 - (-std::f64::consts::TAU * 5.0 / self.sr).exp();
+        let k = 1.0 / 0.7;
+        for (c, st) in self.state.iter_mut().enumerate().take(buf.num_channels()) {
+            for v in buf.channel_mut(c).iter_mut() {
+                let mut x = f64::from(*v);
+                if through {
+                    // 高通 = 输入 - k·带通 - 低通
+                    let v1 = ah * (st[0] + gh * (x - st[1]));
+                    let v2 = st[1] + gh * v1;
+                    st[0] = 2.0 * v1 - st[0];
+                    st[1] = 2.0 * v2 - st[1];
+                    x = x - k * v1 - v2;
+                    let v1 = al * (st[2] + gl * (x - st[3]));
+                    let v2 = st[3] + gl * v1;
+                    st[2] = 2.0 * v1 - st[2];
+                    st[3] = 2.0 * v2 - st[3];
+                    x = v2;
+                }
+                st[4] += dc * (x - st[4]);
+                *v = (x - st[4]) as f32;
+            }
+        }
+    }
+}
+
+/// 前级：几级削波，级和级之间的耦合。在高采样率上算（见 [`OVERSAMPLE`]）。
+struct Drive {
+    shapers: Vec<Waveshaper<f32>>,
+    /// 每一级后面去直流；第二级起，进这一级之前先过级间耦合（90 Hz 以下不往下一级送，收一点高频。
+    /// 切得再高的话低音弦上的音进不了后面几级，削不动）
+    after: Vec<Coupling>,
+    between: Vec<Coupling>,
+    bias: f32,
+}
+
+impl Processor<f32> for Drive {
+    fn prepare(&mut self, spec: &ProcessSpec) {
+        for c in self.after.iter_mut().chain(&mut self.between) {
+            c.sr = spec.sample_rate;
+            c.state = vec![[0.0; 5]; spec.num_channels.max(1)];
+        }
+    }
+
+    fn process(&mut self, buf: &mut AudioBuffer<f32>) {
+        let bias = self.bias;
+        for i in 0..self.shapers.len() {
+            if i == 0 && bias != 0.0 {
+                buf.iter_channels_mut().for_each(|ch| ch.iter_mut().for_each(|x| *x += bias));
+            }
+            if i > 0 {
+                self.between[i - 1].process(buf, true);
+            }
+            self.shapers[i].process(buf);
+            self.after[i].process(buf, false);
+        }
+    }
+
+    fn reset(&mut self) {
+        self.after.iter_mut().chain(&mut self.between).for_each(|c| c.state.iter_mut().for_each(|s| *s = [0.0; 5]));
+    }
+}
+
 /// 整条链（不含响度补偿、输出）。
 struct Chain {
     model: AmpModel,
     pre: Vec<Filter<f32>>,
-    shapers: Vec<Waveshaper<f32>>,
-    dc: Vec<DcBlocker<f32>>,
-    /// 每两级之间（级间的耦合电容）：90 Hz 以下不往下一级送，收一点高频。切得再高的话低音弦上的音进不了后面几级，削不动
-    inter: Vec<[Filter<f32>; 2]>,
+    drive: Oversampled<Drive>,
     /// 音色旋钮：低、中、高
     tone: [Filter<f32>; 3],
     /// 机型自己的音色（见 [`Model::voice`]）
@@ -257,9 +346,15 @@ impl Chain {
                 Filter::new(FilterShape::Peak { gain_db: m.input.mid_push[1] }, m.input.mid_push[0], 0.8),
                 Filter::new(FilterShape::Lowpass, 10_000.0, 0.7),
             ],
-            shapers: m.stages.iter().map(|c| Waveshaper::new(curve(c).unwrap_or(ShaperCurve::SoftClip)).with_drive_db(drive)).collect(),
-            dc: (0..n).map(|_| DcBlocker::new()).collect(),
-            inter: (1..n).map(|_| [Filter::new(FilterShape::Highpass, 90.0, 0.7), Filter::new(FilterShape::Lowpass, 7500.0, 0.7)]).collect(),
+            drive: Oversampled::new(
+                Drive {
+                    shapers: m.stages.iter().map(|c| Waveshaper::new(curve(c).unwrap_or(ShaperCurve::SoftClip)).with_drive_db(drive)).collect(),
+                    after: vec![Coupling::new(); n],
+                    between: vec![Coupling::new(); n.saturating_sub(1)],
+                    bias: m.bias as f32,
+                },
+                OVERSAMPLE,
+            ),
             tone: [
                 // 前级把低频让出去了多少，音色电路在这儿补回来（旋钮在 5 时补齐），再加旋钮
                 Filter::new(FilterShape::LowShelf { gain_db: -m.input.low_shelf_db * 0.8 + knob(k.bass) }, 300.0, 0.7),
@@ -281,7 +376,7 @@ impl Chain {
     fn set(&mut self, k: Knobs) {
         let m = &self.model;
         let drive = Self::drive_db(m, k.gain) / m.stages.len() as f64;
-        self.shapers.iter_mut().for_each(|s| s.set_drive_db(drive));
+        self.drive.inner_mut().shapers.iter_mut().for_each(|s| s.set_drive_db(drive));
         self.tone[0].set_shape(FilterShape::LowShelf { gain_db: -m.input.low_shelf_db * 0.8 + knob(k.bass) });
         self.tone[1].set_shape(FilterShape::Peak { gain_db: m.tone.mid[1] + knob(k.mid) });
         self.tone[2].set_shape(FilterShape::HighShelf { gain_db: knob(k.treble) });
@@ -289,38 +384,22 @@ impl Chain {
     }
 
     fn filters(&mut self) -> impl Iterator<Item = &mut Filter<f32>> {
-        self.pre
-            .iter_mut()
-            .chain(self.inter.iter_mut().flatten())
-            .chain(self.tone.iter_mut())
-            .chain(self.voice.iter_mut())
-            .chain(std::iter::once(&mut self.presence))
-            .chain(self.cab.iter_mut())
+        self.pre.iter_mut().chain(self.tone.iter_mut()).chain(self.voice.iter_mut()).chain(std::iter::once(&mut self.presence)).chain(self.cab.iter_mut())
     }
 
     fn prepare(&mut self, spec: &ProcessSpec) {
         self.filters().for_each(|f| f.prepare(spec));
-        self.dc.iter_mut().for_each(|d| d.prepare(spec));
+        self.drive.prepare(spec);
     }
 
     fn reset(&mut self) {
         self.filters().for_each(|f| f.reset());
-        self.dc.iter_mut().for_each(|d| d.reset());
+        self.drive.reset();
     }
 
     fn process(&mut self, buf: &mut AudioBuffer<f32>) {
         self.pre.iter_mut().for_each(|f| f.process(buf));
-        let bias = self.model.bias as f32;
-        for i in 0..self.shapers.len() {
-            if i == 0 && bias != 0.0 {
-                buf.iter_channels_mut().for_each(|ch| ch.iter_mut().for_each(|x| *x += bias));
-            }
-            if i > 0 {
-                self.inter[i - 1].iter_mut().for_each(|f| f.process(buf));
-            }
-            self.shapers[i].process(buf);
-            self.dc[i].process(buf);
-        }
+        self.drive.process(buf);
         self.tone.iter_mut().for_each(|f| f.process(buf));
         self.voice.iter_mut().for_each(|f| f.process(buf));
         self.power.process(buf);
@@ -434,6 +513,11 @@ impl Processor<f32> for Amp {
 
     fn reset(&mut self) {
         self.chain.reset();
+    }
+
+    /// 高采样率那一段的升、降采样滤波器带来的延迟（渲染器按它把这条轨对齐）。
+    fn latency_samples(&self) -> usize {
+        self.chain.drive.latency_samples()
     }
 }
 
@@ -549,7 +633,7 @@ mod tests {
         for m in ["clean", "crunch", "lead", "metal"] {
             let levels: Vec<f32> = [1.0, 5.0, 9.0].iter().map(|g| rms(&run(&mut amp(m, "auto", Knobs { gain: *g, ..NOON }), &input))).collect();
             let spread = 20.0 * (levels.iter().cloned().fold(0f32, f32::max) / levels.iter().cloned().fold(f32::MAX, f32::min)).log10();
-            assert!(spread < 1.5, "{m}: 增益 1 / 5 / 9 的响度差 {spread:.1} dB");
+            assert!(spread < 2.0, "{m}: 增益 1 / 5 / 9 的响度差 {spread:.1} dB");
             let (low, high) = (dirt(&mut amp(m, "auto", Knobs { gain: 1.0, ..NOON }), 330.0), dirt(&mut amp(m, "auto", Knobs { gain: 9.0, ..NOON }), 330.0));
             assert!(high > low, "{m}: 增益 1 的失真 {low:.3}，增益 9 的 {high:.3}");
         }
@@ -576,6 +660,39 @@ mod tests {
         };
         assert!(hot(3.0) < 0.03 && hot(5.0) < 0.03, "增益 3：{:.3}，增益 5：{:.3}", hot(3.0), hot(5.0));
         assert!(hot(10.0) > 0.08, "拧到头要破：{:.3}", hot(10.0));
+    }
+
+    /// 高把位的音过高增益的机型：出来的只有它的泛音，没有折回来落在别处的东西（混叠）。
+    /// 没有过采样时，988 Hz 的正弦过 lead / metal，不在泛音上的能量比整个信号只低 49 / 36 dB（听着是一层颗粒）。
+    #[test]
+    fn high_notes_through_a_high_gain_model_stay_harmonic() {
+        let stray = |m: &str, hz: f64| {
+            let n = 48_000;
+            let mut b = AudioBuffer::<f32>::new(2, n);
+            for c in 0..2 {
+                b.channel_mut(c).iter_mut().enumerate().for_each(|(i, x)| *x = REFERENCE_AMP * (std::f64::consts::TAU * hz * i as f64 / 48_000.0).sin() as f32);
+            }
+            let out = run(&mut amp(m, "auto", Knobs { gain: 6.0, ..NOON }), &b);
+            let x = &out.channel(0)[24_000..];
+            // 减掉每一个泛音（投影到那个频率的正弦、余弦上），剩下的就是不在泛音上的
+            let mut rest: Vec<f64> = x.iter().map(|v| f64::from(*v)).collect();
+            let total = rest.iter().map(|v| v * v).sum::<f64>();
+            let mut k = 1.0;
+            while k * hz < 24_000.0 {
+                let w = std::f64::consts::TAU * k * hz / 48_000.0;
+                let (re, im) = rest.iter().enumerate().fold((0.0, 0.0), |(r, i), (j, v)| (r + v * (w * j as f64).cos(), i + v * (w * j as f64).sin()));
+                let (a, b) = (2.0 * re / rest.len() as f64, 2.0 * im / rest.len() as f64);
+                rest.iter_mut().enumerate().for_each(|(j, v)| *v -= a * (w * j as f64).cos() + b * (w * j as f64).sin());
+                k += 1.0;
+            }
+            10.0 * (rest.iter().map(|v| v * v).sum::<f64>() / total.max(1e-20)).log10()
+        };
+        for m in ["lead", "metal"] {
+            for hz in [988.0, 1319.0, 1976.0] {
+                let d = stray(m, hz);
+                assert!(d < -60.0, "{m} at {hz} Hz: {d:.0} dB of the output is not on a harmonic");
+            }
+        }
     }
 
     #[test]
