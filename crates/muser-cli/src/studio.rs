@@ -17,7 +17,7 @@ use crate::web::{header, host_allowed, query, read_body, respond_json};
 
 const PAGE: &str = include_str!("studio.html");
 /// 这里起、停的页面。Live 不在里面：它由 agent 起（`muser live start`），这里只看有没有一场正在进行。
-const TOOLS: [&str; 3] = ["mix", "lyrics", "voice"];
+const TOOLS: [&str; 4] = ["mix", "lyrics", "voice", "loop"];
 
 struct Tool {
     child: Child,
@@ -102,6 +102,7 @@ impl Studio {
         let usual = match tool {
             "mix" => 8737,
             "lyrics" => 8743,
+            "loop" => 8739,
             _ => 8741,
         };
         let free = |p: u16| std::net::TcpListener::bind(("127.0.0.1", p)).and_then(|l| l.local_addr()).map(|a| a.port());
@@ -110,6 +111,8 @@ impl Studio {
         let mut args: Vec<String> = match tool {
             "mix" => vec!["view".into(), project_arg],
             "lyrics" => vec!["lyrics".into(), "edit".into(), project_arg],
+            // 乐句 / 哼歌：存在工程旁边的 loops/ 里
+            "loop" => vec!["loop".into(), "edit".into(), "--project".into(), project_arg],
             "voice" => {
                 let bank = self.voicebank.clone().ok_or("choose the voicebank folder first (on the home page)")?;
                 let mut a = vec!["voice".into(), "record".into(), bank.display().to_string()];

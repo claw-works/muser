@@ -27,6 +27,15 @@
   button.primary { color: #07130f; border-color: var(--accent); background: var(--accent); font-weight: 700; }
   button.primary:hover:not(:disabled) { border-color: #91efd4; background: #91efd4; }
   button.on { border-color: var(--accent); color: var(--accent); }
+  /* 走带：三个页面（混音、歌词编辑、乐句）一个样——回到开头、播放 / 暂停、循环，快捷键 Home、空格、L */
+  .tp { display: inline-flex; align-items: center; gap: 8px; }
+  .tp button { height: 38px; min-height: 38px; border-radius: 11px; }
+  .tp .tp-start, .tp .tp-loop { width: 38px; padding: 0; font-size: 15px; }
+  .tp .tp-play { min-width: 104px; padding: 0 14px; color: #07130f; background: var(--accent); border-color: var(--accent); font-weight: 800; }
+  .tp .tp-play:hover:not(:disabled) { background: #8cebcf; border-color: #8cebcf; }
+  .tp .tp-loop.on { color: var(--accent); border-color: var(--accent); background: rgba(114,229,194,.12); }
+  .tp button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+  .embedded .tp { display: none; }
   button.recording { border-color: var(--err); color: var(--err); background: rgba(255,124,139,.1); }
   button:disabled { opacity: .38; cursor: not-allowed; }
   button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -64,6 +73,11 @@
   .hint { color: var(--faint); font-size: 11px; padding: 0 12px 10px; }
   .grow { flex: 1; min-width: 160px; }
   .grow input { width: 100%; }
+  .embedded header { display: none; }
+  .seg { display: inline-flex; } .seg button { border-radius: 0; margin: 0; } .seg button:first-child { border-radius: 9px 0 0 9px; } .seg button:last-child { border-radius: 0 9px 9px 0; border-left: 0; }
+  #insp { display: inline-flex; align-items: center; gap: 10px; margin-left: 8px; } #insp[hidden] { display: none; }
+  label.mini { display: inline-flex; flex-direction: row; align-items: center; gap: 5px; font-size: 12px; color: var(--dim); } label.mini input { width: 66px; min-height: 28px; } label.mini[hidden] { display: none; }
+  .muted { color: var(--dim); font-size: 12px; }
 </style>
 </head>
 <body>
@@ -95,15 +109,31 @@
         <label class="grow"><span data-i18n="description">描述</span><input id="description" type="text"></label>
       </div>
       <div class="row" style="margin-top:12px">
-        <button id="play" class="primary" data-i18n="play">▶ 播放</button>
-        <button id="loopBtn" class="on" data-i18n="loop">循环</button>
+        <span class="tp">
+          <button id="rewind" class="tp-start" title="Home"></button>
+          <button id="play" class="tp-play"></button>
+          <button id="loopBtn" class="tp-loop on" title="L"></button>
+        </span>
         <button id="undo" data-i18n="undo">撤销</button>
+        <button id="redo" data-i18n="redo">重做</button>
         <button id="rec" data-i18n="rec">● 哼唱录音</button>
         <label class="check"><input id="countin" type="checkbox" checked><span data-i18n="countin">预备拍 + 节拍器</span></label>
         <span style="flex:1"></span>
         <button id="saveProject" class="primary" data-i18n="saveProject">存到项目</button>
         <button id="saveGlobal" data-i18n="saveGlobal">存到全局</button>
         <button id="share" data-i18n="share">分享到全局</button>
+      </div>
+      <div class="row" id="tools" style="margin-top:10px">
+        <span class="seg"><button id="toolDraw" class="on" data-i18n="toolDraw">✎ 画</button><button id="toolSel" data-i18n="toolSel">▭ 选</button></span>
+        <button id="quant" data-i18n="quant">对齐到网格</button>
+        <button id="dup" data-i18n="dup">复制一份</button>
+        <button id="legato" data-i18n="legato">连起来</button>
+        <span id="insp" hidden>
+          <span id="inspName" class="muted"></span>
+          <label class="mini"><span data-i18n="vel">力度</span><input id="inspVel" type="number" min="0.05" max="1" step="0.05"></label>
+          <label class="mini"><span data-i18n="len">时值</span><input id="inspLen" type="number" min="0.03125" step="0.25"></label>
+          <label class="mini"><span data-i18n="at">位置</span><input id="inspAt" type="number" min="0" step="0.25"></label>
+        </span>
       </div>
       <div id="status" class="status" style="margin-top:8px"></div>
     </section>
@@ -120,9 +150,10 @@
 const $ = (id) => document.getElementById(id);
 const I18N = {
   zh: { brand: "动机与 loop 编辑器", newMelody: "+ 旋律", newDrums: "+ 鼓", name: "名字", bars: "小节", tempo: "速度", grid: "网格", instrument: "乐器",
-    key: "调", chords: "和弦", snap: "对齐网格", style: "风格", description: "描述", play: "▶ 播放", stop: "■ 停止", loop: "循环", undo: "撤销",
+    key: "调", chords: "和弦", snap: "对齐网格", style: "风格", description: "描述", play: "播放", stop: "暂停", loop: "循环", toStart: "回到开头（Home）", playTip: "播放 / 暂停（空格）", loopTip: "循环（L）", undo: "撤销", redo: "重做", toolDraw: "✎ 画", toolSel: "▭ 选", quant: "对齐到网格", dup: "复制一份", legato: "连起来", vel: "力度", len: "时值", at: "位置",
+    picked: n => `${n} 个音符`,
     saveProject: "存到项目", saveGlobal: "存到全局", share: "分享到全局", project: "项目", user: "全局", builtin: "内置", unsaved: "（未保存）",
-    hintMelody: "点空白处加音（拖动定长度）· 拖音符移动 · 拖右边缘改长度 · 不勾「对齐网格」时位置、时值自由（拖动时按住 Alt 临时切换）· 上下滚动看全部音域 · 拖力度栏上沿改高度 · 右键或 Delete 删除 · ↑↓ 移调（Shift 一个八度）· ←→ 平移 · ⌘A 全选 · ⌘Z 撤销 · 下方拖动改力度 · 空格播放",
+    hintMelody: "画（B）：点空白处加音，拖动定长度；选（V）：在空白处拖出一个框选音符（画的时候按住 ⌘ / Ctrl 也是框选），Shift 加选 · 拖音符移动（选中的一起动），拖右边缘改长度，按住 Alt 拖是复制 · 点左边的琴键、点音符都能听到音高 · ⌘C / ⌘V 复制、粘贴（贴在播放线处），⌘D 紧接着复制一份 · Q 对齐到网格 · ↑↓ 移调（Shift 一个八度），←→ 平移，Shift+←→ 改长短，+ / − 改力度 · 下面的力度栏：拖一个音的力度；选中几个音以后按住 Shift 拖一条线，力度照着线渐强渐弱 · 右键或 Delete 删除 · ⌘Z 撤销，⌘⇧Z 重做 · 不勾「对齐网格」时位置、时值自由（拖动时按住 Alt 以外的时候）· 空格播放",
     hintDrums: "点格子：x → X（重音）→ o（轻）→ 空 · 右键清除 · 空格播放",
     saved: (p) => `已保存 → ${p}`, shared: (p) => `已复制到全局 → ${p}`, overwrite: (n) => `'${n}' 已存在，覆盖吗？`,
     reloaded: "文件被修改（agent？），已重新读入", changedDirty: "文件被修改了，但这里有未保存的改动。点这里重新读入（丢弃本地改动）",
@@ -130,9 +161,10 @@ const I18N = {
     transcribing: "转谱中…", hummed: (n, k, c) => `转出 ${n} 个音，调 ${k}（音准整体偏 ${c > 0 ? "+" : ""}${c} 音分，已校正）。在卷帘里修改后保存`,
     micDenied: "没拿到麦克风：在浏览器里允许本页使用麦克风", discard: "有未保存的改动，确定丢弃吗？", builtinRO: "内置 loop：改完请另存到项目或全局", needName: "名字只能用小写字母、数字、_、-" },
   en: { brand: "motif & loop editor", newMelody: "+ Melody", newDrums: "+ Drums", name: "Name", bars: "Bars", tempo: "Tempo", grid: "Grid", instrument: "Instrument",
-    key: "Key", chords: "Chords", snap: "Snap to grid", style: "Style", description: "Description", play: "▶ Play", stop: "■ Stop", loop: "Loop", undo: "Undo",
+    key: "Key", chords: "Chords", snap: "Snap to grid", style: "Style", description: "Description", play: "Play", stop: "Pause", loop: "Loop", toStart: "Back to the start (Home)", playTip: "Play / pause (Space)", loopTip: "Loop (L)", undo: "Undo", redo: "Redo", toolDraw: "✎ Draw", toolSel: "▭ Select", quant: "Quantize", dup: "Duplicate", legato: "Legato", vel: "Velocity", len: "Length", at: "Start",
+    picked: n => `${n} notes`,
     saveProject: "Save to project", saveGlobal: "Save to global", share: "Share to global", project: "Project", user: "Global", builtin: "Built-in", unsaved: " (unsaved)",
-    hintMelody: "Click empty space to add a note (drag for length) · drag notes to move · drag the right edge to resize · uncheck ‘Snap to grid’ for free timing (hold Alt while dragging to toggle) · scroll for the full range · drag the top of the velocity lane to resize it · right-click or Delete removes · ↑↓ transpose (Shift: octave) · ←→ shift · ⌘A select all · ⌘Z undo · drag in the lane below for velocity · Space plays",
+    hintMelody: "Draw (B): click empty space to add a note, drag for its length; Select (V): drag a box over notes (holding ⌘ / Ctrl while drawing does the same), Shift adds · drag notes to move them (all selected move together), drag the right edge to resize, Alt-drag copies · click a piano key or a note to hear the pitch · ⌘C / ⌘V copy and paste (at the play line), ⌘D duplicates right after · Q quantizes · ↑↓ transpose (Shift: octave), ←→ shift, Shift+←→ length, + / − velocity · velocity lane below: drag one note's velocity; with several selected, Shift-drag a line and they follow it (crescendo, diminuendo) · right-click or Delete removes · ⌘Z undo, ⌘⇧Z redo · uncheck ‘Snap to grid’ for free timing · Space plays",
     hintDrums: "Click a cell: x → X (accent) → o (soft) → empty · right-click clears · Space plays",
     saved: (p) => `Saved → ${p}`, shared: (p) => `Copied to global → ${p}`, overwrite: (n) => `'${n}' already exists. Overwrite?`,
     reloaded: "The file changed on disk (an agent?) and was reloaded", changedDirty: "The file changed on disk, but you have unsaved edits. Click here to reload (discarding them)",
@@ -141,6 +173,12 @@ const I18N = {
     micDenied: "No microphone: allow this page to use the microphone", discard: "Discard unsaved changes?", builtinRO: "Built-in loop: save it to the project or global library after editing", needName: "Names use lowercase letters, digits, _ and - only" },
 };
 let lang = localStorage.getItem("muser-lang") || (navigator.language.startsWith("zh") ? "zh" : "en");
+// 嵌在 muser studio 里：品牌和语言按钮由外面那一排菜单管；语言跟着外面走
+if (window.parent !== window) {
+  document.documentElement.classList.add("embedded");
+  const asked = new URLSearchParams(location.search).get("lang"); if (asked === "zh" || asked === "en") lang = asked;
+  window.addEventListener("message", e => { const l = e.source === window.parent && e.data && e.data.muserLanguage; if (l === "zh" || l === "en") { lang = l; applyLang(); } });
+}
 const t = (k, ...a) => { const v = I18N[lang][k]; return typeof v === "function" ? v(...a) : v; };
 
 const DRUM_ROWS = ["crash", "ride", "open_hat", "hat", "shaker", "tambourine", "cowbell", "clap", "snare", "rim", "tom_high", "tom_mid", "tom_low", "kick"];
@@ -151,7 +189,8 @@ let instruments = [], info = null;
 let step = 0.25;
 
 function status(text, kind = "") { const s = $("status"); s.textContent = text || ""; s.className = "status " + kind; s.onclick = null; }
-function snapshot() { history.push(JSON.stringify(cur)); if (history.length > 200) history.shift(); }
+let future = [];
+function snapshot() { history.push(JSON.stringify(cur)); if (history.length > 200) history.shift(); future = []; }
 function changed() { dirty = true; updateTitle(); draw(); schedulePreview(); }
 function updateTitle() { document.title = `${cur.name}${dirty ? " •" : ""} · muser loop`; renderLists(); }
 const beats = () => cur.bars * 4;
@@ -231,10 +270,12 @@ function draw() {
       });
     });
   } else {
+    const litKeys = new Set(picked().map((n) => n.pitch));
     for (let p = hi; p >= lo; p--) {
       const y = (hi - p) * g0.rh, black = [1, 3, 6, 8, 10].includes(p % 12);
       g.fillStyle = black ? "#0b0e16" : "#0f1320"; g.fillRect(KEYW, y, g0.W, g0.rh);
-      g.fillStyle = black ? "#1a1e2b" : "#dfe4ef"; g.fillRect(0, y, KEYW - 2, g0.rh - 1);
+      const down = keyDown === p, lit = litKeys.has(p);
+      g.fillStyle = down ? "#72e5c2" : black ? (lit ? "#2b5a4e" : "#1a1e2b") : lit ? "#bfeede" : "#dfe4ef"; g.fillRect(0, y, KEYW - 2, g0.rh - 1);
       if (p % 12 === 0) { g.fillStyle = "#0b0e17"; g.font = "9px system-ui"; g.textBaseline = "middle"; g.fillText(noteName(p), 4, y + g0.rh / 2); }
       g.fillStyle = "#151a26"; g.fillRect(KEYW, y + g0.rh - 1, g0.W, 1);
     }
@@ -248,7 +289,8 @@ function draw() {
       g.fillRect(x(n.start) + 1, y + 1, Math.max(3, n.length * g0.pxb - 2), g0.rh - 2);
     }
   }
-  drawVel(); drawHead();
+  if (box) { g.fillStyle = "rgba(149,136,255,.14)"; g.strokeStyle = "#9588ff"; g.lineWidth = 1; const bx = Math.min(box.x0, box.x1), by = Math.min(box.y0, box.y1), bw = Math.abs(box.x1 - box.x0), bh = Math.abs(box.y1 - box.y0); g.fillRect(bx, by, bw, bh); g.strokeRect(bx + 0.5, by + 0.5, bw, bh); }
+  drawVel(); drawHead(); inspect();
 }
 let velH = Math.min(320, Math.max(36, +localStorage.getItem("muser-loop-velh") || 72));
 function drawVel() {
@@ -264,6 +306,7 @@ function drawVel() {
     g.fillStyle = "rgba(149,136,255,.18)"; g.fillRect(KEYW + n.start * pxb, H - h - 2, Math.max(4, n.length * pxb - 2), h);
     g.fillStyle = selected.has(i) ? "#f4f6fb" : "#9588ff"; g.fillRect(KEYW + n.start * pxb, H - h - 2, 4, h);
   }
+  if (velLine) { const yy = (v) => (1 - v) * (H - 8); g.strokeStyle = "#ffc46b"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(KEYW + velLine.b0 * pxb, yy(velLine.v0)); g.lineTo(KEYW + velLine.b1 * pxb, yy(velLine.v1)); g.stroke(); }
 }
 let head = -1;
 function drawHead() {
@@ -289,11 +332,61 @@ function noteAt(beat, pitch) {
   for (let i = cur.notes.length - 1; i >= 0; i--) { const n = cur.notes[i]; if (n.pitch === pitch && beat >= n.start && beat < n.start + n.length) return i; }
   return -1;
 }
-let drag = null;
+// ---------- 听音高：点琴键、点音符、拖到别的音高上，响一个像钢琴的短音（不用等渲染） ----------
+let toneCtx = null, keyDown = null, keyVoice = null;
+function tone(p, hold) {
+  toneCtx = toneCtx || new (window.AudioContext || window.webkitAudioContext)(); if (toneCtx.state === "suspended") toneCtx.resume();
+  const now = toneCtx.currentTime, hz = 440 * Math.pow(2, (p - 69) / 12), out = toneCtx.createGain();
+  out.gain.setValueAtTime(0, now); out.gain.linearRampToValueAtTime(0.25, now + 0.006); out.gain.setTargetAtTime(0.0001, now + 0.02, hold ? 0.55 : 0.16);
+  const lp = toneCtx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = Math.min(9000, hz * 6); lp.connect(out); out.connect(toneCtx.destination);
+  const oscs = [["triangle", 1, 1], ["sine", 2, 0.35], ["sine", 3, 0.12]].map(([type, k, a]) => { const o = toneCtx.createOscillator(), g = toneCtx.createGain(); o.type = type; o.frequency.value = hz * k; g.gain.value = a; o.connect(g); g.connect(lp); o.start(now); if (!hold) o.stop(now + 1.2); return o; });
+  return { out, oscs };
+}
+function keyOn(p) { if (p === keyDown) return; keyOff(); keyDown = p; keyVoice = tone(p, true); draw(); }
+function keyOff() {
+  if (keyVoice) { const now = toneCtx.currentTime; keyVoice.out.gain.cancelScheduledValues(now); keyVoice.out.gain.setTargetAtTime(0.0001, now, 0.05); keyVoice.oscs.forEach((o) => o.stop(now + 0.4)); keyVoice = null; }
+  if (keyDown !== null) { keyDown = null; draw(); }
+}
+// ---------- 工具：画 / 选 ----------
+let tool = "draw", clip = [];
+function setTool(k) { tool = k; $("toolDraw").classList.toggle("on", k === "draw"); $("toolSel").classList.toggle("on", k === "sel"); }
+$("toolDraw").onclick = () => setTool("draw"); $("toolSel").onclick = () => setTool("sel");
+const picked = () => [...selected].filter((i) => cur.notes[i]).map((i) => cur.notes[i]);
+// 复制一份放在 at（拍）开始的地方，选中新的那一份
+function pasteAt(list, at) {
+  if (!list.length) return;
+  const first = Math.min(...list.map((n) => n.start)), from = cur.notes.length;
+  for (const n of list) { const start = n.start - first + at; if (start < beats() - 1e-9) cur.notes.push({ ...n, start, length: Math.min(n.length, beats() - start) }); }
+  selected = new Set(cur.notes.map((_, i) => i).filter((i) => i >= from)); range();
+}
+function duplicate() { const list = picked(); if (!list.length) return; snapshot(); pasteAt(list.map((n) => ({ ...n })), Math.max(...list.map((n) => n.start + n.length))); changed(); }
+function quantize() { const list = picked().length ? picked() : cur.notes; if (!list.length) return; snapshot(); for (const n of list) { n.start = Math.min(beats() - step, Math.round(n.start / step) * step); n.length = Math.max(step, Math.round(n.length / step) * step); n.length = Math.min(n.length, beats() - n.start); } changed(); }
+// 连起来：每个音拖到下一个音开始的地方（同一时刻开始的算一个和弦）
+function legato() {
+  const list = (picked().length > 1 ? picked() : cur.notes).slice().sort((a, b) => a.start - b.start); if (list.length < 2) return; snapshot();
+  for (const n of list) { const next = list.find((m) => m.start > n.start + 1e-9); if (next) n.length = Math.max(minLen(), next.start - n.start); }
+  changed();
+}
+$("dup").onclick = duplicate; $("quant").onclick = quantize; $("legato").onclick = legato;
+// 选中的音符的数值（一个音：都能改；几个音：改力度是一起改）
+function inspect() {
+  const list = isDrums() ? [] : picked(), box = $("insp"); box.hidden = !list.length; $("tools").style.display = isDrums() ? "none" : "";
+  if (!list.length) return;
+  const one = list.length === 1 ? list[0] : null, r = (v) => Math.round(v * 1000) / 1000;
+  $("inspName").textContent = one ? noteName(one.pitch) : t("picked", list.length);
+  if (document.activeElement !== $("inspVel")) $("inspVel").value = r(list.reduce((a, n) => a + n.velocity, 0) / list.length);
+  $("inspLen").parentElement.hidden = $("inspAt").parentElement.hidden = !one;
+  if (one) { if (document.activeElement !== $("inspLen")) $("inspLen").value = r(one.length); if (document.activeElement !== $("inspAt")) $("inspAt").value = r(one.start); }
+}
+$("inspVel").addEventListener("change", () => { const v = Math.min(1, Math.max(0.05, +$("inspVel").value || 0.8)); snapshot(); for (const n of picked()) n.velocity = v; changed(); });
+$("inspLen").addEventListener("change", () => { const n = picked()[0]; if (!n) return; snapshot(); n.length = Math.min(beats() - n.start, Math.max(1 / 32, +$("inspLen").value || step)); changed(); });
+$("inspAt").addEventListener("change", () => { const n = picked()[0]; if (!n) return; snapshot(); n.start = Math.min(beats() - n.length, Math.max(0, +$("inspAt").value || 0)); changed(); });
+
+let drag = null, box = null;
 $("roll").addEventListener("contextmenu", (e) => e.preventDefault());
 $("roll").addEventListener("mousedown", (ev) => {
   const h = hit(ev);
-  if (h.px < KEYW) return;
+  if (h.px < KEYW) { if (!isDrums() && ev.button === 0) { ev.preventDefault(); const p = hi - h.row; if (p >= lo && p <= hi) keyOn(p); } return; }
   if (isDrums()) {
     const rowName = h.g0.rows[h.row]; if (!rowName) return;
     const rows = Object.fromEntries(h.g0.rows.map((r) => [r, drumCells(r)]));
@@ -306,55 +399,88 @@ $("roll").addEventListener("mousedown", (ev) => {
   altHeld = ev.altKey;
   const pitch = hi - h.row, i = noteAt(h.beat, pitch);
   if (ev.button === 2) { if (i >= 0) { snapshot(); cur.notes.splice(i, 1); selected.clear(); changed(); } return; }
+  // 空白处：选的工具（或画的时候按着 ⌘ / Ctrl）拖出一个框
+  if (i < 0 && (tool === "sel" || ev.metaKey || ev.ctrlKey)) {
+    box = { x0: h.px, y0: h.py, x1: h.px, y1: h.py, keep: ev.shiftKey ? new Set(selected) : new Set() };
+    if (!ev.shiftKey) selected.clear(); draw(); return;
+  }
   snapshot();
   if (i < 0) {
+    tone(pitch);
     const n = { pitch, start: snapDown(h.beat), length: step, velocity: 0.8 };
     if (n.start >= beats()) return;
     cur.notes.push(n); selected = new Set([cur.notes.length - 1]);
     drag = { kind: "resize", from: h.beat, orig: [[cur.notes.length - 1, { ...n }]] };
   } else {
-    if (!selected.has(i)) selected = ev.shiftKey ? new Set([...selected, i]) : new Set([i]);
+    if (ev.shiftKey && selected.has(i) && selected.size > 1) selected.delete(i);          // Shift 点已选中的：去掉它
+    else if (!selected.has(i)) selected = ev.shiftKey ? new Set([...selected, i]) : new Set([i]);
+    tone(cur.notes[i].pitch);
     const n = cur.notes[i], edge = (n.start + n.length) * h.g0.pxb + KEYW - h.px < EDGE;
-    drag = { kind: edge ? "resize" : "move", from: h.beat, pitch, orig: [...selected].map((j) => [j, { ...cur.notes[j] }]) };
+    // 按着 Alt 拖音符（不是拖边缘）：拖走的是一份新的，原来的留着
+    if (ev.altKey && !edge) { const from = cur.notes.length; for (const j of [...selected]) cur.notes.push({ ...cur.notes[j] }); selected = new Set(cur.notes.map((_, k) => k).filter((k) => k >= from)); altHeld = false; }
+    drag = { kind: edge ? "resize" : "move", from: h.beat, pitch, heard: n.pitch, grab: n.pitch, copy: ev.altKey && !edge, orig: [...selected].map((j) => [j, { ...cur.notes[j] }]) };
   }
   changed();
 });
 window.addEventListener("mousemove", (ev) => {
+  if (keyDown !== null) { const h = hit(ev), p = hi - h.row; if (p >= lo && p <= hi) keyOn(p); return; }
+  if (box) {
+    const h = hit(ev); box.x1 = h.px; box.y1 = h.py;
+    const [xa, xb] = [Math.min(box.x0, box.x1), Math.max(box.x0, box.x1)], [ya, yb] = [Math.min(box.y0, box.y1), Math.max(box.y0, box.y1)];
+    selected = new Set(box.keep);
+    cur.notes.forEach((n, i) => { const nx0 = KEYW + n.start * h.g0.pxb, nx1 = KEYW + (n.start + n.length) * h.g0.pxb, ny = (hi - n.pitch) * h.g0.rh; if (nx1 > xa && nx0 < xb && ny + h.g0.rh > ya && ny < yb) selected.add(i); });
+    draw(); return;
+  }
   if (!drag) return;
   const h = hit(ev), d = h.beat - drag.from;
+  // 拖到别的音高上：响一下新的音高
+  if (drag.kind === "move") { const want = drag.grab + (hi - h.row) - drag.pitch; if (want !== drag.heard && want >= 0 && want <= 127) { drag.heard = want; tone(want); } }
   for (const [j, o] of drag.orig) {
     const n = cur.notes[j];
-    altHeld = ev.altKey;
+    altHeld = ev.altKey && !drag.copy;
     if (drag.kind === "resize") n.length = Math.max(minLen(), snap(o.start + o.length + d) - o.start);
     else { n.start = Math.min(beats() - minLen(), Math.max(0, snap(o.start + d))); n.pitch = Math.min(127, Math.max(0, o.pitch + (hi - h.row) - drag.pitch)); }
     n.length = Math.min(n.length, beats() - n.start);
   }
   dirty = true; draw();
 });
-window.addEventListener("mouseup", () => { if (drag) { drag = null; changed(); } });
+window.addEventListener("mouseup", () => { keyOff(); if (box) { box = null; draw(); } if (drag) { drag = null; range(); changed(); } });
 // 指针：音符右边缘 = 改时值，音符上 = 移动，空白 = 加音。
 const EDGE = 6;
 $("roll").addEventListener("mousemove", (ev) => {
   const cv = $("roll");
   if (drag) { cv.style.cursor = drag.kind === "resize" ? "ew-resize" : "grabbing"; return; }
   const h = hit(ev);
-  if (h.px < KEYW) { cv.style.cursor = "default"; return; }
+  if (h.px < KEYW) { cv.style.cursor = isDrums() ? "default" : "pointer"; return; }
   if (isDrums()) { cv.style.cursor = "pointer"; return; }
   const i = noteAt(h.beat, hi - h.row);
-  if (i < 0) { cv.style.cursor = "crosshair"; return; }
+  if (i < 0) { cv.style.cursor = tool === "sel" || ev.metaKey || ev.ctrlKey ? "cell" : "crosshair"; return; }
   const n = cur.notes[i], right = KEYW + (n.start + n.length) * h.g0.pxb;
   cv.style.cursor = right - h.px < EDGE ? "ew-resize" : "grab";
 });
 // 力度：在下方拖动。
 let velDrag = false;
+let velLine = null;
 function setVel(ev) {
   const r = $("vel").getBoundingClientRect(), pxb = (geom().W - KEYW) / beats();
   const beat = (ev.clientX - r.left - KEYW) / pxb, v = Math.min(1, Math.max(0.05, 1 - (ev.clientY - r.top) / (r.height - 8)));
+  // 按着 Shift 拖：一条线，选中的音（没选就是线下面的所有音）的力度照着线走——渐强、渐弱
+  if (velLine) {
+    velLine.b1 = beat; velLine.v1 = v;
+    const [ba, bb] = [Math.min(velLine.b0, beat), Math.max(velLine.b0, beat)], span = Math.max(1e-6, velLine.b1 - velLine.b0);
+    const list = (selected.size > 1 ? picked() : cur.notes).filter((n) => n.start >= ba - 1e-6 && n.start <= bb + 1e-6);
+    for (const n of list) n.velocity = Math.round(Math.min(1, Math.max(0.05, velLine.v0 + (velLine.v1 - velLine.v0) * (n.start - velLine.b0) / span)) * 100) / 100;
+    dirty = true; draw(); return;
+  }
   const targets = cur.notes.map((n, i) => i).filter((i) => Math.abs(cur.notes[i].start - beat) < step * 0.6 || (selected.has(i) && ev.altKey));
   for (const i of targets) cur.notes[i].velocity = Math.round(v * 100) / 100;
   if (targets.length) { dirty = true; draw(); }
 }
-$("vel").addEventListener("mousedown", (ev) => { if (isDrums()) return; snapshot(); velDrag = true; setVel(ev); });
+$("vel").addEventListener("mousedown", (ev) => {
+  if (isDrums()) return; snapshot(); velDrag = true;
+  if (ev.shiftKey) { const r = $("vel").getBoundingClientRect(), pxb = (geom().W - KEYW) / beats(); velLine = { b0: (ev.clientX - r.left - KEYW) / pxb, v0: Math.min(1, Math.max(0.05, 1 - (ev.clientY - r.top) / (r.height - 8))) }; velLine.b1 = velLine.b0; velLine.v1 = velLine.v0; }
+  setVel(ev);
+});
 // 拖分隔线改力度栏高度。
 let velResize = null;
 $("velHandle").addEventListener("mousedown", (ev) => { ev.preventDefault(); velResize = { y: ev.clientY, h: velH }; document.body.style.cursor = "ns-resize"; });
@@ -364,27 +490,40 @@ window.addEventListener("mousemove", (ev) => {
 });
 window.addEventListener("mouseup", () => { if (velResize) { velResize = null; document.body.style.cursor = ""; localStorage.setItem("muser-loop-velh", velH); } });
 window.addEventListener("mousemove", (ev) => velDrag && setVel(ev));
-window.addEventListener("mouseup", () => { if (velDrag) { velDrag = false; changed(); } });
+window.addEventListener("mouseup", () => { if (velDrag) { velDrag = false; velLine = null; changed(); } });
 
 const typing = (el) => el && (el.tagName === "INPUT" || el.tagName === "SELECT");
 window.addEventListener("keydown", (ev) => {
   if (typing(document.activeElement)) return;
   const mod = ev.metaKey || ev.ctrlKey;
   if (ev.code === "Space") { ev.preventDefault(); togglePlay(); return; }
-  if (mod && ev.key === "z") { ev.preventDefault(); undo(); return; }
+  if (ev.key === "Home") { ev.preventDefault(); stopPlay(); return; }
+  if (!mod && ev.key.toLowerCase() === "l") { $("loopBtn").click(); return; }
+  if (mod && ev.key.toLowerCase() === "z") { ev.preventDefault(); ev.shiftKey ? redo() : undo(); return; }
+  if (!mod && !isDrums() && (ev.key === "b" || ev.key === "v")) { setTool(ev.key === "b" ? "draw" : "sel"); return; }
+  if (mod && ev.key === "v" && !isDrums()) { ev.preventDefault(); if (clip.length) { snapshot(); pasteAt(clip.map((n) => ({ ...n })), head >= 0 ? snap(head) : Math.max(0, ...cur.notes.map((n) => n.start + n.length)) % beats()); changed(); } return; }
+  if (ev.key === "Escape") { selected.clear(); draw(); return; }
+  if (!mod && ev.key.toLowerCase() === "q" && !isDrums()) { quantize(); return; }
   if (mod && ev.key === "a") { ev.preventDefault(); selected = new Set(cur.notes.map((_, i) => i)); draw(); return; }
   if (!selected.size || isDrums()) return;
   const sel = [...selected].map((i) => cur.notes[i]);
+  if (mod && ev.key === "c") { ev.preventDefault(); clip = sel.map((n) => ({ ...n })); return; }
+  if (mod && ev.key === "x") { ev.preventDefault(); clip = sel.map((n) => ({ ...n })); snapshot(); cur.notes = cur.notes.filter((_, i) => !selected.has(i)); selected.clear(); changed(); return; }
+  if (mod && ev.key === "d") { ev.preventDefault(); duplicate(); return; }
+  if (ev.key === "+" || ev.key === "=" || ev.key === "-" || ev.key === "_") { snapshot(); const d = ev.key === "+" || ev.key === "=" ? 0.05 : -0.05; for (const n of sel) n.velocity = Math.round(Math.min(1, Math.max(0.05, n.velocity + d)) * 100) / 100; changed(); return; }
   if (ev.key === "Delete" || ev.key === "Backspace") { snapshot(); cur.notes = cur.notes.filter((_, i) => !selected.has(i)); selected.clear(); changed(); }
   else if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
     ev.preventDefault(); snapshot(); const d = (ev.key === "ArrowUp" ? 1 : -1) * (ev.shiftKey ? 12 : 1);
-    for (const n of sel) n.pitch = Math.min(127, Math.max(0, n.pitch + d)); range(); changed();
+    for (const n of sel) n.pitch = Math.min(127, Math.max(0, n.pitch + d)); tone(sel[0].pitch); range(); changed();
   } else if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
     ev.preventDefault(); snapshot(); const d = (ev.key === "ArrowRight" ? 1 : -1) * step;
-    for (const n of sel) n.start = Math.min(beats() - n.length, Math.max(0, n.start + d)); changed();
+    if (ev.shiftKey) { for (const n of sel) n.length = Math.min(beats() - n.start, Math.max(minLen(), n.length + d)); }        // Shift：改长短
+    else for (const n of sel) n.start = Math.min(beats() - n.length, Math.max(0, n.start + d));
+    changed();
   }
 });
-function undo() { if (!history.length) return; cur = JSON.parse(history.pop()); selected.clear(); fillForm(); range(); changed(); }
+function undo() { if (!history.length) return; future.push(JSON.stringify(cur)); cur = JSON.parse(history.pop()); selected.clear(); fillForm(); range(); changed(); }
+function redo() { if (!future.length) return; history.push(JSON.stringify(cur)); cur = JSON.parse(future.pop()); selected.clear(); fillForm(); range(); changed(); }
 
 // —— 表单 ——
 function fillForm() {
@@ -488,7 +627,7 @@ $("share").onclick = async () => {
   };
   if (dirty) await save("project"); go(false);
 };
-$("undo").onclick = undo;
+$("undo").onclick = undo; $("redo").onclick = redo;
 
 // 文件被外部（agent）修改：没有本地改动就重新读入，有就提示。
 setInterval(async () => {
@@ -515,21 +654,43 @@ async function render() {
   for (let i = 0; i < n; i++) { l[i] = pcm[2 * i] / 32768; rr[i] = pcm[2 * i + 1] / 32768; }
   status(""); return b;
 }
+// 走带的图标：自己画的（⏮ ⏸ ⟲ 这些字符在 Windows 的默认字体里没有，或者被画成彩色的表情）
+const TP_ICON = {
+  start: '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><rect x="2.5" y="2.5" width="2.2" height="11" rx=".6"/><path d="M13.5 2.8v10.4a.5.5 0 0 1-.78.42L5.6 8.42a.5.5 0 0 1 0-.84l7.12-5.2a.5.5 0 0 1 .78.42z"/></svg>',
+  play: '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M4 2.6v10.8a.6.6 0 0 0 .92.5l8.3-5.4a.6.6 0 0 0 0-1L4.92 2.1A.6.6 0 0 0 4 2.6z"/></svg>',
+  pause: '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><rect x="3" y="2.5" width="3.6" height="11" rx=".8"/><rect x="9.4" y="2.5" width="3.6" height="11" rx=".8"/></svg>',
+  loop: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5V6.6A2.6 2.6 0 0 1 5.1 4h7.4"/><path d="M10.4 1.8 12.6 4l-2.2 2.2"/><path d="M13.5 8.5v.9a2.6 2.6 0 0 1-2.6 2.6H3.5"/><path d="M5.6 14.2 3.4 12l2.2-2.2"/></svg>',
+};
+function paintPlay(on) { $("play").innerHTML = TP_ICON[on ? "pause" : "play"] + "<span>" + t(on ? "stop" : "play") + "</span>"; }
+$("rewind").innerHTML = TP_ICON.start; $("loopBtn").innerHTML = TP_ICON.loop;
+// 嵌在 muser studio 里：走带在 studio 顶上那一排（每个页面都在同一个位置），这一页自己的那一套藏起来；
+// 状态（在不在放、循环开没开、放到哪儿、一共多长）每 0.2 秒报给外面，外面按了哪个键就照做
+if (window.parent !== window) {
+  setInterval(() => { try { window.parent.postMessage({ muserTransport: { playing: !!src, loop: looping, pos: cur ? (src ? Math.max(0, head) * 60 / (+$("tempo").value || 100) : pausedAt) : 0, dur: cur ? beats() * 60 / (+$("tempo").value || 100) : 0 } }, "*"); } catch (_) {} }, 200);
+  window.addEventListener("message", e => {
+    if (e.source !== window.parent || !e.data || typeof e.data.muserDo !== "string") return;
+    if (e.data.muserDo === "toggle") togglePlay(); else if (e.data.muserDo === "start") stopPlay(); else if (e.data.muserDo === "loop") $("loopBtn").click();
+  });
+}
 function startAt(offset) {
   stopSource();
   src = actx.createBufferSource(); src.buffer = buf; src.loop = looping; src.connect(actx.destination);
   src.onended = () => { if (!looping && src) { stopPlay(); } };
   src.start(0, offset % buf.duration); startedAt = actx.currentTime - offset;
-  $("play").textContent = t("stop"); tick();
+  paintPlay(true); tick();
 }
 function stopSource() { if (src) { src.onended = null; try { src.stop(); } catch (_) {} src = null; } }
 // 换了 loop：正在播就从头放新的。
 function replay() { if (src) { clearTimeout(previewTimer); stopPlay(); togglePlay(); } }
-function stopPlay() { stopSource(); head = -1; cancelAnimationFrame(raf); $("play").textContent = t("play"); draw(); }
+function stopPlay() { stopSource(); head = -1; pausedAt = 0; cancelAnimationFrame(raf); paintPlay(false); draw(); }
+// 暂停：停在原地（播放线留着），再按从这儿接着放；回到开头是 ⏮ / Home。和混音页、歌词编辑一样
+let pausedAt = 0;
+function pausePlay() { pausedAt = buf ? (actx.currentTime - startedAt) % buf.duration : 0; stopSource(); cancelAnimationFrame(raf); paintPlay(false); draw(); }
 async function togglePlay() {
-  if (src) { stopPlay(); return; }
-  try { buf = await render(); await actx.resume(); startAt(0); } catch (e) { status(e.message, "err"); }
+  if (src) { pausePlay(); return; }
+  try { buf = await render(); await actx.resume(); startAt(pausedAt < buf.duration ? pausedAt : 0); } catch (e) { status(e.message, "err"); }
 }
+$("rewind").onclick = stopPlay;
 function tick() {
   if (!src) return;
   const sec = (actx.currentTime - startedAt) % buf.duration;
@@ -613,7 +774,9 @@ function applyLang() {
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
   for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
   $("lang").textContent = lang === "zh" ? "EN" : "中文";
-  if (cur) { $("hint").textContent = t(isDrums() ? "hintDrums" : "hintMelody"); renderLists(); if (src) $("play").textContent = t("stop"); }
+  $("rewind").title = t("toStart"); $("play").title = t("playTip"); $("loopBtn").title = t("loopTip");
+  paintPlay(!!src);
+  if (cur) { $("hint").textContent = t(isDrums() ? "hintDrums" : "hintMelody"); renderLists(); }
   if (rec) $("rec").textContent = "…";
 }
 $("lang").onclick = () => { lang = lang === "zh" ? "en" : "zh"; localStorage.setItem("muser-lang", lang); applyLang(); };

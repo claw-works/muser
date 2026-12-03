@@ -90,9 +90,16 @@
   }
   .transport-card { margin-bottom: 12px; padding: 14px 16px; display: flex; align-items: center; gap: 14px; }
   .transport { display: flex; align-items: center; gap: 9px; }
-  #play { min-width: 112px; height: 42px; color: #07130f; background: var(--accent); border-color: var(--accent); border-radius: 12px; font-weight: 800; box-shadow: 0 9px 26px rgba(114,229,194,.14); }
-  #play:hover:not(:disabled) { background: #8cebcf; border-color: #8cebcf; }
-  #stop { width: 42px; height: 42px; min-height: 42px; padding: 0; font-size: 12px; }
+  /* 走带：三个页面（混音、歌词编辑、乐句）一个样——回到开头、播放 / 暂停、循环，快捷键 Home、空格、L */
+  .tp { display: inline-flex; align-items: center; gap: 8px; }
+  .tp button { height: 38px; min-height: 38px; border-radius: 11px; }
+  .tp .tp-start, .tp .tp-loop { width: 38px; padding: 0; font-size: 15px; }
+  .tp .tp-play { min-width: 104px; padding: 0 14px; color: #07130f; background: var(--accent); border-color: var(--accent); font-weight: 800; }
+  .tp .tp-play:hover:not(:disabled) { background: #8cebcf; border-color: #8cebcf; }
+  .tp .tp-loop.on { color: var(--accent); border-color: var(--accent); background: rgba(114,229,194,.12); }
+  .tp button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+  /* 嵌在 studio 里：走带和时间在 studio 顶上 */
+  .embedded .transport.tp, .embedded .time-block { display: none; }
   .time-block { min-width: 188px; padding: 0 18px 0 5px; border-right: 1px solid var(--line); }
   .time-label { display: block; margin-bottom: 2px; color: var(--faint); font-size: 9px; font-weight: 800; letter-spacing: .15em; text-transform: uppercase; }
   .time { color: #fff; font: 600 17px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace; font-variant-numeric: tabular-nums; letter-spacing: -.04em; }
@@ -253,6 +260,9 @@
   }
   .expand-button:hover:not(:disabled) { color: var(--text); border-color: var(--line); background: rgba(255,255,255,.04); }
   .track-item.expanded .expand-button { color: var(--accent); transform: rotate(180deg); }
+  .ms .expand-button { width: 22px; min-height: 27px; height: 27px; display: grid; place-items: center; }
+  .sound-button { flex: 0 0 auto; margin-left: auto; width: 26px; min-height: 26px; height: 26px; padding: 0; display: grid; place-items: center; color: var(--faint); border-color: transparent; background: transparent; border-radius: 7px; }
+  .sound-button:hover:not(:disabled) { color: var(--accent); border-color: var(--line); background: rgba(255,255,255,.04); }
   .track-detail {
     display: grid; grid-template-columns: 220px minmax(180px,.8fr) 72px minmax(260px,1.5fr);
     align-items: center; gap: 14px; min-height: 58px; padding: 9px 16px;
@@ -384,9 +394,10 @@
   <div id="loading" data-i18n="loading">Preparing audio engine…</div>
   <div id="app" hidden>
     <section class="transport-card" aria-label="Transport">
-      <div class="transport">
-        <button id="play" aria-label="Play / pause">▶ Play</button>
-        <button id="stop" title="Return to start" aria-label="Return to start">■</button>
+      <div class="transport tp">
+        <button id="stop" class="tp-start" title="Back to the start (Home)" aria-label="Back to the start"></button>
+        <button id="play" class="tp-play" aria-label="Play / pause"></button>
+        <button id="loop-btn" class="tp-loop" title="Loop (L)" aria-label="Loop" aria-pressed="false"></button>
       </div>
       <div class="time-block">
         <span class="time-label" data-i18n="positionDuration">Position / Duration</span>
@@ -398,7 +409,7 @@
         <span class="key-shift" data-title="keyHint"><span class="hint" data-i18n="keyShift">Key</span>
           <button id="key-down" aria-label="-1">−</button><b id="key-value">0</b><button id="key-up" aria-label="+1">+</button></span>
         <div class="loop-control">
-          <label class="inline"><input type="checkbox" id="loop"> <span data-i18n="loop">Loop</span></label>
+          <input type="checkbox" id="loop" hidden>
           <span id="loop-range" class="loop-range">Full song</span>
           <button id="clear-loop" type="button" hidden aria-label="Clear loop range">×</button>
         </div>
@@ -516,7 +527,7 @@ const I18N = {
     relativeProject: "Compared with project file", mixMatches: "Mix matches the project file",
     save: "Save to project file", reset: "Reset changes", copyJson: "Copy JSON", signalFlow: "Signal flow",
     output: "━ Output", sends: "┅ Sends", sidechain: "┈ Sidechain", blocksOrder: "Blocks follow processing order",
-    connecting: "Connecting", play: "▶ Play", pause: "❚❚ Pause", readAudioFailed: "Could not read audio",
+    connecting: "Connecting", play: "Play", pause: "Pause", toStart: "Back to the start (Home)", loopTip: "Loop (L): the range dragged on the ruler, or the whole song", playTip: "Play / pause (Space)", readAudioFailed: "Could not read audio",
     renderFailed: "Render failed:\n", renderFailedPrevious: "Render failed (playing the previous version):\n",
     deviceFailed: "Audio device error:\n", renderingPct: (n) => `Rendering ${n}%`, rendering: "Rendering…",
     linkedVersion: (n) => `Linked · Version ${n}`, disconnected: "Disconnected",
@@ -588,7 +599,7 @@ const I18N = {
     relativeProject: "相对工程文件", mixMatches: "混音与工程文件一致",
     save: "保存到工程文件", reset: "撤销改动", copyJson: "复制 JSON", signalFlow: "信号流",
     output: "━ 输出", sends: "┅ 发送", sidechain: "┈ 侧链", blocksOrder: "方块按处理顺序排列",
-    connecting: "连接中", play: "▶ 播放", pause: "❚❚ 暂停", readAudioFailed: "读取音频失败",
+    connecting: "连接中", play: "播放", pause: "暂停", toStart: "回到开头（Home）", loopTip: "循环（L）：标尺上拖出来的那一段，没拖就是整首", playTip: "播放 / 暂停（空格）", readAudioFailed: "读取音频失败",
     renderFailed: "渲染失败：\n", renderFailedPrevious: "渲染失败（仍在播放上一版）：\n",
     deviceFailed: "声卡播放出错：\n", renderingPct: (n) => `渲染中 ${n}%`, rendering: "渲染中…",
     linkedVersion: (n) => `联动 · 版本 ${n}`, disconnected: "已断开",
@@ -663,9 +674,8 @@ function applyLanguage(rerender = true) {
   $("language").textContent = language === "en" ? "中文" : "EN";
   $("language").setAttribute("aria-label", language === "en" ? "切换到中文" : "Switch to English");
   $("play").setAttribute("aria-label", language === "en" ? "Play / pause" : "播放 / 暂停");
-  const stopLabel = language === "en" ? "Return to start" : "回到开头";
-  $("stop").title = stopLabel;
-  $("stop").setAttribute("aria-label", stopLabel);
+  $("stop").title = t("toStart"); $("stop").setAttribute("aria-label", t("toStart"));
+  $("play").title = t("playTip"); $("loop-btn").title = t("loopTip"); $("loop-btn").setAttribute("aria-label", t("loopTip"));
   $("monitor").setAttribute("aria-label", language === "en" ? "Monitor volume" : "监听音量");
   $("timeline").setAttribute("aria-label", language === "en" ? "Overview timeline" : "总览时间线");
   $("flow").setAttribute("aria-label", language === "en" ? "Signal flow graph" : "信号流图");
@@ -784,7 +794,25 @@ function togglePlay() {
   if (deviceMode()) return transport({ action: device && device.playing ? "pause" : "play" });
   playing ? pause() : startFrom(pausedAt);
 }
-function setPlayLabel(active) { $("play").textContent = t(active ? "pause" : "play"); }
+// 走带的图标：自己画的（⏮ ⏸ ⟲ 这些字符在 Windows 的默认字体里没有，或者被画成彩色的表情）
+const TP_ICON = {
+  start: '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><rect x="2.5" y="2.5" width="2.2" height="11" rx=".6"/><path d="M13.5 2.8v10.4a.5.5 0 0 1-.78.42L5.6 8.42a.5.5 0 0 1 0-.84l7.12-5.2a.5.5 0 0 1 .78.42z"/></svg>',
+  play: '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M4 2.6v10.8a.6.6 0 0 0 .92.5l8.3-5.4a.6.6 0 0 0 0-1L4.92 2.1A.6.6 0 0 0 4 2.6z"/></svg>',
+  pause: '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><rect x="3" y="2.5" width="3.6" height="11" rx=".8"/><rect x="9.4" y="2.5" width="3.6" height="11" rx=".8"/></svg>',
+  loop: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5V6.6A2.6 2.6 0 0 1 5.1 4h7.4"/><path d="M10.4 1.8 12.6 4l-2.2 2.2"/><path d="M13.5 8.5v.9a2.6 2.6 0 0 1-2.6 2.6H3.5"/><path d="M5.6 14.2 3.4 12l2.2-2.2"/></svg>',
+};
+function setPlayLabel(active) { $("play").innerHTML = TP_ICON[active ? "pause" : "play"] + "<span>" + t(active ? "pause" : "play") + "</span>"; $("play").dataset.playing = active ? "1" : ""; }
+$("stop").innerHTML = TP_ICON.start; $("loop-btn").innerHTML = TP_ICON.loop;
+// 嵌在 muser studio 里：走带在 studio 顶上那一排（每个页面都在同一个位置），这一页自己的那一套藏起来；
+// 状态（在不在放、循环开没开、放到哪儿、一共多长）每 0.2 秒报给外面，外面按了哪个键就照做
+if (window.parent !== window) {
+  setInterval(() => { try { window.parent.postMessage({ muserTransport: { playing: !!$("play").dataset.playing, loop: $("loop").checked, pos: data ? position() / sr : 0, dur: data ? total / sr : 0 } }, "*"); } catch (_) {} }, 200);
+  window.addEventListener("message", e => {
+    if (e.source !== window.parent || !e.data || typeof e.data.muserDo !== "string") return;
+    if (e.data.muserDo === "toggle") togglePlay(); else if (e.data.muserDo === "start") $("stop").click(); else if (e.data.muserDo === "loop") $("loop-btn").click();
+  });
+}
+
 
 // 提示 5 秒后自动消失、不挡鼠标；报错一直留着，点一下关掉。
 let bannerTimer = 0;
@@ -1199,9 +1227,9 @@ function channelItem(n, number, isChanged) {
   const sub = n.kind === "track" ? shortInstrument(n.instrument) + (n.gain_auto ? t("automation") : "") : t("sharedBus");
   item.innerHTML = `<div class="track-summary">
       <div class="track-identity">
-        <div class="ms"><button class="m" aria-label="Mute">M</button><button class="s" aria-label="Solo">S</button></div>
+        <div class="ms"><button class="m" aria-label="Mute">M</button><button class="s" aria-label="Solo">S</button><button class="expand-button" aria-label="Expand mix settings" aria-expanded="false"><svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></button></div>
         <span class="channel-number">${number}</span>
-        <div class="track-copy"><div class="track-title"><div class="track-name"></div><button class="expand-button" aria-label="Expand mix settings" aria-expanded="false">⌄</button></div><div class="track-instrument"></div></div>
+        <div class="track-copy"><div class="track-title"><div class="track-name"></div></div><div class="track-instrument"></div></div>
       </div>
       <canvas class="track-notes" height="50"></canvas>
       <div class="meter-wrap"><canvas class="meter" width="16" height="38"></canvas></div>
@@ -1221,9 +1249,11 @@ function channelItem(n, number, isChanged) {
   if (n.stand_in) { const w = document.createElement("span"); w.textContent = t("standIn", shortInstrument(n.stand_in.with)); w.title = n.instrument + "\n" + n.stand_in.reason; w.style.cssText = "color: var(--warn, #ffc46b); margin-left: 6px;"; instrument.appendChild(w); }
   if (n.kind === "track" && n.instrument !== "audio") {
     const b = document.createElement("button");
-    b.className = "expand-button sound-button"; b.textContent = "🎛"; b.title = t("soundHint"); b.setAttribute("aria-label", t("soundHint"));
+    // 换音色的按钮：靠在这一格的最右边（每条轨都在同一个位置）。图标自己画——原来用的 🎛 在 Windows 的默认字体里没有
+    b.className = "sound-button"; b.title = t("soundHint"); b.setAttribute("aria-label", t("soundHint"));
+    b.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 2.5v11M8 2.5v11M12 2.5v11"/><rect x="2.4" y="8.6" width="3.2" height="2.6" rx=".7" fill="currentColor" stroke="none"/><rect x="6.4" y="4.2" width="3.2" height="2.6" rx=".7" fill="currentColor" stroke="none"/><rect x="10.4" y="9.6" width="3.2" height="2.6" rx=".7" fill="currentColor" stroke="none"/></svg>';
     b.onclick = (e) => { e.stopPropagation(); openSoundPanel(n); };
-    item.querySelector(".track-title").appendChild(b);
+    item.querySelector(".track-identity").appendChild(b);
   }
   const meter = item.querySelector("canvas.meter"); meter.dataset.id = n.id;
   const lane = item.querySelector("canvas.track-notes");
@@ -2183,10 +2213,21 @@ $("timeline").addEventListener("pointercancel", (e) => {
   loopDrag = null; loopResize = null; e.currentTarget.style.cursor = "crosshair";
 });
 $("loop").addEventListener("change", restartForLoopChange);
+// 循环的按钮：和别的页面一个样；里面还是那个勾选框在记状态
+const paintLoop = () => { $("loop-btn").classList.toggle("on", $("loop").checked); $("loop-btn").setAttribute("aria-pressed", String($("loop").checked)); };
+$("loop").addEventListener("change", paintLoop);
+$("loop-btn").addEventListener("click", () => { $("loop").checked = !$("loop").checked; $("loop").dispatchEvent(new Event("change")); });
+paintLoop();
 $("clear-loop").addEventListener("click", clearLoopRange);
 /** 正在输入文字时空格留给输入框；其它情况（包括焦点在按钮、推子、复选框上）空格都切换播放/暂停。 */
 const typing = (t) => t && (t.isContentEditable || t.tagName === "TEXTAREA" || t.tagName === "SELECT" ||
   (t.tagName === "INPUT" && !["range", "checkbox", "radio", "button", "submit", "reset", "color"].includes(t.type)));
+// Home 回到开头、L 循环（和歌词编辑、乐句页一样）
+document.addEventListener("keydown", (e) => {
+  if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || !data) return;
+  if (e.key === "Home") { e.preventDefault(); $("stop").click(); }
+  else if (e.key.toLowerCase() === "l") { e.preventDefault(); $("loop-btn").click(); }
+});
 document.addEventListener("keydown", (e) => {
   if (e.code !== "Space" || typing(e.target)) return;
   e.preventDefault(); e.stopPropagation();

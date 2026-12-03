@@ -184,7 +184,7 @@ enum Command {
         command: lyrics::LyricsCommand,
     },
     /// All the pages for people in one: a home page that opens local projects, and a menu to switch between mixing and recording (muser view),
-    /// live, the lyric editor and the voicebank recorder at any time (local web page, 127.0.0.1 only).
+    /// live, the lyric editor, the voicebank recorder and the loop / humming editor at any time (local web page, 127.0.0.1 only).
     Studio {
         /// Project to open (optional: you can open one on the page).
         project: Option<String>,

@@ -2193,6 +2193,10 @@ pub fn serve(path: &str, settings: RenderSettings, port: u16, open: bool, device
     }
     shared.reload();
     println!("muser view started: {url}  (local only, no auth; Ctrl+C to quit)");
+    // 人自己来看的时候，studio 更合适（几个页面在一个窗口里切换）；studio 起的那一个就不用说了
+    if open {
+        println!("For all the pages in one window (mixing, lyric editor, voicebank recorder, loop editor): muser studio <project> --open");
+    }
     #[cfg(feature = "device")]
     if let Some(p) = &shared.player {
         let s = p.status();

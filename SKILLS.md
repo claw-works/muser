@@ -68,7 +68,8 @@ Do not write instrument names and effect parameters from memory; look them up fi
 | An audio file's format and duration (converted to beats) | `muser audio <file> [--tempo T]` | - |
 | Hand the arrangement to a DAW / analysis tool | `muser midi <project> [-o x.mid]` | `export_midi` |
 | Change the key of the whole piece (for another singer, to find a suitable range) | Write `"transpose": N` in the project (semitones; notes unchanged, drums and audio tracks do not move); the view playback bar has "Transpose − / +" | - |
-| The user wants to sing / record vocals themselves (workflow in [skills/recording.md](skills/recording.md)) | `muser view <project> --open`, the "Record vocals" panel on the right (the project's `lyrics` are shown when written); after recording, `muser takes <project>` shows each take, and you edit and align by changing the audio clip's `offset` / `start` / `length` / `fade_in` / `fade_out` (the user can also split with ✂ in view, drag to move, and nudge with ← →) | - |
+| The user wants to see, hear or edit the song themselves | `muser studio <project> --open`: mixing, lyric editor, voicebank recorder, loop / humming editor as tabs of one window | - |
+| The user wants to sing / record vocals themselves (workflow in [skills/recording.md](skills/recording.md)) | `muser studio <project> --open` (the "Mix & record" tab) or `muser view <project> --open`, the "Record vocals" panel on the right (the project's `lyrics` are shown when written); after recording, `muser takes <project>` shows each take, and you edit and align by changing the audio clip's `offset` / `start` / `length` / `fade_in` / `fade_out` (the user can also split with ✂ in view, drag to move, and nudge with ← →) | - |
 | Hand off to a DAW (Live / Cubase / Logic) to continue: MIDI + stems + mix + import notes | `muser export-daw <project> -o <folder>` | `export_daw` |
 | Stems only (one WAV per track) | `muser render <project> --stems <dir>` | `export_stems` |
 | Score visuals / make a visualization (notes, sections, automation, volume envelope) | `muser export-data <project> -o data.json [--fps 30]` | `export_data` |
@@ -380,9 +381,22 @@ Parameters can change over time: filter sweeps, fade in / out, pan swings, seede
 - Which parameters can be automated: `muser instruments <name>` marks `[automatable]` / `[automatable - takes effect on the next note]`; for plugin parameters use the plugin's parameter names, and values can be written as text.
 - Full description and examples: [skills/automation.md](skills/automation.md).
 
-## Let a person listen: muser view
+## Let a person listen: muser studio (and the single pages)
 
-`muser view` starts a local server and opens the playback page (timeline, playback, and a fader / mute / solo for every track and bus; changes are re-rendered by the engine).
+**When a person asks to look, listen or work on the song themselves, open `muser studio`**: one window with every page for people as a tab -
+mixing and recording, the lyric editor, the voicebank recorder, the loop / humming editor, live - with one transport at the top (⏮ ▶ ⟲, keys Home / Space / L) that is in the same place on every page.
+
+```bash
+muser studio song.muser.json --open    # page at http://127.0.0.1:8740/; add #mix, #lyrics, #voice or #loop to open on that tab
+```
+
+**When you only need one function for a step of your own work, start just that page** - you decide which:
+`muser view song.muser.json` (play, balance, record vocals; re-renders when the project file changes),
+`muser lyrics edit song.muser.json` (notes and words of the sung tracks), `muser voice record <voicebank> --for song.muser.json` (record syllables),
+`muser loop edit --project song.muser.json` (draw or hum a motif). These are the same pages the studio shows as tabs; a person who is handed one of them
+can do that one thing, a person handed the studio can move between them. Do not open both for the same project at the same time.
+
+The rest of this section is about the mixing page (`muser view`, the studio's first tab): timeline, playback, and a fader / mute / solo for every track and bus; changes are re-rendered by the engine.
 You decide when to let a person listen:
 
 - **Let them listen**: when a piece reaches a finished version (structure, instrumentation, and mix are all there); when the mix or arrangement changes a lot; when the user says "let me hear";
@@ -390,7 +404,8 @@ You decide when to let a person listen:
 - **No need**: for every small parameter tweak, or when you are self-checking with `muser audition` / `muser render` - first confirm it renders and has no obvious problems before giving it to a person.
 
 ```bash
-muser view song.muser.json --open      # runs in the background; page at http://127.0.0.1:8737/
+muser studio song.muser.json --open    # for a person: all the pages, opening on the home page (…/#mix goes straight to mixing)
+muser view song.muser.json --open      # only the mixing page; runs in the background; page at http://127.0.0.1:8737/
 ```
 
 - While the server keeps running, when you change the project file the page re-renders and refreshes automatically. When the user clicks "Save" on the page, it directly changes the project's `gain_db` / `muted` -

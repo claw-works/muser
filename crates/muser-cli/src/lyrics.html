@@ -23,6 +23,15 @@
   button:hover:not(:disabled) { border-color: #5b647d; background: #1d2233; }
   button.primary { color: #07130f; border-color: var(--accent); background: var(--accent); font-weight: 700; }
   button.on { border-color: var(--accent-2); background: rgba(149,136,255,.25); }
+  /* 走带：三个页面（混音、歌词编辑、乐句）一个样——回到开头、播放 / 暂停、循环，快捷键 Home、空格、L */
+  .tp { display: inline-flex; align-items: center; gap: 8px; }
+  .tp button { height: 38px; min-height: 38px; border-radius: 11px; }
+  .tp .tp-start, .tp .tp-loop { width: 38px; padding: 0; font-size: 15px; }
+  .tp .tp-play { min-width: 104px; padding: 0 14px; color: #07130f; background: var(--accent); border-color: var(--accent); font-weight: 800; }
+  .tp .tp-play:hover:not(:disabled) { background: #8cebcf; border-color: #8cebcf; }
+  .tp .tp-loop.on { color: var(--accent); border-color: var(--accent); background: rgba(114,229,194,.12); }
+  .tp button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; } #play-icon { display: inline-flex; }
+  .embedded .tp { display: none; }
   button:disabled { opacity: .4; cursor: not-allowed; }
   kbd { font: 10px ui-monospace, monospace; padding: 1px 4px; border: 1px solid var(--line-hi); border-radius: 4px; color: var(--dim); margin-left: 5px; }
   label.small { color: var(--dim); font-size: 12px; display: inline-flex; gap: 5px; align-items: center; }
@@ -107,8 +116,11 @@
   <button id="labelBtn"></button>
   <label class="small"><span data-i18n="hear">Hear</span>
     <select id="voice"><option value="builtin" data-i18n="builtin">built-in voice</option><option value="own" data-i18n="own">this track's voice</option></select></label>
-  <button id="rewind" title="Home">⏮ <span data-i18n="rewind">Start</span></button>
-  <button id="play"><span id="play-label">Play</span><kbd>Space</kbd></button>
+  <span class="tp">
+    <button id="rewind" class="tp-start" data-i18n-title="rewind"></button>
+    <button id="play" class="tp-play" data-i18n-title="playTip"><span id="play-icon"></span><span id="play-label">Play</span></button>
+    <button id="loopBtn" class="tp-loop" data-i18n-title="loopTip"></button>
+  </span>
   <button id="undo" data-i18n="undo">Undo</button>
   <button class="primary" id="save"><span data-i18n="save">Save</span><kbd>⌘S</kbd></button>
   <button id="renderBtn" data-i18n="render">Save &amp; render the song</button>
@@ -166,7 +178,7 @@
 <script>
 const I18N = {
   en: { title: "lyric editor", snap: "Snap", hear: "Hear", builtin: "built-in voice", own: "this track's voice", backing: "Backing", backingRendering: "rendering the backing…", backingFailed: e => "backing failed: " + e, backingAgain: "Render the backing again (after the other tracks changed)", muteTip: "Mute", soloTip: "Solo", undo: "Undo", save: "Save",
-    rewind: "Start",
+    rewind: "Back to the start (Home)", playTip: "Play / pause (Space): from the play line, or the selected notes", loopTip: "Loop (L): what is playing goes round",
     pitchLine: "Pitch line", pIn: "Into it", pOut: "Ending", pVib: "Vibrato",
     inPlain: "straight", inSlide: "slide from the last note", inScoop: "small scoop", inScoopBig: "big scoop",
     outPlain: "plain", outFall: "fall", outFallBig: "big fall", outSlide: "slide to the next",
@@ -199,7 +211,7 @@ const I18N = {
     semis: v => v ? v.toFixed(1) + " st" : "–", vib: v => v < 0 ? "track's" : v === 0 ? "straight" : v + " ¢",
     laneTitle: "Strip below:", laneVel: "loudness", laneBend: "pitch bend", laneSwell: "swell within the note",
     hintVel: "drag up and down", hintBend: "draw inside a note: ±2 semitones; double-click a note's span to clear", hintSwell: "draw inside a note: +4 … −24 dB; double-click to clear",
-    play: "Play", stop: "Stop", tracksTitle: "Sung tracks", wordsTitle: "Lyrics (follows the notes)", render: "Save & render the song", mix: "Whole song",
+    play: "Play", stop: "Pause", tracksTitle: "Sung tracks", wordsTitle: "Lyrics (follows the notes)", render: "Save & render the song", mix: "Whole song",
     renderingSong: "Saving and rendering the whole song…", rendered: (f, s) => `Rendered ${f} in ${s.toFixed(1)} s. Play it below.`,
     tips: "Click a note to hear it; it sounds again at every new place while you drag. Drag a note: move it or change its pitch. Drag its right edge: length. Double-click a note: change the syllable. Double-click empty space: add a note. Delete removes. Arrow keys nudge, Shift+←/→ change the length. Click the ruler to set where playback starts. Move along the song: drag the bar under the notes, PageUp / PageDown, or Shift + mouse wheel; Ctrl / ⌘ + wheel zooms. Drag in the strip below for loudness.",
     allText: n => `${n} notes, each with its word. Double-click a note to change the word.`, noText: (k, n) => `${k} of ${n} notes have no word yet (only the syllable): double-click a note and type it.`, wordsLeft: k => `${k} more words than notes after this one: they were not placed.`,
@@ -207,7 +219,7 @@ const I18N = {
     none: "Nothing selected.", info: (n, name, bar, beat, len, vel) => `${n} · ${name} · bar ${bar} beat ${beat} · ${len} beats · loudness ${vel}`, many: k => `${k} notes selected`,
     saved: f => `Saved: ${f}`, rendering: "Rendering…", unsaved: "unsaved changes", sounding: s => `pitches shown are as sung (the project is transposed ${s > 0 ? "+" : ""}${s})` },
   zh: { title: "唱词编辑", snap: "吸附", hear: "试听", builtin: "内置歌声", own: "这条轨的音源", backing: "伴奏", backingRendering: "伴奏渲染中…", backingFailed: e => "伴奏渲染失败：" + e, backingAgain: "重新渲染伴奏（别的轨改过以后）", muteTip: "静音", soloTip: "独奏", undo: "撤销", save: "保存",
-    rewind: "回到开头",
+    rewind: "回到开头（Home）", playTip: "播放 / 暂停（空格）：从播放线起，或者选中的那几个音", loopTip: "循环（L）：正在放的这一段来回放",
     pitchLine: "音高线", pIn: "进入", pOut: "收尾", pVib: "揉音",
     inPlain: "直接", inSlide: "从上一个音滑进来", inScoop: "小上滑", inScoopBig: "大上滑",
     outPlain: "平收", outFall: "往下掉", outFallBig: "掉得多", outSlide: "滑向下一个音",
@@ -240,7 +252,7 @@ const I18N = {
     semis: v => v ? v.toFixed(1) + " 半音" : "–", vib: v => v < 0 ? "跟音轨" : v === 0 ? "不揉" : v + " 音分",
     laneTitle: "下面这一条：", laneVel: "力度", laneBend: "弯音", laneSwell: "一个音里的强弱",
     hintVel: "上下拖", hintBend: "在一个音符的范围里画：上下各两个半音；双击那一段清掉", hintSwell: "在一个音符的范围里画：+4 … −24 dB；双击清掉",
-    play: "播放", stop: "停止", tracksTitle: "唱歌的轨", wordsTitle: "歌词（照音符排的）", render: "保存并渲染整首", mix: "整首",
+    play: "播放", stop: "暂停", tracksTitle: "唱歌的轨", wordsTitle: "歌词（照音符排的）", render: "保存并渲染整首", mix: "整首",
     renderingSong: "正在保存并渲染整首…", rendered: (f, s) => `已渲染 ${f}，用了 ${s.toFixed(1)} 秒。在下面播放。`,
     tips: "点一下音符就唱出来；拖的时候每到一个新位置再唱一下。拖音符：挪位置、改音高。拖右边缘：改长短。双击音符：改这个字的拼音。双击空白：加一个音符。Delete 删除。方向键微调，Shift+←/→ 改长短。点上面的标尺定从哪儿开始放。左右翻：拖音符下面那条滚动条、PageUp / PageDown 翻一屏，或者按住 Shift 滚滚轮；Ctrl / ⌘ + 滚轮缩放。下面那一条里上下拖是力度。",
     allText: n => `${n} 个音符，每个都有它的字。双击音符改字。`, noText: (k, n) => `${n} 个音符里有 ${k} 个还没有字（只有读音）：双击音符把字打上。`, wordsLeft: k => `后面的音符不够放：多出来的 ${k} 个字没有放。`,
@@ -708,7 +720,7 @@ function render() {
     if (backing.state === "ready") { const again = document.createElement("button"); again.className = "ms"; again.textContent = "↻"; again.title = t("backingAgain"); again.onclick = async () => { backing = await api("/api/backing", {}); render(); watchBacking(); }; r.appendChild(again); }
     else { const n = document.createElement("div"); n.className = "note"; n.textContent = backing.state === "rendering" ? t("backingRendering") : t("backingFailed", backing.error || ""); box.appendChild(n); }
   }
-  $("play-label").textContent = t(audio ? "stop" : "play");
+  paintPlay();
   mapWords(); fit(); draw();
 }
 function applyLang() {
@@ -943,13 +955,36 @@ async function play() {
   try {
     const r = await api("/api/preview", { from, to, voice: $("voice").value, backing: audible("backing") && backing.state === "ready", tracks: order.map(i => ({ index: state.tracks[i].index, notes: state.tracks[i].notes.map(strip) })) });
     audio = new Audio(URL.createObjectURL(await r.blob())); playFrom = from; say("");
-    audio.onended = stop; await audio.play(); $("play-label").textContent = t("stop"); tick();
+    audio.loop = looping; audio.onended = stop; await audio.play(); paintPlay(); tick();
   } catch (e) { audio = null; say(e.message, "err"); }
   unblock();
 }
-function stop() { if (audio) { audio.pause(); audio = null; } $("play-label").textContent = t("play"); draw(); }
+function stop() { if (audio) { audio.pause(); audio = null; } paintPlay(); draw(); }
 function tick() { if (!audio) return; playhead = playFrom + audio.currentTime * state.tempo / 60; const W = $("roll").clientWidth; if (X(playhead) > W - 60) scroll = playhead - 2; draw(); requestAnimationFrame(tick); }
+// 走带的图标：自己画的（⏮ ⏸ ⟲ 这些字符在 Windows 的默认字体里没有，或者被画成彩色的表情）
+const TP_ICON = {
+  start: '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><rect x="2.5" y="2.5" width="2.2" height="11" rx=".6"/><path d="M13.5 2.8v10.4a.5.5 0 0 1-.78.42L5.6 8.42a.5.5 0 0 1 0-.84l7.12-5.2a.5.5 0 0 1 .78.42z"/></svg>',
+  play: '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M4 2.6v10.8a.6.6 0 0 0 .92.5l8.3-5.4a.6.6 0 0 0 0-1L4.92 2.1A.6.6 0 0 0 4 2.6z"/></svg>',
+  pause: '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><rect x="3" y="2.5" width="3.6" height="11" rx=".8"/><rect x="9.4" y="2.5" width="3.6" height="11" rx=".8"/></svg>',
+  loop: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5V6.6A2.6 2.6 0 0 1 5.1 4h7.4"/><path d="M10.4 1.8 12.6 4l-2.2 2.2"/><path d="M13.5 8.5v.9a2.6 2.6 0 0 1-2.6 2.6H3.5"/><path d="M5.6 14.2 3.4 12l2.2-2.2"/></svg>',
+};
+function paintPlay() { const on = !!audio; $("play-icon").innerHTML = TP_ICON[on ? "pause" : "play"]; $("play-label").textContent = t(on ? "stop" : "play"); }
+$("rewind").innerHTML = TP_ICON.start; $("loopBtn").innerHTML = TP_ICON.loop; paintPlay();
 $("play").onclick = play;
+// 嵌在 muser studio 里：走带在 studio 顶上那一排（每个页面都在同一个位置），这一页自己的那一套藏起来；
+// 状态（在不在放、循环开没开、放到哪儿、一共多长）每 0.2 秒报给外面，外面按了哪个键就照做
+if (window.parent !== window) {
+  setInterval(() => { try { window.parent.postMessage({ muserTransport: { playing: !!audio || !$("mix").paused, loop: looping, pos: state ? playhead * 60 / state.tempo : 0, dur: state ? (songBeats() - 2 * state.beats_per_bar) * 60 / state.tempo : 0 } }, "*"); } catch (_) {} }, 200);
+  window.addEventListener("message", e => {
+    if (e.source !== window.parent || !e.data || typeof e.data.muserDo !== "string") return;
+    if (e.data.muserDo === "toggle") play(); else if (e.data.muserDo === "start") rewind(); else if (e.data.muserDo === "loop") setLoop(!looping);
+  });
+}
+
+// 循环：正在放的这一段放完了从头再放（和混音页、乐句页的循环是同一个键、同一个样子）
+let looping = false;
+function setLoop(on) { looping = on; $("loopBtn").classList.toggle("on", on); if (audio) audio.loop = on; }
+$("loopBtn").onclick = () => setLoop(!looping);
 // 倒带：停下正在放的（一段、整首都算），光标和卷帘回到最开头
 function rewind() {
   if (audio) stop();
@@ -1003,6 +1038,7 @@ document.addEventListener("keydown", e => {
   if (e.code === "Space") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) play(); return; }
   if (e.key === "PageDown" || e.key === "PageUp") { e.preventDefault(); page(e.key === "PageDown" ? 1 : -1); return; }
   if (e.key === "Home" && e.target !== $("words") && e.target !== $("edit")) { e.preventDefault(); rewind(); return; }
+  if (e.key.toLowerCase() === "l" && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); setLoop(!looping); return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); return back(); }
   if (e.target.tagName === "SELECT") return;
   const ns = notes(), picked = [...sel].map(i => ns[i]), s = snap() || 0.25;
