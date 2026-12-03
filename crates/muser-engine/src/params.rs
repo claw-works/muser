@@ -369,8 +369,8 @@ pub(crate) static SINGER: &[ParamDef<crate::singer::SingerParams>] = &[
     ParamDef {
         spec: InstParamSpec {
             name: "language",
-            kind: ParamKind::Number { min: 0.0, max: 2.0, unit: "", integer: true, names: crate::singer::LANGUAGE_NAMES },
-            description: "How lyrics are read: \"pinyin\" (words that are not pinyin are read as English), \"english\" (every word as English, for words that are also pinyin: she, me, long) or \"japanese\" (romaji: one mora a note, or several in a note that is then divided; `-` holds the vowel, a doubled consonant or `cl` is the pause of a っ). Kana lyrics are sung as Japanese whatever this says",
+            kind: ParamKind::Number { min: 0.0, max: 3.0, unit: "", integer: true, names: crate::singer::LANGUAGE_NAMES },
+            description: "How lyrics are read: \"pinyin\" (words that are not pinyin are read as English), \"english\" (every word as English, for words that are also pinyin: she, me, long) or \"japanese\" (romaji: one mora a note, or several in a note that is then divided; `-` holds the vowel, a doubled consonant or `cl` is the pause of a っ). Kana lyrics are sung as Japanese whatever this says. \"latin\" reads Latin as it is sung in church (the Italian way: pure vowels, c and g soft before e and i - pacem is pa-chem, agnus is a-nyus), a word or a syllable a note; `+` holds the vowel over more notes",
         },
         get: |p| json!(p.language),
         set: Setter::Num(|p, v| {

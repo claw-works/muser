@@ -497,11 +497,227 @@ pub fn spread(notes: &[muser_core::Note], english: bool) -> Vec<muser_core::Note
     out
 }
 
+/// 拉丁语（教会读法，也就是照意大利语的习惯读——唱圣咏、弥撒曲用的那一种）的一个词或一个音节 → 音素串（`P-AA-CH-EH-M`）。
+///
+/// 拉丁语怎么写就怎么读，规则不多，不用词典：五个元音 a e i o u 都是纯的（o 是 AO 不是英语的 OW，不往 u 上滑）；
+/// ae、oe 读 e，au 是一个双元音；c、g 在 e i y ae oe 前面读"软"的（pacem 的 c 是 CH，agimus 的 g 是 JH），别处是 K、G；
+/// sc 在这些元音前是 SH，gn 是 N-Y（agnus），ti 后面跟着元音读 TS-IY（gratia；前面是 s t x 时不变），
+/// h 不出声（ph 是 F，ch 是 K，th 是 T），j 和元音前面打头或夹在元音之间的 i 是 Y（Jesu、alleluia），qu、ngu 加元音是 KW、NGGW，
+/// x 是 KS，z 是 DZ，双写的辅音只读一个。带重音符号的字母（á、æ、œ）按原字母读。
+/// 写的不是拉丁字母（已经是音素串、`+`、`_`、空的）返回 None，原样留给后面。
+pub fn latin(text: &str) -> Option<String> {
+    let w: String = text
+        .trim()
+        .chars()
+        .flat_map(|c| match c {
+            'æ' | 'Æ' | 'ǽ' => vec!['a', 'e'],
+            'œ' | 'Œ' => vec!['o', 'e'],
+            'á' | 'à' | 'ā' | 'ă' | 'Á' => vec!['a'],
+            'é' | 'è' | 'ē' | 'ĕ' | 'ë' | 'É' => vec!['e'],
+            'í' | 'ì' | 'ī' | 'ĭ' | 'Í' => vec!['i'],
+            'ó' | 'ò' | 'ō' | 'ŏ' | 'Ó' => vec!['o'],
+            'ú' | 'ù' | 'ū' | 'ŭ' | 'Ú' => vec!['u'],
+            'ý' => vec!['y'],
+            _ => c.to_lowercase().collect(),
+        })
+        .filter(|c| !matches!(c, ',' | '.' | ';' | ':' | '!' | '?' | '\'' | '’'))
+        .collect();
+    // 已经是写好的音素串（大写、带 - 或 .）不动
+    let raw = text.trim();
+    if w.is_empty() || !w.chars().all(|c| c.is_ascii_lowercase()) || (raw.chars().any(|c| c == '-' || c == '.') && raw.chars().any(|c| c.is_ascii_uppercase())) {
+        return None;
+    }
+    let c: Vec<char> = w.chars().collect();
+    let vowel = |i: usize| c.get(i).is_some_and(|x| "aeiouy".contains(*x));
+    // 这个位置是不是"前元音"（e i y，以及读成 e 的 ae oe）：c g sc 在它前面变软
+    let front = |i: usize| c.get(i).is_some_and(|x| "eiy".contains(*x)) || (c.get(i).is_some_and(|x| "ao".contains(*x)) && c.get(i + 1) == Some(&'e'));
+    let mut out: Vec<&'static str> = Vec::new();
+    let mut i = 0;
+    while i < c.len() {
+        let (x, next) = (c[i], c.get(i + 1).copied());
+        // 双写的辅音读一个（cc 在前元音前是 T-CH：ecce）
+        if next == Some(x) && !"aeiouy".contains(x) {
+            if x == 'c' && front(i + 2) {
+                out.push("T");
+            }
+            i += 1;
+            continue;
+        }
+        let step = match (x, next) {
+            ('a', Some('e')) | ('o', Some('e')) => {
+                out.push("EH");
+                2
+            }
+            ('a', Some('u')) => {
+                out.push("AW");
+                2
+            }
+            ('a', _) => {
+                out.push("AA");
+                1
+            }
+            ('e', _) => {
+                out.push("EH");
+                1
+            }
+            ('o', _) => {
+                out.push("AO");
+                1
+            }
+            ('u', _) => {
+                out.push("UW");
+                1
+            }
+            ('y', _) => {
+                out.push("IY");
+                1
+            }
+            // i 打头或夹在两个元音中间、后面是元音：半元音（iam、alleluia）；别处是元音
+            ('i', _) if vowel(i + 1) && (i == 0 || vowel(i - 1)) => {
+                out.push("Y");
+                1
+            }
+            ('i', _) => {
+                out.push("IY");
+                1
+            }
+            ('j', _) => {
+                out.push("Y");
+                1
+            }
+            ('c', Some('h')) => {
+                out.push("K");
+                2
+            }
+            ('c', _) => {
+                out.push(if front(i + 1) { "CH" } else { "K" });
+                1
+            }
+            ('g', Some('n')) => {
+                out.extend(["N", "Y"]);
+                2
+            }
+            ('g', Some('u')) if vowel(i + 2) && i > 0 && c[i - 1] == 'n' => {
+                out.extend(["G", "W"]);
+                2
+            }
+            ('g', _) => {
+                out.push(if front(i + 1) { "JH" } else { "G" });
+                1
+            }
+            ('s', Some('c')) if front(i + 2) => {
+                out.push("SH");
+                2
+            }
+            ('t', Some('i')) if vowel(i + 2) && !(i > 0 && "stx".contains(c[i - 1])) => {
+                out.extend(["T", "S", "IY"]);
+                2
+            }
+            ('t', Some('h')) => {
+                out.push("T");
+                2
+            }
+            ('p', Some('h')) => {
+                out.push("F");
+                2
+            }
+            ('r', Some('h')) => {
+                out.push("R");
+                2
+            }
+            ('h', _) => 1,
+            ('q', Some('u')) => {
+                out.extend(["K", "W"]);
+                2
+            }
+            ('x', _) => {
+                out.extend(["K", "S"]);
+                1
+            }
+            ('z', _) => {
+                out.extend(["D", "Z"]);
+                1
+            }
+            ('v', _) => {
+                out.push("V");
+                1
+            }
+            ('w', _) => {
+                out.push("W");
+                1
+            }
+            ('k', _) | ('q', _) => {
+                out.push("K");
+                1
+            }
+            (other, _) => {
+                out.push(match other {
+                    'b' => "B",
+                    'd' => "D",
+                    'f' => "F",
+                    'l' => "L",
+                    'm' => "M",
+                    'n' => "N",
+                    'p' => "P",
+                    'r' => "R",
+                    's' => "S",
+                    't' => "T",
+                    _ => return None,
+                });
+                1
+            }
+        };
+        i += step;
+    }
+    (!out.is_empty()).then(|| out.join("-"))
+}
+
+/// 一条歌声音轨的歌词按拉丁语读：每个音符上的词（或音节）换成音素串，再交给 [`spread`] 去分音节、接 `+`。
+pub fn read_latin(notes: &[muser_core::Note]) -> Vec<muser_core::Note> {
+    notes
+        .iter()
+        .map(|n| {
+            let mut n = n.clone();
+            if let Some(p) = n.lyric.as_deref().and_then(latin) {
+                n.lyric = Some(p);
+            }
+            n
+        })
+        .collect()
+}
+
 const CONSONANTS: [&str; 25] = ["P", "B", "T", "D", "K", "G", "CH", "JH", "F", "V", "TH", "DH", "S", "Z", "SH", "ZH", "HH", "H", "M", "N", "NG", "L", "R", "W", "Y"];
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 拉丁语（教会读法）：怎么写怎么读。
+    #[test]
+    fn latin_is_read_by_rule() {
+        let read = |w: &str| latin(w).unwrap();
+        // o 是纯的（AO，不是英语往 u 上滑的 OW）；c 在 e 前面是 CH
+        assert_eq!(["dona", "nobis", "pacem"].map(read), ["D-AO-N-AA", "N-AO-B-IY-S", "P-AA-CH-EH-M"]);
+        // 一个音节一个音节写也一样
+        assert_eq!(["do", "na", "bis", "pa", "cem"].map(read), ["D-AO", "N-AA", "B-IY-S", "P-AA", "CH-EH-M"]);
+        assert_eq!(read("agnus"), "AA-N-Y-UW-S");
+        assert_eq!(read("gratia"), "G-R-AA-T-S-IY-AA");
+        assert_eq!(read("caelis"), "CH-EH-L-IY-S");
+        assert_eq!(read("excelsis"), "EH-K-S-CH-EH-L-S-IY-S");
+        assert_eq!(read("alleluia"), "AA-L-EH-L-UW-Y-AA");
+        assert_eq!(read("Jesu"), "Y-EH-S-UW");
+        assert_eq!(read("hosanna"), "AO-S-AA-N-AA");
+        assert_eq!(read("Kyrie"), "K-IY-R-IY-EH");
+        assert_eq!(read("qui"), "K-W-IY");
+        assert_eq!(read("ecce"), "EH-T-CH-EH");
+        assert_eq!(read("laudamus"), "L-AW-D-AA-M-UW-S");
+        // 已经写好的音素、接着唱的记号不动
+        assert_eq!(latin("P.AA"), None);
+        assert_eq!(latin("+"), None);
+        // 分音节：pacem 是 pa-cem，sanctus 是 sanc-tus
+        assert_eq!(syllables(&read("pacem"), true), ["P-AA", "CH-EH-M"]);
+        assert_eq!(syllables(&read("sanctus"), true).len(), 2);
+    }
 
     fn say(w: &str) -> String {
         phonemes(w).join(" ")

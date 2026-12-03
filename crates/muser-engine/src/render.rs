@@ -267,6 +267,10 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
         };
         if singer && !ysvocal {
             all = crate::japanese::spread(&all, language == 2);
+            // 拉丁语：词照规则读成音素串，后面和英文走同一条路（分音节、`+` 拖元音）
+            if language == 3 {
+                all = crate::english::read_latin(&all);
+            }
         }
         // 录的音源：假名拆成一拍一拍的平假名（音源里录音的名字），长音接着唱、促音空着
         if ysvocal {
@@ -276,7 +280,7 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
         }
         // 一个字唱几个音：拼音后面歌词是 `+` 的音符并进那个字里，音高在字的中间换过去。
         let turns = if singer {
-            let english = language == 1;
+            let english = language == 1 || language == 3;
             melisma(&mut all, |text| ysvocal || text.starts_with(crate::japanese::MARK) || (!english && crate::singer::is_pinyin(text)))
         } else {
             Vec::new()
@@ -301,7 +305,7 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
         // 歌声：每个词的音节分到音符上（英文词读成音素、分音节；`+` 接着唱下一个音节；拼音不动）。
         // 歌声音源的歌词是音源里的别名（拼音、`- ba`、`ba+`、借音 `jie>ye`），原样交给它，不按英文拆。
         if singer && !ysvocal && all.iter().any(|n| n.lyric.is_some()) {
-            all = crate::english::spread(&all, language == 1);
+            all = crate::english::spread(&all, language == 1 || language == 3);
         }
         // 歌声音源（CVVC）：字和字之间的过渡段、句尾的收尾段
         if ysvocal {

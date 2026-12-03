@@ -112,7 +112,7 @@ const PARTS: [Part; 5] = [
     Part { formants: 1.28, open: 0.62, breath: 0.07 },
 ];
 pub(crate) const PART_NAMES: &[&str] = &["soprano", "alto", "tenor", "bass", "child"];
-pub(crate) const LANGUAGE_NAMES: &[&str] = &["pinyin", "english", "japanese"];
+pub(crate) const LANGUAGE_NAMES: &[&str] = &["pinyin", "english", "japanese", "latin"];
 
 // —— 拼音 ——
 
