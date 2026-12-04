@@ -32,6 +32,14 @@
   nav .tab .x { display: none; margin-left: 2px; color: var(--faint); font-size: 15px; line-height: 1; }
   nav .tab.running:hover .x { display: inline; } nav .tab .x:hover { color: var(--err); }
   nav .grow { flex: 1; }
+  /* 主题：一个色块按钮，点开是各个主题的色块 */
+  #theme { flex: none; display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%; }
+  #theme i { width: 14px; height: 14px; border-radius: 50%; background: linear-gradient(135deg, var(--accent) 50%, var(--accent-2) 50%); }
+  #themes { position: fixed; z-index: 60; top: 50px; right: 12px; display: grid; gap: 2px; padding: 6px; background: var(--panel-2); border: 1px solid var(--line-hi); border-radius: 10px; box-shadow: 0 14px 40px rgba(0,0,0,.45); }
+  #themes[hidden] { display: none; }
+  #themes button { display: flex; align-items: center; gap: 10px; min-height: 0; padding: 7px 12px 7px 8px; border: 0; border-radius: 7px; background: none; color: var(--dim); font-size: 12px; text-align: left; }
+  #themes button:hover, #themes button.on { color: var(--text); background: rgba(255,255,255,.06); }
+  #themes button i { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(255,255,255,.18); }
   /* 左边是标签，右边是工程和语言，各占一半：中间的走带正好在页面正中 */
   nav .side { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 4px; height: 46px; }
   nav .side.right { justify-content: flex-end; gap: 10px; }
@@ -42,16 +50,16 @@
         background: linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.015)); box-shadow: inset 0 1px 0 rgba(255,255,255,.04); transition: opacity .15s; }
   #tp button { display: grid; place-items: center; width: 30px; height: 26px; min-height: 0; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--dim); }
   #tp button:hover { color: var(--text); background: rgba(255,255,255,.06); }
-  #tp #tpPlay { width: 30px; height: 30px; margin: 0 3px; color: #07130f; background: var(--accent); box-shadow: 0 0 0 3px rgba(114,229,194,.14); }
+  #tp #tpPlay { width: 30px; height: 30px; margin: 0 3px; color: #07130f; background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
   #tp #tpPlay:hover { background: #8cebcf; color: #07130f; }
-  #tp.playing #tpPlay { box-shadow: 0 0 0 3px rgba(114,229,194,.28), 0 0 14px rgba(114,229,194,.35); }
-  #tp #tpLoop.on { color: var(--accent); background: rgba(114,229,194,.12); }
+  #tp.playing #tpPlay { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent), 0 0 14px color-mix(in srgb, var(--accent) 35%, transparent); }
+  #tp #tpLoop.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
   #tpTime { display: flex; align-items: baseline; gap: 6px; min-width: 112px; white-space: nowrap; margin-left: 6px; padding-left: 10px; border-left: 1px solid var(--line); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
   #tpTime b { color: var(--text); font-weight: 600; letter-spacing: 0; margin: 0; } #tpTime i { color: var(--faint); font-style: normal; }
   #tpTime i::before { content: "/ "; }
   /* 这个页面没有可放的东西（首页、录字、Live）：留在原地，变淡，按不动 */
   #tp.off { opacity: .32; pointer-events: none; }
-  nav #song { flex: 0 1 auto; min-width: 0; max-width: 30vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 12px; border-radius: 999px; border: 1px solid var(--line-hi); background: rgba(149,136,255,.14); cursor: pointer; color: var(--dim); font-size: 13px; }
+  nav #song { flex: 0 1 auto; min-width: 0; max-width: 30vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 12px; border-radius: 999px; border: 1px solid var(--line-hi); background: color-mix(in srgb, var(--accent-2) 14%, transparent); cursor: pointer; color: var(--dim); font-size: 13px; }
   nav #song b { color: var(--text); font-weight: 600; letter-spacing: 0; margin: 0; }
   nav #song:empty { display: none; }
   main { flex: 1; min-height: 0; position: relative; }
@@ -110,9 +118,11 @@
   </div>
  <div class="side right">
   <span id="song" title=""></span>
+  <button id="theme" aria-label="Theme" title="Theme"><i></i></button>
   <button id="language">中文</button>
  </div>
 </nav>
+<div id="themes" hidden></div>
 <main>
   <section id="home">
     <div class="card" id="now"></div>
@@ -378,6 +388,23 @@ setInterval(() => {
 }, 1000);
 $("language").onclick = () => { lang = lang === "zh" ? "en" : "zh"; try { localStorage.setItem("muser-studio-language", lang); } catch (_) {} paint(); if (!$("picker").hidden && pickDir) pickBrowse(pickDir);
   for (const f of Object.values(frames)) { try { f.contentWindow.postMessage({ muserLanguage: lang }, new URL(f.src).origin); } catch (_) {} } };
+
+// 主题：选了记在本机（各页面是各自的端口，要靠服务这边记），自己和开着的各页面就地换
+async function paintThemes() {
+  const st = await api("/api/theme"); const box = $("themes"); box.innerHTML = "";
+  for (const th of st.themes) {
+    const b = document.createElement("button"); b.type = "button"; b.className = th.id === st.name ? "on" : "";
+    const dot = document.createElement("i"); dot.style.background = `linear-gradient(135deg, ${th.accent} 50%, ${th.bg} 50%)`; b.append(dot, th.label);
+    b.onclick = async () => { const now = await api("/api/theme", { name: th.id }); applyTheme(now.css); box.hidden = true; };
+    box.appendChild(b);
+  }
+}
+function applyTheme(css) {
+  document.getElementById("muser-theme").textContent = css;
+  for (const f of Object.values(frames)) { try { f.contentWindow.postMessage({ muserTheme: css }, new URL(f.src).origin); } catch (_) {} }
+}
+$("theme").onclick = async (e) => { e.stopPropagation(); const box = $("themes"); if (box.hidden) { await paintThemes(); box.hidden = false; } else box.hidden = true; };
+document.addEventListener("click", (e) => { if (!e.target.closest("#themes")) $("themes").hidden = true; });
 
 (async () => {
   try {

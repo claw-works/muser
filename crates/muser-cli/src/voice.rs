@@ -385,7 +385,7 @@ fn handle(mut req: tiny_http::Request, port: u16, state: &Mutex<State>) {
     let syllable = |st: &State| q.get("s").and_then(|s| vr::entry(&crate::poly::percent_decode(s).replace('+', " "))).filter(|s| st.list.contains(s));
     match (req.method(), path.as_str()) {
         (Method::Get, "/") => {
-            let r = tiny_http::Response::from_string(PAGE)
+            let r = tiny_http::Response::from_string(crate::web::themed(PAGE))
                 .with_header(header("Content-Type", "text/html; charset=utf-8"))
                 .with_header(header("Cache-Control", "no-store"));
             let _ = req.respond(r);

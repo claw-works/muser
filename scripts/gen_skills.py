@@ -370,7 +370,7 @@ EFFECT_EXTRA = {
         "tips": [
             "It is for single lines. The length of its two read heads follows the note's period, which makes one note come out clean (within 0.1 cent, no flutter, measured on sines); a chord has no single period and flutters slightly.",
             "A fixed interval is not in the key: +7 over every note of a scale gives some wrong harmonies. For a harmony in the key write the second voice as notes.",
-            "A whammy sweep: `mix` 1 and an automation of `semitones` (target `effects[i]`), 0 to 12 over a beat or two.",
+            "A whammy: `mix` 1, `semitones` 0, and an automation of `semitones` (target `effects[i]`) - down to -12 over a bar for a dive bomb, up to 12 over a beat or two for a squeal. While it rests at 0 the sound passes through untouched.",
             "An octave below before the amp thickens a lead; after the amp it stays a separate, cleaner voice.",
         ],
     },

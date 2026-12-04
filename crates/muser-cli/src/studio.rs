@@ -265,6 +265,21 @@ struct PathBody {
 }
 
 #[derive(serde::Deserialize)]
+struct ThemeBody {
+    name: String,
+}
+
+/// 主题：现在是哪个、有哪些（名字和两个代表色，给页面画色块）、现在的样式。
+fn theme_state() -> serde_json::Value {
+    let pick = |vars: &str, key: &str, or: &str| vars.split(';').find_map(|kv| kv.strip_prefix(key)).unwrap_or(or).to_string();
+    json!({
+        "name": crate::web::theme_name(),
+        "themes": crate::web::THEMES.iter().map(|(id, label, vars)| json!({ "id": id, "label": label, "accent": pick(vars, "--accent:", "#72e5c2"), "bg": pick(vars, "--bg:", "#080a11") })).collect::<Vec<_>>(),
+        "css": crate::web::theme_css(),
+    })
+}
+
+#[derive(serde::Deserialize)]
 struct ToolBody {
     tool: String,
 }
@@ -281,7 +296,7 @@ fn handle(mut req: tiny_http::Request, port: u16, studio: &Mutex<Studio>) {
     let tool_of = |name: &str| TOOLS.iter().copied().find(|t| *t == name).ok_or_else(|| format!("no such page: {name}"));
     match (req.method(), route.as_str()) {
         (Method::Get, "/") => {
-            let r = tiny_http::Response::from_string(PAGE)
+            let r = tiny_http::Response::from_string(crate::web::themed(PAGE))
                 .with_header(header("Content-Type", "text/html; charset=utf-8"))
                 .with_header(header("Cache-Control", "no-store"));
             let _ = req.respond(r);
@@ -293,6 +308,11 @@ fn handle(mut req: tiny_http::Request, port: u16, studio: &Mutex<Studio>) {
             let state = studio.lock().unwrap().state();
             respond_json(req, 200, &state);
         }
+        (Method::Get, "/api/theme") => respond_json(req, 200, &theme_state()),
+        (Method::Post, "/api/theme") => match read_body::<ThemeBody>(&mut req).and_then(|b| crate::web::set_theme(&b.name)) {
+            Ok(()) => respond_json(req, 200, &theme_state()),
+            Err(e) => err(req, e),
+        },
         (Method::Get, "/api/browse") => {
             let q = query(&url);
             let dir = q.get("dir").map(|d| percent_decode(d)).filter(|d| !d.is_empty());

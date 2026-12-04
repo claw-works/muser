@@ -1161,7 +1161,7 @@ pub fn serve(
                     (200, json!({ "ok": true, "saved": l.record.as_ref().map(|p| p.display().to_string()) }))
                 }
                 (tiny_http::Method::Get, "/") => {
-                    let r = tiny_http::Response::from_string(include_str!("live.html"))
+                    let r = tiny_http::Response::from_string(crate::web::themed(include_str!("live.html")))
                         .with_header(crate::web::header("Content-Type", "text/html; charset=utf-8"))
                         .with_header(crate::web::header("Cache-Control", "no-store"));
                     let _ = req.respond(r);

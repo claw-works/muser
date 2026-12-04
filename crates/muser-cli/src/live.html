@@ -13,7 +13,7 @@
   }
   * { box-sizing: border-box; }
   body {
-    margin: 0; min-height: 100vh; color: var(--text); background: radial-gradient(circle at 12% -10%, rgba(138,125,255,.13), transparent 30rem), var(--bg);
+    margin: 0; min-height: 100vh; color: var(--text); background: radial-gradient(circle at 12% -10%, color-mix(in srgb, var(--accent-2) 13%, transparent), transparent 30rem), var(--bg);
     font: 14px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif;
   }
   main { max-width: 1280px; margin: 0 auto; padding: 28px 28px 40px; }
@@ -33,13 +33,13 @@
   #now-note { margin-top: 2px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #next { margin-top: 6px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #notice.flash { animation: flash 1.6s ease-out; }
-  @keyframes flash { 0% { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(114,229,194,.35); } 100% { border-color: var(--line); box-shadow: none; } }
+  @keyframes flash { 0% { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); } 100% { border-color: var(--line); box-shadow: none; } }
   /* 卡拉 OK 大字幕：出现过一次就一直占着位置（不跳） */
   #karaoke { display: none; height: 150px; text-align: center; overflow: hidden; }
   #k-cue { height: 22px; color: var(--warn); font-weight: 600; letter-spacing: .08em; }
   #k-now { font-size: 46px; font-weight: 700; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--faint); }
   #k-now .sung { color: var(--accent); }
-  #k-now .singing { color: #fff; text-shadow: 0 0 18px rgba(114,229,194,.8); }
+  #k-now .singing { color: #fff; text-shadow: 0 0 18px color-mix(in srgb, var(--accent) 80%, transparent); }
   #k-next { margin-top: 6px; font-size: 22px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #ended { display: none; height: 108px; padding: 18px; border: 1px solid var(--accent); border-radius: 16px; color: var(--accent); font-size: 18px; margin-top: 18px; }
   canvas { display: block; width: 100%; }
@@ -226,7 +226,7 @@ function draw() {
   for (const s of segs) {
     const a = Math.max(x0, X(s.start)), b = Math.min(x1, X(s.end));
     if (b <= a) continue;
-    gr.fillStyle = s.repeat ? "rgba(138,125,255,.18)" : "rgba(114,229,194,.22)";
+    gr.fillStyle = s.repeat ? "rgba(138,125,255,.18)" : muserColor("--accent", .22);
     gr.fillRect(a, 6, b - a - 2, 24);
     gr.fillStyle = s.repeat ? accent2 : accent;
     const label = `${s.bar}${s.meter[0] !== 4 || s.meter[1] !== 4 ? ` · ${s.meter[0]}/${s.meter[1]}` : ""}${!s.repeat && s.name ? ` · ${s.name}` : ""}`;
@@ -242,7 +242,7 @@ function draw() {
       if (!s.tracks.includes(name)) continue;
       const a = Math.max(x0, X(s.start)), b = Math.min(x1, X(s.end));
       if (b <= a) continue;
-      g.fillStyle = s.repeat ? "rgba(138,125,255,.32)" : "rgba(114,229,194,.45)";
+      g.fillStyle = s.repeat ? "rgba(138,125,255,.32)" : muserColor("--accent", .45);
       g.fillRect(a, y + 5, b - a - 2, rowH - 10);
     }
     g.strokeStyle = line; g.beginPath(); g.moveTo(0, y + rowH - .5); g.lineTo(W, y + rowH - .5); g.stroke();

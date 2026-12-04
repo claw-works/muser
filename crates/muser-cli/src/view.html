@@ -10,7 +10,7 @@
     color-scheme: dark;
     --bg: #080a11; --panel: rgba(18, 22, 35, .88); --line: #262c40; --line-hi: #343c55;
     --text: #f3f5fb; --dim: #8d95aa; --faint: #5c6479; --accent: #72e5c2; --accent-2: #8a7dff;
-    --accent-soft: rgba(114, 229, 194, .12); --warn: #ffc46b; --err: #ff7c8b; --ok: #72e5c2;
+    --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent); --warn: #ffc46b; --err: #ff7c8b; --ok: #72e5c2;
     --radius: 16px; --shadow: 0 22px 70px rgba(0, 0, 0, .28);
   }
   * { box-sizing: border-box; }
@@ -18,8 +18,8 @@
   body {
     min-height: 100vh; margin: 0; color: var(--text);
     font: 14px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif;
-    background: radial-gradient(circle at 12% -10%, rgba(138,125,255,.13), transparent 30rem),
-      radial-gradient(circle at 88% 2%, rgba(114,229,194,.08), transparent 26rem),
+    background: radial-gradient(circle at 12% -10%, color-mix(in srgb, var(--accent-2) 13%, transparent), transparent 30rem),
+      radial-gradient(circle at 88% 2%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 26rem),
       linear-gradient(180deg, #0b0e17 0, var(--bg) 34rem);
   }
   body::before {
@@ -52,14 +52,14 @@
            background: linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.015)); box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
   #tpbar button { display: grid; place-items: center; width: 30px; height: 26px; min-height: 0; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--dim); box-shadow: none; }
   #tpbar button:hover:not(:disabled) { color: var(--text); background: rgba(255,255,255,.06); }
-  #tpbar #play { width: 30px; height: 30px; margin: 0 3px; color: #07130f; background: var(--accent); box-shadow: 0 0 0 3px rgba(114,229,194,.14); }
+  #tpbar #play { width: 30px; height: 30px; margin: 0 3px; color: #07130f; background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
   #tpbar #play:hover:not(:disabled) { background: #8cebcf; color: #07130f; }
-  #tpbar #play[data-playing="1"] { box-shadow: 0 0 0 3px rgba(114,229,194,.28), 0 0 14px rgba(114,229,194,.35); }
+  #tpbar #play[data-playing="1"] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent), 0 0 14px color-mix(in srgb, var(--accent) 35%, transparent); }
   #tpbar #play span { display: none; }
-  #tpbar #loop-btn.on { color: var(--accent); background: rgba(114,229,194,.12); }
+  #tpbar #loop-btn.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
   #tpbar .time { min-width: 112px; white-space: nowrap; margin-left: 6px; padding: 0 4px 0 10px; border-left: 1px solid var(--line); color: var(--text); font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; letter-spacing: 0; }
   /* 工程：名字和几个数，一个小标签 */
-  #song { flex: 0 1 auto; min-width: 0; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 12px; border-radius: 999px; border: 1px solid var(--line-hi, #2b3247); background: rgba(149,136,255,.14); color: var(--dim); font-size: 12px; }
+  #song { flex: 0 1 auto; min-width: 0; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 12px; border-radius: 999px; border: 1px solid var(--line-hi, #2b3247); background: color-mix(in srgb, var(--accent-2) 14%, transparent); color: var(--dim); font-size: 12px; }
   #song #title { display: inline; margin: 0; color: var(--text); font-size: 12px; font-weight: 650; letter-spacing: 0; line-height: inherit; }
   #song .meta { display: inline; max-width: none; margin: 0 0 0 8px; font-size: 12px; }
   #song .meta:empty { display: none; }
@@ -67,8 +67,8 @@
   .brand-mark.logo { background: none; padding: 0; object-fit: contain; }
   .brand-mark {
     width: 34px; height: 34px; display: grid; place-items: center; color: #080c10;
-    background: linear-gradient(145deg, #8a7dff, #72e5c2); border-radius: 10px;
-    box-shadow: 0 8px 26px rgba(114,229,194,.16); font-size: 16px; font-weight: 900;
+    background: linear-gradient(145deg, #8a7dff, var(--accent)); border-radius: 10px;
+    box-shadow: 0 8px 26px color-mix(in srgb, var(--accent) 16%, transparent); font-size: 16px; font-weight: 900;
   }
   .brand-name { font-size: 13px; font-weight: 800; letter-spacing: .08em; }
   .brand-mode { margin-left: 6px; color: var(--dim); font-size: 13px; }
@@ -84,8 +84,8 @@
   .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); box-shadow: 0 0 0 4px rgba(92,100,121,.1); }
   .badge.busy { color: var(--warn); border-color: rgba(255,196,107,.28); }
   .badge.busy::before { background: var(--warn); box-shadow: 0 0 0 4px rgba(255,196,107,.1); animation: pulse 1.5s infinite; }
-  .badge.live { color: var(--ok); border-color: rgba(114,229,194,.25); }
-  .badge.live::before { background: var(--ok); box-shadow: 0 0 0 4px rgba(114,229,194,.1); }
+  .badge.live { color: var(--ok); border-color: color-mix(in srgb, var(--accent) 25%, transparent); }
+  .badge.live::before { background: var(--ok); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 10%, transparent); }
   @keyframes pulse { 50% { opacity: .35; } }
   .project-head { padding: 30px 2px 22px; display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
   .eyebrow { margin: 0 0 5px; color: var(--accent); font-size: 10px; font-weight: 800; letter-spacing: .19em; text-transform: uppercase; }
@@ -118,7 +118,7 @@
   .tp .tp-start, .tp .tp-loop { width: 38px; padding: 0; font-size: 15px; }
   .tp .tp-play { min-width: 104px; padding: 0 14px; color: #07130f; background: var(--accent); border-color: var(--accent); font-weight: 800; }
   .tp .tp-play:hover:not(:disabled) { background: #8cebcf; border-color: #8cebcf; }
-  .tp .tp-loop.on { color: var(--accent); border-color: var(--accent); background: rgba(114,229,194,.12); }
+  .tp .tp-loop.on { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
   .tp button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
   /* 嵌在 studio 里：走带和时间在 studio 顶上 */
   .embedded #tpbar, .embedded #song { display: none; }
@@ -133,7 +133,7 @@
     border: 1px solid var(--line); border-radius: 999px; font: 600 9px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;
     text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums;
   }
-  .loop-range.active { color: var(--accent); border-color: rgba(114,229,194,.28); background: var(--accent-soft); }
+  .loop-range.active { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 28%, transparent); background: var(--accent-soft); }
   #clear-loop {
     width: 22px; min-height: 22px; height: 22px; padding: 0; color: var(--faint); background: transparent;
     border-color: transparent; border-radius: 50%; font-size: 14px; line-height: 1;
@@ -161,18 +161,18 @@
   .channel { position: relative; min-height: 67px; padding: 10px 16px; border-bottom: 1px solid rgba(255,255,255,.055); transition: background .15s; }
   .channel:last-child { border-bottom: 0; }
   .channel:hover { background: rgba(255,255,255,.022); }
-  .channel.bus { background: linear-gradient(90deg,rgba(138,125,255,.07),transparent 45%); }
-  .channel.master { min-height: 72px; background: linear-gradient(90deg,rgba(114,229,194,.08),transparent 55%); }
+  .channel.bus { background: linear-gradient(90deg,color-mix(in srgb, var(--accent-2) 7%, transparent),transparent 45%); }
+  .channel.master { min-height: 72px; background: linear-gradient(90deg,color-mix(in srgb, var(--accent) 8%, transparent),transparent 55%); }
   .channel.changed::before { content: ""; position: absolute; left: 0; top: 13px; bottom: 13px; width: 2px; background: var(--warn); border-radius: 0 4px 4px 0; box-shadow: 0 0 12px rgba(255,196,107,.35); }
   .identity { min-width: 0; display: flex; align-items: center; gap: 11px; }
   .channel-number { width: 24px; height: 24px; flex: 0 0 auto; display: grid; place-items: center; color: var(--faint); background: rgba(255,255,255,.035); border: 1px solid var(--line); border-radius: 7px; font: 700 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace; }
-  .bus .channel-number, .master .channel-number { color: #b8b0ff; border-color: rgba(138,125,255,.28); background: rgba(138,125,255,.08); }
-  .master .channel-number { color: var(--accent); border-color: rgba(114,229,194,.27); background: var(--accent-soft); }
+  .bus .channel-number, .master .channel-number { color: #b8b0ff; border-color: color-mix(in srgb, var(--accent-2) 28%, transparent); background: color-mix(in srgb, var(--accent-2) 8%, transparent); }
+  .master .channel-number { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 27%, transparent); background: var(--accent-soft); }
   .identity-copy { min-width: 0; flex: 1; }
   .channel-name { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--text); font-size: 13px; font-weight: 700; }
   .channel-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .channel-sub { margin-top: 3px; overflow: hidden; color: var(--faint); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-  .pill { padding: 2px 5px; color: #bcb5ff; background: rgba(138,125,255,.09); border: 1px solid rgba(138,125,255,.22); border-radius: 4px; font-size: 8px; font-weight: 800; letter-spacing: .08em; }
+  .pill { padding: 2px 5px; color: #bcb5ff; background: color-mix(in srgb, var(--accent-2) 9%, transparent); border: 1px solid color-mix(in srgb, var(--accent-2) 22%, transparent); border-radius: 4px; font-size: 8px; font-weight: 800; letter-spacing: .08em; }
   .ms { display: flex; gap: 5px; }
   .ms-placeholder { width: 59px; flex: 0 0 59px; }
   .ms button { width: 27px; min-height: 27px; height: 27px; padding: 0; border-radius: 7px; color: var(--faint); font-size: 9px; font-weight: 850; }
@@ -200,7 +200,7 @@
   #fx-panel .fx-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
   .chain .wire { width: 8px; height: 1px; background: #586078; }
   .chain .dest { padding: 2px 6px; color: var(--dim); background: rgba(255,255,255,.025); border: 1px solid #41485e; border-radius: 5px; }
-  .chain .dest.bus { color: #bcb5ff; border-color: rgba(138,125,255,.42); }
+  .chain .dest.bus { color: #bcb5ff; border-color: color-mix(in srgb, var(--accent-2) 42%, transparent); }
   .chain .send { margin-left: 6px; padding: 2px 5px; color: var(--dim); border: 1px dashed #485069; border-radius: 5px; }
   .panel { position: sticky; top: 14px; overflow: hidden; }
   .panel-body { padding: 16px; }
@@ -208,7 +208,7 @@
   .tabs { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--line); }
   .tabs button { min-height: 46px; border: 0; border-radius: 0; background: transparent; color: var(--dim); font-weight: 650; border-bottom: 2px solid transparent; }
   .tabs button:hover { color: var(--text); }
-  .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); background: rgba(114,229,194,.05); }
+  .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); background: color-mix(in srgb, var(--accent) 5%, transparent); }
   .tabs b { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: #07130f; font-size: 11px; }
   .tab-note { margin: 0 0 4px; }
   #rec-row { grid-template-columns: 1fr; }   /* 录音、测延迟两个按钮都占满一行 */
@@ -262,8 +262,8 @@
   }
   .track-summary { min-height: 50px; transition: background .15s; }
   .track-summary:hover { background: rgba(255,255,255,.018); }
-  .track-item.bus .track-summary { background: linear-gradient(90deg,rgba(138,125,255,.065),transparent 48%); }
-  .track-item.master .track-summary { background: linear-gradient(90deg,rgba(114,229,194,.07),transparent 55%); }
+  .track-item.bus .track-summary { background: linear-gradient(90deg,color-mix(in srgb, var(--accent-2) 6.5%, transparent),transparent 48%); }
+  .track-item.master .track-summary { background: linear-gradient(90deg,color-mix(in srgb, var(--accent) 7%, transparent),transparent 55%); }
   .track-identity { min-width: 0; padding: 7px 10px 7px 12px; display: flex; align-items: center; gap: 8px; }
   .track-identity .ms { flex: 0 0 auto; }
   .track-copy { min-width: 0; flex: 1; }
@@ -295,7 +295,7 @@
   .detail-label span { display: block; margin-top: 2px; color: #4e566b; font-weight: 500; letter-spacing: 0; text-transform: none; }
   .common-divider {
     min-height: 42px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between;
-    color: #bcb5ff; background: rgba(138,125,255,.045); border-top: 1px solid rgba(138,125,255,.16);
+    color: #bcb5ff; background: color-mix(in srgb, var(--accent-2) 4.5%, transparent); border-top: 1px solid color-mix(in srgb, var(--accent-2) 16%, transparent);
     border-bottom: 1px solid var(--line); font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase;
   }
   .common-divider small { color: var(--faint); font-size: 9px; font-weight: 500; letter-spacing: 0; text-transform: none; }
@@ -304,10 +304,10 @@
     grid-template-columns: 250px minmax(150px,.8fr) 68px 30px minmax(240px,1.5fr);
     align-items: center; gap: 12px; padding: 7px 16px 7px 0;
     border-bottom: 1px solid rgba(255,255,255,.055);
-    background: linear-gradient(90deg,rgba(138,125,255,.065),transparent 48%);
+    background: linear-gradient(90deg,color-mix(in srgb, var(--accent-2) 6.5%, transparent),transparent 48%);
   }
   .shared-item:last-child { border-bottom: 0; }
-  .shared-item.master { background: linear-gradient(90deg,rgba(114,229,194,.07),transparent 55%); }
+  .shared-item.master { background: linear-gradient(90deg,color-mix(in srgb, var(--accent) 7%, transparent),transparent 55%); }
   .shared-item.changed::before {
     content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px;
     background: var(--warn); border-radius: 0 4px 4px 0; box-shadow: 0 0 12px rgba(255,196,107,.35);
@@ -347,13 +347,11 @@
     background: #10131f; border-left: 1px solid var(--line-hi); box-shadow: -24px 0 60px rgba(0,0,0,.45);
     transform: translateX(105%); transition: transform .22s ease; }
   .drawer.open { transform: none; }
-  /* 正在渲染：盖住乐器与音色列表（播放、推子照常可用，继续听旧音色）。 */
-  /* 换音色、重新渲染的时候挡住整个页面（不只是抽屉）：这时候再点别的轨、别的按钮，改动会和正在换的搅在一起 */
-  .drawer-busy { position: fixed; z-index: 80; inset: 0; cursor: wait; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
-    color: var(--dim); background: rgba(10,12,20,.72); backdrop-filter: blur(2px); font-size: 14px; text-align: center; padding: 0 30px; }
+  /* 正在渲染：抽屉里一行提示，什么都不挡。渲染在后台，正在放的接着放，渲染到哪儿能听到哪儿；这时候再换音色、动别的，按最后一次的来。 */
+  .drawer-busy { display: flex; align-items: center; gap: 8px; margin: 0 18px 8px; padding: 7px 10px; color: var(--warn); font-size: 11px; line-height: 1.35;
+    background: rgba(255,196,107,.07); border: 1px solid rgba(255,196,107,.22); border-radius: 8px; }
   .drawer-busy[hidden] { display: none; }
-  .drawer-busy .spin { width: 30px; height: 30px; }
-  .drawer-busy .spin { width: 22px; height: 22px; border: 2px solid var(--line-hi); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+  .drawer-busy .spin { flex: none; width: 14px; height: 14px; border: 2px solid var(--line-hi); border-top-color: var(--warn); border-radius: 50%; animation: spin .8s linear infinite; }
   .drawer [hidden] { display: none !important; }
   .drawer-head { display: flex; align-items: center; gap: 8px; padding: 16px 18px 6px; }
   .drawer-head h3 { flex: 1; margin: 0; overflow: hidden; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
@@ -384,7 +382,7 @@
   .sound-item.current { background: var(--accent-soft); }
   .preset-list { flex: none; max-height: 52vh; margin-bottom: 14px; }
   .sound-item .badge-load { float: right; margin-left: 8px; padding: 1px 6px; border-radius: 999px; font-size: 9px; border: 1px solid var(--line); color: var(--dim); }
-  .sound-item .badge-load.auto, .sound-item .badge-load.captured { color: var(--accent); border-color: rgba(114,229,194,.35); }
+  .sound-item .badge-load.auto, .sound-item .badge-load.captured { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
   .sound-item.current .name { color: var(--accent); font-weight: 700; }
   .embedded header .brand, .embedded #language { display: none; }
   .embedded header { justify-content: flex-end; height: 40px; border-bottom: 0; margin-bottom: 0; }
@@ -498,10 +496,10 @@
     </section>
   </div>
 </div>
-<div class="drawer-busy" id="sd-busy" hidden><span class="spin"></span><span id="sd-busy-text"></span></div>
 <aside class="drawer" id="sound-drawer" aria-hidden="true">
   <header class="drawer-head"><button id="sd-back" class="ghost" hidden>‹</button><h3 id="sd-title"></h3><button id="sd-close" class="ghost" aria-label="Close">×</button></header>
   <div class="drawer-sub" id="sd-current"></div>
+  <div class="drawer-busy" id="sd-busy" hidden><span class="spin"></span><span id="sd-busy-text"></span></div>
   <div class="drawer-body" id="sd-instruments"></div>
   <div class="drawer-body" id="sd-sfz" hidden>
     <input id="sd-search" type="search" autocomplete="off">
@@ -595,8 +593,8 @@ const I18N = {
     vocalGroup: "Vocal", vocalCount: (a, b) => `Built-in voices · ${a}   Voicebanks on this machine · ${b}`, vocalSearch: "Search (name, folder)…", vocalBuiltin: "built-in voice", vocalBank: "voicebank",
     builtinInstruments: "Built-in instruments", builtinCount: (n) => `muser's own synths, drum kits, keys, strings… · ${n}`,
     builtinSearch: "Search (name, family such as drums / poly / strings, description)…",
-    soundBusy: "Loading the new sound and re-rendering… what is playing keeps playing and switches over when it's ready",
-    soundBusyPct: (p) => `Re-rendering ${p}%… playback switches to the new sound at the same spot`,
+    soundBusy: "Loading the new sound and re-rendering in the background… keep playing and editing",
+    soundBusyPct: (p) => `Re-rendering in the background, ${p}%… what is rendered can already be heard`,
     soundGroupSfz: "SFZ (built-in sampler, MUSER_SFZ_PATH)", soundGroupPlugin: "Instrument plugins (pick the sound in the plugin window)", soundScanning: "Scanning plugins…", soundNoPlugins: "No SFZ files (set MUSER_SFZ_PATH) or VST3 / CLAP instrument plugins found",
     soundCurrent: (i) => `Current: ${i}`, soundEditing: "Window open — pick and tweak the sound in the plugin's own browser; play its keyboard or audition this track. Done saves it to My sounds.",
     soundSynced: (time) => `Synced to the project at ${time}; re-rendering`, soundNotYet: "No changes yet",
@@ -667,8 +665,8 @@ const I18N = {
     vocalGroup: "人声", vocalCount: (a, b) => `内置歌声 ${a} 个 · 本机音库 ${b} 个`, vocalSearch: "搜索（名字、文件夹）…", vocalBuiltin: "内置歌声", vocalBank: "本机音库",
     builtinInstruments: "内置乐器", builtinCount: (n) => `muser 自带的合成器、鼓组、键盘、弦乐… · ${n} 个`,
     builtinSearch: "搜索（名字、类别如 drums / poly / strings、说明）…",
-    soundBusy: "正在载入新音色并重新渲染……正在放的会接着放，好了自动换上",
-    soundBusyPct: (p) => `正在重新渲染 ${p}%……好了在同一位置换成新音色`,
+    soundBusy: "正在后台载入新音色并重新渲染……可以接着听、接着改",
+    soundBusyPct: (p) => `正在后台重新渲染 ${p}%……渲染到的地方已经能听`,
     soundGroupSfz: "SFZ（内置采样器，MUSER_SFZ_PATH）", soundGroupPlugin: "乐器插件（在插件窗口里选音色）", soundScanning: "正在扫描插件…", soundNoPlugins: "没有找到 SFZ（设置 MUSER_SFZ_PATH）或 VST3 / CLAP 乐器插件",
     soundCurrent: (i) => `现在：${i}`, soundEditing: "窗口已打开：在插件自己的浏览器里选音色、调参数；可以在它的键盘上弹，或试听这条轨。点完成存进我的音色。",
     soundSynced: (time) => `${time} 已同步到工程，正在重新渲染`, soundNotYet: "还没有改动",
@@ -983,11 +981,9 @@ async function poll1() {
   }
   return s;
 }
-// 渲染进行中时锁住抽屉里会再触发渲染的操作（乐器卡片、SFZ 列表）；插件编辑页不锁（同步本身就会触发渲染）。
-// 挡着的时候按键也不算（空格、快捷键、Esc 关抽屉都不行），等换好
-document.addEventListener("keydown", (e) => { if (!$("sd-busy").hidden) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+// 渲染进行中：抽屉里显示一行进度，不挡页面（以前整页盖住、按键也不算，换一个音色要干等到渲染完）。
 function drawerBusy(s) {
-  const busy = !!(s && (s.rendering || s.progress < 1)) && $("sound-drawer").classList.contains("open") && ($("sd-plugin").hidden || $("sd-live").hidden);
+  const busy = !!(s && (s.rendering || s.progress < 1)) && $("sound-drawer").classList.contains("open");
   $("sd-busy").hidden = !busy;
   if (busy) $("sd-busy-text").textContent = s.progress < 1 ? t("soundBusyPct", Math.floor(s.progress * 100)) : t("soundBusy");
 }
@@ -1111,7 +1107,7 @@ function renderSfz() {
         soundTrack.instrument = p.spec; soundTrack.label = null;
         $("sd-current").textContent = t("soundCurrent", shortInstrument(p.spec));
         banner(t("soundUsed", p.name), "info"); renderSfz();
-        drawerBusy({ rendering: true, progress: 1 }); // 文件监视还没触发重新渲染前就先锁上
+        drawerBusy({ rendering: true, progress: 1 }); // 文件监视还没触发重新渲染前就先显示上
       } catch (_) {}
     };
     box.appendChild(b);
@@ -1590,13 +1586,13 @@ function renderFlow() {
   // 节点
   for (const [nodeIndex, n] of all.entries()) {
     const g = el("g", { opacity: n.muted ? 0.45 : 1 }, svg);
-    const stroke = n.kind === "track" ? "#343c55" : n.kind === "master" ? "#72e5c2" : "#8a7dff";
+    const stroke = n.kind === "track" ? "#343c55" : n.kind === "master" ? muserColor("--accent") : "#8a7dff";
     el("rect", { x: n.x, y: n.y, width: n.w, height: n.h, rx: 7, fill: "#171b29", stroke, "stroke-width": n.kind === "master" ? 2 : 1 }, g);
     const clipId = `flow-node-label-${nodeIndex}`;
     const clip = el("clipPath", { id: clipId }, defs);
     el("rect", { x: n.x + 7, y: n.y + 2, width: Math.max(1, n.w - 14), height: 19 }, clip);
     const label = el("text", {
-      x: n.x + 8, y: n.y + 16, fill: n.kind === "track" ? "#f3f5fb" : n.kind === "master" ? "#72e5c2" : "#bcb5ff",
+      x: n.x + 8, y: n.y + 16, fill: n.kind === "track" ? "#f3f5fb" : n.kind === "master" ? muserColor("--accent") : "#bcb5ff",
       "font-size": 12, "font-weight": 650, "font-family": flowFontFamily, "clip-path": `url(#${clipId})`,
     }, g);
     label.textContent = fitText(n.displayName, n.w - 16, nodeFont);
@@ -1911,7 +1907,7 @@ function drawTimeline() {
   // 段落（form）：交替的底色与名字。
   for (const [i, sec] of (data.sections || []).entries()) {
     const sx = x(sec.start), sw = x(sec.start + sec.length) - sx;
-    g.fillStyle = i % 2 ? "rgba(138,125,255,.06)" : "rgba(114,229,194,.05)"; g.fillRect(sx, rulerH, sw, H - rulerH);
+    g.fillStyle = i % 2 ? "rgba(138,125,255,.06)" : muserColor("--accent", .05); g.fillRect(sx, rulerH, sw, H - rulerH);
     g.fillStyle = "rgba(255,255,255,.18)"; g.fillRect(sx, rulerH, 1, H - rulerH);
     if (sw > 30) {
       g.save(); g.beginPath(); g.rect(sx, rulerH, sw - 2, H - rulerH); g.clip();
@@ -1921,7 +1917,7 @@ function drawTimeline() {
   }
   const mid = rulerH + (H - rulerH) / 2, pk = data.peaks;
   const wave = g.createLinearGradient(0, 0, W, 0);
-  wave.addColorStop(0, "rgba(114,229,194,.45)"); wave.addColorStop(.65, "rgba(138,125,255,.72)"); wave.addColorStop(1, "rgba(114,229,194,.55)");
+  wave.addColorStop(0, muserColor("--accent", .45)); wave.addColorStop(.65, "rgba(138,125,255,.72)"); wave.addColorStop(1, muserColor("--accent", .55));
   g.fillStyle = wave;
   for (let px = 0; px < W; px++) {
     const p = pk[Math.floor(px / W * pk.length)] || 0;
@@ -2011,10 +2007,10 @@ function drawTrackLanes() {
 function drawLoopRange(g, width, height, showLabel) {
   if (!hasLoopRange() || total <= 0) return;
   const x0 = loopStart / total * width, x1 = loopEnd / total * width;
-  g.fillStyle = "rgba(114,229,194,.09)"; g.fillRect(x0, 0, Math.max(1, x1 - x0), height);
-  g.fillStyle = "rgba(114,229,194,.8)"; g.fillRect(x0, 0, 1.5, height); g.fillRect(x1 - 1.5, 0, 1.5, height);
+  g.fillStyle = muserColor("--accent", .09); g.fillRect(x0, 0, Math.max(1, x1 - x0), height);
+  g.fillStyle = muserColor("--accent", .8); g.fillRect(x0, 0, 1.5, height); g.fillRect(x1 - 1.5, 0, 1.5, height);
   if (!showLabel) return;
-  g.fillStyle = "rgba(114,229,194,.24)"; g.fillRect(x0, 0, Math.max(1, x1 - x0), 20);
+  g.fillStyle = muserColor("--accent", .24); g.fillRect(x0, 0, Math.max(1, x1 - x0), 20);
   g.fillStyle = "#9af0d6"; g.font = "700 8px system-ui"; g.textBaseline = "middle";
   if (x1 - x0 > 34) g.fillText("LOOP", x0 + 5, 10);
   g.beginPath(); g.moveTo(x0, 0); g.lineTo(x0 + 7, 0); g.lineTo(x0, 7); g.closePath(); g.fill();

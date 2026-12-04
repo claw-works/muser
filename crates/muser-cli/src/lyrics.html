@@ -17,19 +17,19 @@
     font: 13px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif; }
   header { display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   header b { letter-spacing: .08em; }
-  #song { font-weight: 650; padding: 2px 12px; border-radius: 999px; background: rgba(149,136,255,.14); border: 1px solid rgba(149,136,255,.35); }
+  #song { font-weight: 650; padding: 2px 12px; border-radius: 999px; background: color-mix(in srgb, var(--accent-2) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent-2) 35%, transparent); }
   .grow { flex: 1; }
   button, select { font: inherit; color: var(--text); min-height: 30px; padding: 0 11px; background: #171b29; border: 1px solid var(--line-hi); border-radius: 8px; cursor: pointer; }
   button:hover:not(:disabled) { border-color: #5b647d; background: #1d2233; }
   button.primary { color: #07130f; border-color: var(--accent); background: var(--accent); font-weight: 700; }
-  button.on { border-color: var(--accent-2); background: rgba(149,136,255,.25); }
+  button.on { border-color: var(--accent-2); background: color-mix(in srgb, var(--accent-2) 25%, transparent); }
   /* 走带：三个页面（混音、歌词编辑、乐句）一个样——回到开头、播放 / 暂停、循环，快捷键 Home、空格、L */
   .tp { display: inline-flex; align-items: center; gap: 8px; }
   .tp button { height: 38px; min-height: 38px; border-radius: 11px; }
   .tp .tp-start, .tp .tp-loop { width: 38px; padding: 0; font-size: 15px; }
   .tp .tp-play { min-width: 104px; padding: 0 14px; color: #07130f; background: var(--accent); border-color: var(--accent); font-weight: 800; }
   .tp .tp-play:hover:not(:disabled) { background: #8cebcf; border-color: #8cebcf; }
-  .tp .tp-loop.on { color: var(--accent); border-color: var(--accent); background: rgba(114,229,194,.12); }
+  .tp .tp-loop.on { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
   .tp button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; } #play-icon { display: inline-flex; }
   .embedded .tp { display: none; }
   button:disabled { opacity: .4; cursor: not-allowed; }
@@ -438,7 +438,7 @@ function draw() {
   // 标尺
   let g = $("ruler").getContext("2d"); g.clearRect(0, 0, W, 26); g.font = "11px sans-serif"; g.fillStyle = "#929aae";
   for (let b = Math.floor(scroll / bpb) * bpb; X(b) < W; b += bpb) { if (X(b) >= GUT - 1) { g.fillRect(X(b), 14, 1, 12); g.fillText(String(Math.round(b / bpb) + 1), X(b) + 4, 12); } }
-  g.fillStyle = "#72e5c2"; g.fillRect(X(playhead) - 1, 0, 2, 26);
+  g.fillStyle = muserColor("--accent"); g.fillRect(X(playhead) - 1, 0, 2, 26);
   // 卷帘
   g = $("roll").getContext("2d"); const H = (hi - lo + 1) * ROW; g.clearRect(0, 0, W, H);
   for (let p = lo; p <= hi; p++) {
@@ -446,7 +446,7 @@ function draw() {
     g.fillStyle = black ? "#0b0e17" : "#10131e"; g.fillRect(GUT, Y(p), W, ROW - 1);
     // 左边是一排琴键（按下去能听到这个音高）：白键通栏，黑键短一截；正在按的那个键、选中的音符所在的键亮起来
     const ebony = [1, 3, 6, 8, 10].includes((p % 12 + 12) % 12), down = keyDown === p, lit = litKeys.has(p);
-    g.fillStyle = down ? "#72e5c2" : lit ? "#bfeede" : "#d9dde8"; g.fillRect(0, Y(p), GUT - 1, ROW);
+    g.fillStyle = down ? muserColor("--accent") : lit ? "#bfeede" : "#d9dde8"; g.fillRect(0, Y(p), GUT - 1, ROW);
     if (ebony) { g.fillStyle = down ? "#2f9c7f" : lit ? "#2b5a4e" : "#181b26"; g.fillRect(0, Y(p) + 1, Math.round((GUT - 1) * 0.62), ROW - 2); }
     // 两个白键挨着的地方（E–F、B–C）画一条缝
     else if (![1, 3, 6, 8, 10].includes(((p + 1) % 12 + 12) % 12)) { g.fillStyle = "#8a90a3"; g.fillRect(0, Y(p), GUT - 1, 1); }
@@ -467,7 +467,7 @@ function draw() {
       const on = !ghost && sel.has(i);
       g.globalAlpha = ghost ? 0.28 : 1;
       if (part === "box") {
-        g.fillStyle = ghost ? "#9588ff" : on ? "#ffc46b" : "#72e5c2";
+        g.fillStyle = ghost ? "#9588ff" : on ? "#ffc46b" : muserColor("--accent");
         g.beginPath(); g.roundRect(Math.max(x, GUT), y + 1, w - Math.max(0, GUT - x), ROW - 3, 4); g.fill();
       }
       if (part === "box" && !ghost && tr._missing && isSung(n) && tr._missing.has(n.lyric)) { g.strokeStyle = "#ff5d73"; g.lineWidth = 2; g.beginPath(); g.roundRect(Math.max(x, GUT) + 1, y + 2, w - Math.max(0, GUT - x) - 2, ROW - 5, 4); g.stroke(); }
@@ -476,7 +476,7 @@ function draw() {
         g.fillStyle = wrong ? "#b3122a" : "#07130f"; const held = n.lyric === "+", zi = held ? "" : n._zi, py = held ? "～" : (n.lyric || "");
         if (held) {                       // 接着唱前面那个字：和它连一条线
           const all = tr.notes, k = all.indexOf(n), p = all[k - 1];
-          if (p) { g.strokeStyle = "#72e5c2"; g.lineWidth = 2; g.beginPath(); g.moveTo(X(p.start + p.length) - 1, Y(p.pitch) + ROW / 2); g.lineTo(x + 1, y + ROW / 2); g.stroke(); }
+          if (p) { g.strokeStyle = muserColor("--accent"); g.lineWidth = 2; g.beginPath(); g.moveTo(X(p.start + p.length) - 1, Y(p.pitch) + ROW / 2); g.lineTo(x + 1, y + ROW / 2); g.stroke(); }
         }
         if (zi) { g.font = "600 13px sans-serif"; g.fillText(zi, x + 4, y + 13); if (w > 30 + py.length * 5.5) { g.font = "9.5px ui-monospace, monospace"; g.fillText(py, x + 20, y + 12.5); } }
         else { g.font = "10.5px ui-monospace, monospace"; g.fillText(py, x + 4, y + 12.5); }
@@ -500,19 +500,19 @@ function draw() {
   drawTrack(state.tracks[cur], false, "box");
   if (showPitch) drawPitch(g, state.tracks[cur], W);
   drawTrack(state.tracks[cur], false, "label");
-  g.fillStyle = "#72e5c2"; g.fillRect(X(playhead) - 1, 0, 2, H);
+  g.fillStyle = muserColor("--accent"); g.fillRect(X(playhead) - 1, 0, 2, H);
   g.fillStyle = "#070910"; g.fillRect(GUT - 1, 0, 1, H);
   // 下面那一条：力度，或者每个音符范围里的弯音 / 强弱曲线
   g = $("vel").getContext("2d"); const VH = 78; g.clearRect(0, 0, W, VH); g.fillStyle = "#0c0f18"; g.fillRect(GUT, 0, W, VH);
   if (lane === "vel") {
-    notes().forEach((n, i) => { const x = X(n.start); if (x < GUT || x > W) return; const h = (n.velocity ?? 0.8) * (VH - 8); g.fillStyle = sel.has(i) ? "#ffc46b" : "#72e5c2"; g.fillRect(x, VH - h, Math.min(9, Math.max(3, n.length * pxBeat - 2)), h); });
+    notes().forEach((n, i) => { const x = X(n.start); if (x < GUT || x > W) return; const h = (n.velocity ?? 0.8) * (VH - 8); g.fillStyle = sel.has(i) ? "#ffc46b" : muserColor("--accent"); g.fillRect(x, VH - h, Math.min(9, Math.max(3, n.length * pxBeat - 2)), h); });
   } else {
     const zero = laneY(0); g.fillStyle = "#272d40"; g.fillRect(GUT, zero, W, 1);
     g.fillStyle = "#60687c"; g.font = "10px ui-monospace, monospace"; g.fillText(lane === "bend" ? "+2" : "+4", 6, 12); g.fillText(lane === "bend" ? "−2" : "−24", 6, VH - 4); g.fillText("0", 6, zero + 4);
     notes().forEach((n, i) => {
       const x0 = X(n.start), x1 = X(n.start + n.length); if (x1 < GUT || x0 > W) return;
-      g.fillStyle = sel.has(i) ? "rgba(255,196,107,.10)" : "rgba(114,229,194,.06)"; g.fillRect(Math.max(GUT, x0), 0, x1 - Math.max(GUT, x0) - 1, VH);
-      const pts = n[lane], has = pts && pts.length; g.strokeStyle = has ? (sel.has(i) ? "#ffc46b" : "#72e5c2") : "#394158"; g.lineWidth = has ? 2 : 1; g.beginPath();
+      g.fillStyle = sel.has(i) ? "rgba(255,196,107,.10)" : muserColor("--accent", .06); g.fillRect(Math.max(GUT, x0), 0, x1 - Math.max(GUT, x0) - 1, VH);
+      const pts = n[lane], has = pts && pts.length; g.strokeStyle = has ? (sel.has(i) ? "#ffc46b" : muserColor("--accent")) : "#394158"; g.lineWidth = has ? 2 : 1; g.beginPath();
       if (has) { g.moveTo(x0, laneY(pts[0][1])); pts.forEach(([b, v]) => g.lineTo(X(n.start + b), laneY(v))); g.lineTo(x1, laneY(pts[pts.length - 1][1])); }
       else { g.moveTo(x0, zero); g.lineTo(x1, zero); }
       g.stroke();

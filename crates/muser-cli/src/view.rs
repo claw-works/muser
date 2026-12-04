@@ -1962,7 +1962,7 @@ fn handle(shared: &Arc<Shared>, mut req: tiny_http::Request, port: u16) {
     let path = url.split('?').next().unwrap_or("").to_string();
     match (req.method(), path.as_str()) {
         (Method::Get, "/") => {
-            let r = tiny_http::Response::from_string(PAGE)
+            let r = tiny_http::Response::from_string(crate::web::themed(PAGE))
                 .with_header(header("Content-Type", "text/html; charset=utf-8"))
                 .with_header(header("Cache-Control", "no-store"));
             let _ = req.respond(r);

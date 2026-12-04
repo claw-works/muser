@@ -16,12 +16,12 @@
   body {
     margin: 0; color: var(--text); min-height: 100vh; background: var(--bg);
     font: 14px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif;
-    background: radial-gradient(circle at 10% -10%, rgba(149,136,255,.15), transparent 32rem), radial-gradient(circle at 90% 0, rgba(114,229,194,.09), transparent 28rem), var(--bg);
+    background: radial-gradient(circle at 10% -10%, color-mix(in srgb, var(--accent-2) 15%, transparent), transparent 32rem), radial-gradient(circle at 90% 0, color-mix(in srgb, var(--accent) 9%, transparent), transparent 28rem), var(--bg);
   }
   header { display: flex; align-items: center; gap: 16px; padding: 14px 22px; border-bottom: 1px solid var(--line); }
   header b { letter-spacing: .08em; }
   header .grow { flex: 1; }
-  #song { font-weight: 650; padding: 3px 12px; border-radius: 999px; background: rgba(149,136,255,.14); border: 1px solid rgba(149,136,255,.35); }
+  #song { font-weight: 650; padding: 3px 12px; border-radius: 999px; background: color-mix(in srgb, var(--accent-2) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent-2) 35%, transparent); }
   #song:empty { display: none; }
   #romaji { display: inline-block; font-size: 22px; color: var(--dim); vertical-align: middle; margin-left: 14px; font-family: ui-monospace, monospace; }
   #style { display: inline-block; font-size: 20px; font-weight: 700; vertical-align: middle; margin-left: 14px; padding: 2px 14px; border-radius: 999px; color: #07130f; background: var(--warn); }
@@ -39,14 +39,14 @@
   .muted { color: var(--dim); } .small { font-size: 12px; }
   #list { display: flex; flex-wrap: wrap; gap: 5px; max-height: calc(100vh - 330px); overflow: auto; padding-right: 4px; }
   #list span { padding: 2px 8px; border-radius: 7px; border: 1px solid var(--line); color: var(--dim); cursor: pointer; font: 12px ui-monospace, monospace; }
-  #list span.done { color: var(--accent); border-color: rgba(114,229,194,.4); background: rgba(114,229,194,.07); }
+  #list span.done { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
   #list span.cur { outline: 2px solid var(--accent-2); color: var(--text); }
   #bar { height: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; margin: 8px 0 12px; }
   #bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent-2), var(--accent)); transition: width .3s; }
   #stage { text-align: center; padding: 26px 18px 20px; }
   #phrase { min-height: 58px; font-size: 40px; letter-spacing: .12em; color: var(--faint); margin-bottom: 4px; }
   #phrase span { padding: 0 2px; border-radius: 8px; }
-  #phrase span.cur { color: #fff; background: rgba(149,136,255,.35); }
+  #phrase span.cur { color: #fff; background: color-mix(in srgb, var(--accent-2) 35%, transparent); }
   #phrase span.same { color: var(--accent-2); }
   #find { width: 100%; box-sizing: border-box; margin: 0 0 10px; font: inherit; color: var(--text); min-height: 32px; padding: 0 10px; background: #171b29; border: 1px solid var(--line-hi); border-radius: 9px; }
   #list span.hide { display: none; }
@@ -58,7 +58,7 @@
   #grow[hidden] { display: none; }
   #grow span { padding: 3px 12px; border-radius: 999px; border: 1px solid var(--line-hi); font: 600 16px ui-monospace, monospace; color: var(--dim); }
   #grow span b { font: 700 26px system-ui, sans-serif; margin-right: 6px; }
-  #grow span.cur { border-color: var(--accent-2); color: #fff; background: rgba(149,136,255,.3); }
+  #grow span.cur { border-color: var(--accent-2); color: #fff; background: color-mix(in srgb, var(--accent-2) 30%, transparent); }
   #grow span.ok { border-color: var(--accent); color: var(--accent); } #grow span.no { border-color: var(--err); color: var(--err); }
   #beats { display: flex; justify-content: center; gap: 12px; margin: 18px 0 6px; }
   #beats i { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--line-hi); display: grid; place-items: center; font-style: normal; color: var(--faint); font-weight: 700; transition: all .08s; }
@@ -585,7 +585,7 @@ function drawWave(x, take) {
   const c = $("wave"), g = c.getContext("2d"), W = c.width, H = c.height;
   g.clearRect(0, 0, W, H);
   if (!x) return;
-  g.strokeStyle = "#72e5c2"; g.beginPath();
+  g.strokeStyle = muserColor("--accent"); g.beginPath();
   const step = x.length / W;
   for (let i = 0; i < W; i++) { let lo = 1, hi = -1; for (let j = Math.floor(i * step); j < (i + 1) * step; j++) { lo = Math.min(lo, x[j]); hi = Math.max(hi, x[j]); } g.moveTo(i, H / 2 - hi * H / 2); g.lineTo(i, H / 2 - lo * H / 2 + 1); }
   g.stroke();

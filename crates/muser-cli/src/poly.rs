@@ -163,7 +163,7 @@ fn handle(mut req: tiny_http::Request, port: u16, sample_rate: u32) {
     let err = |req: tiny_http::Request, e: String| respond_json(req, 400, &json!({ "error": e }));
     match (req.method(), path.as_str()) {
         (Method::Get, "/") => {
-            let r = tiny_http::Response::from_string(PAGE)
+            let r = tiny_http::Response::from_string(crate::web::themed(PAGE))
                 .with_header(header("Content-Type", "text/html; charset=utf-8"))
                 .with_header(header("Cache-Control", "no-store"));
             let _ = req.respond(r);

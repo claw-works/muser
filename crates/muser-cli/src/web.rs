@@ -82,3 +82,107 @@ pub(crate) fn open_browser(url: &str) {
         eprintln!("[muser] cannot open a browser ({opener}: {e}); open {url} manually");
     }
 }
+
+// —— 主题 ——
+//
+// 各个页面的颜色都走同一套变量（--bg --panel --line --text --dim --faint --accent --accent-2 …）。主题是这套变量的另一组值，
+// 页面发出去的时候接在页面自己的样式后面（[`themed`]）；选了哪个记在用户配置目录的 `theme` 文件里（各页面是各自的端口，
+// 浏览器里记的东西彼此看不见，所以记在这边）。配置目录里的 `theme.css` 是用户自己的，接在最后，什么都能盖。
+// 这是第一档：页面骨架的颜色（背景、面板、线、文字、强调色）跟着换；画布里按轨分的颜色、少数写死的颜色不动。
+
+/// 内置的主题：(名字, 显示的名字, 变量)。第一个是页面自己的颜色，什么都不盖。
+pub(crate) const THEMES: &[(&str, &str, &str)] = &[
+    ("midnight", "Midnight", ""),
+    (
+        "graphite",
+        "Graphite",
+        "--bg:#0b0b0d;--panel:rgba(24,24,27,.92);--panel-2:#111114;--surface:#17171b;--line:#2a2a30;--line-hi:#3d3d46;--text:#f2f2f4;--dim:#9c9ca6;--faint:#686871;--accent:#9ecbff;--accent-2:#c3a6ff;",
+    ),
+    (
+        "ocean",
+        "Ocean",
+        "--bg:#06101a;--panel:rgba(12,26,40,.92);--panel-2:#0a1622;--surface:#0e1d2c;--line:#1d3247;--line-hi:#2b4864;--text:#eef6ff;--dim:#8aa3ba;--faint:#58708a;--accent:#5cc8ff;--accent-2:#7f95ff;",
+    ),
+    (
+        "ember",
+        "Ember",
+        "--bg:#120b08;--panel:rgba(34,23,18,.92);--panel-2:#180f0b;--surface:#20150f;--line:#3a2a22;--line-hi:#553c2f;--text:#fbf3ee;--dim:#b39c90;--faint:#7c665b;--accent:#ff9d5c;--accent-2:#ffcf6b;",
+    ),
+    (
+        "forest",
+        "Forest",
+        "--bg:#08110c;--panel:rgba(16,30,22,.92);--panel-2:#0b1710;--surface:#102016;--line:#213a2b;--line-hi:#31543f;--text:#f0f8f2;--dim:#8fab99;--faint:#5d7868;--accent:#8fe07a;--accent-2:#d6e36b;",
+    ),
+    (
+        "rose",
+        "Rose",
+        "--bg:#120911;--panel:rgba(32,18,30,.92);--panel-2:#180c16;--surface:#20111e;--line:#3a2338;--line-hi:#553351;--text:#fbf0f8;--dim:#b394ad;--faint:#7c6078;--accent:#ff7eb6;--accent-2:#b28cff;",
+    ),
+];
+
+fn theme_file() -> std::path::PathBuf {
+    muser_engine::profile::config_dir().join("theme")
+}
+
+/// 现在选的主题（没选过、文件里写的不认识：第一个）。
+pub(crate) fn theme_name() -> String {
+    let name = std::fs::read_to_string(theme_file()).unwrap_or_default();
+    let name = name.trim();
+    THEMES.iter().find(|t| t.0 == name).unwrap_or(&THEMES[0]).0.to_string()
+}
+
+pub(crate) fn set_theme(name: &str) -> Result<(), String> {
+    let theme = THEMES
+        .iter()
+        .find(|t| t.0 == name)
+        .ok_or_else(|| format!("no such theme: {name} (there are: {})", THEMES.iter().map(|t| t.0).collect::<Vec<_>>().join(", ")))?;
+    let file = theme_file();
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(&file, theme.0).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+/// 现在这个主题的样式：变量，加上用户自己的 `theme.css`（有的话）。
+pub(crate) fn theme_css() -> String {
+    let name = theme_name();
+    let vars = THEMES.iter().find(|t| t.0 == name).map_or("", |t| t.2);
+    let mut css = if vars.is_empty() { String::new() } else { format!(":root{{{vars}}}") };
+    if let Ok(own) = std::fs::read_to_string(muser_engine::profile::config_dir().join("theme.css")) {
+        // 嵌在页面里的 <style> 里：不让它提前把标签关掉
+        css.push('\n');
+        css.push_str(&own.replace("</", "<\\/"));
+    }
+    css
+}
+
+/// 页面发出去之前接上主题：样式放在 `<head>` 的最后（盖过页面自己的变量），外面（muser studio）换了主题时发消息过来，就地换掉。
+/// `muserColor("--accent", 0.3)` 给画布用（画布不认 CSS 变量）：读现在的变量，带上透明度。
+pub(crate) fn themed(page: &str) -> String {
+    let add = format!(
+        r#"<style id="muser-theme">{}</style>
+<script>
+(() => {{
+  let cache = {{}};
+  window.muserColor = (name, alpha) => {{
+    const key = name + "/" + alpha; if (cache[key]) return cache[key];
+    const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    let out = v;
+    if (alpha !== undefined) {{
+      const m = /^#([0-9a-f]{{3}}|[0-9a-f]{{6}})$/i.exec(v);
+      if (m) {{ const h = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1]; out = `rgba(${{parseInt(h.slice(0, 2), 16)}},${{parseInt(h.slice(2, 4), 16)}},${{parseInt(h.slice(4, 6), 16)}},${{alpha}})`; }}
+    }}
+    return (cache[key] = out);
+  }};
+  window.addEventListener("message", (e) => {{
+    if (e.source !== window.parent || !e.data || typeof e.data.muserTheme !== "string") return;
+    document.getElementById("muser-theme").textContent = e.data.muserTheme; cache = {{}};
+    window.dispatchEvent(new Event("resize"));   // 画布重画一遍
+  }});
+}})();
+</script>
+</head>"#,
+        theme_css()
+    );
+    page.replacen("</head>", &add, 1)
+}

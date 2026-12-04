@@ -631,6 +631,9 @@ impl Processor<f32> for PitchShift {
             (self.grain, self.want) = (asked, asked);
         }
         let mix = self.mix as f32;
+        // 没在移（不到 5 音分）的时候出原来的声音：读头停着不动时出来的是晚了几十毫秒的声音，两个读头叠着还有梳状的染色
+        //（量过：0 半音、全湿，噪声的频响起伏 4 dB）。whammy 平时停在 0，踩下去才移。
+        let amount = ((self.semitones + self.cents / 100.0).abs() / 0.05).min(1.0) as f32;
         let channels = buffer.num_channels().min(self.lines.len());
         let hop = (0.01 * self.sr) as usize;
         let follow = 1.0 - (-1.0 / (0.03 * self.sr)).exp();
@@ -667,7 +670,7 @@ impl Processor<f32> for PitchShift {
                     let v = self.lines[c][k] * (1.0 - frac) + self.lines[c][(k + n - 1) % n] * frac;
                     wet += v * (0.5 - 0.5 * (std::f64::consts::TAU * head).cos()) as f32;
                 }
-                buffer.channel_mut(c)[i] = x * (1.0 - mix) + wet * mix;
+                buffer.channel_mut(c)[i] = x * (1.0 - mix * amount) + wet * mix * amount;
             }
             self.at = (self.at + 1) % n;
         }
