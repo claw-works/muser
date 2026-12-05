@@ -14,7 +14,7 @@ and grid, loop and drummer loop within that length.
   and accidentals last for the rest of the bar.
 - `L:` unit note length (default 1/8): `A2` double, `A/2` half, `A3/2`; rest `z`, whole-bar rest `Z` (`Z4`).
 - Chord `[CEG]2`, tie `A2-A`, dotted `A>B`, triplet `(3ABc`, repeat `|: ... :|`, first and second endings `[1 ... :|[2 ...`.
-- Velocity `!p!` `!mf!` `!f!` (this velocity is used from then on), accent `!>!`, staccato `.A`. Chord symbols `"Am"` and grace notes `{g}` are ignored.
+- Velocity `!p!` `!mf!` `!f!` (this velocity is used from then on), accent `!>!`, staccato `.A`. Grace notes `{g}A2` (several: `{ga}`), mordents `!uppermordent!` / `P` and `!mordent!` / `M`, a fermata `!fermata!` / `H` (see "Pitch cheat sheet" in SKILLS.md for what they do). Chord symbols `"Am"` are ignored.
 - One voice per clip; the other voices of the harmony (bass, chords) go in the clips of other tracks.
 - Lyrics: the `w:` line matches the notes in order (spaces or `-` separate syllables, `*` skips a note, `_` extends the previous syllable), and `choir.*` instruments will sing them, see [instruments/choir.md](instruments/choir.md).
 - Mistakes report the location, such as `tracks[0].clips[0].abc: line 2, column 5: chord [ is not closed`.

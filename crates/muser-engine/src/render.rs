@@ -257,6 +257,10 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
     for (ci, clip) in track.clips.iter().enumerate() {
         // notes 加上 abc、grid、drummer 展开的音符（工程校验时已检查过写法）。
         let mut all = crate::clip_notes(project, ti, ci).unwrap_or_default();
+        // 倚音、波音：展开成音符（按那个音所在处的速度；长短是按秒定的）。
+        if all.iter().any(|n| !n.grace.is_empty() || n.mordent != 0) {
+            all = crate::chinese::ornaments(&all, |beat| tm.bpm_at(clip.start.0 + beat) / 60.0, clip.start.0 <= 0.0, singer, held);
+        }
         // 内置歌声唱日语：假名（设了 `"language": "japanese"` 的话罗马字也算）先拆成一拍一拍（见 crate::japanese）。
         let language = match track.instrument_params.get("language") {
             Some(serde_json::Value::String(s)) => {

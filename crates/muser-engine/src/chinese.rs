@@ -293,6 +293,113 @@ pub(crate) fn expand_trills(notes: &[muser_core::Note], bps: f64, one_bow: bool)
     out
 }
 
+/// 一个倚音多长、波音里每一下多长（秒）。按秒定，不跟速度走：很慢的曲子里倚音也是一带而过。
+/// 70 毫秒是演奏里短倚音通常的长短（五十到一百毫秒之间），不是从哪段录音量的。
+const GRACE_SECONDS: f64 = 0.07;
+const MORDENT_SECONDS: f64 = 0.07;
+/// 唱的慢一些：嗓子从一个音到另一个音要滑过去（连唱的滑音 0.07–0.09 秒），70 毫秒走不到——量过，上方全音的波音只到了三分之一，
+/// 高四度的倚音只到了一半。110 / 120 毫秒时能到。
+const SUNG_GRACE_SECONDS: f64 = 0.11;
+const SUNG_MORDENT_SECONDS: f64 = 0.12;
+
+/// 倚音（`grace`）、波音（`mordent`）展开成音符。`bps_at`：这个 clip 里第几拍处每秒几拍；`at_zero`：这个 clip 是不是从整首的开头起
+///（开头的倚音没处借时间）。`sung`：歌声——倚音、波音都是同一个字里的音（后面的音歌词是 `+`）。
+/// `one_bow`：拖长音的乐器——波音写成这一个音上的弯音（不重新起音），倚音和主音叠一点（连过去）。
+///
+/// 倚音落在拍子前面，时间从前一个音的尾巴上借（正好接着它的那个音缩短）；主音还在拍子上。借不到（整首的开头、
+/// clip 里往前超过一拍）就落在拍子上，主音让出那一点。波音是主音—邻音—主音，头两下各 [`MORDENT_SECONDS`]（唱的 [`SUNG_MORDENT_SECONDS`]），音太短（不到三下）不加。
+pub(crate) fn ornaments(notes: &[muser_core::Note], bps_at: impl Fn(f64) -> f64, at_zero: bool, sung: bool, one_bow: bool) -> Vec<muser_core::Note> {
+    use muser_core::Beats;
+    let mut out: Vec<muser_core::Note> = Vec::with_capacity(notes.len());
+    // (倚音从哪儿开始, 主音原来在哪儿)：前面正好接着主音的那个音要缩到倚音开始的地方
+    let mut borrowed: Vec<(f64, f64)> = Vec::new();
+    let plain = |n: &muser_core::Note| {
+        let mut m = n.clone();
+        (m.grace, m.mordent, m.trill, m.half_trill, m.tremolo, m.accent) = (Vec::new(), 0, 0, false, false, false);
+        (m.fall, m.slide_out, m.bend, m.swell) = (0.0, false, Vec::new(), Vec::new());
+        m
+    };
+    let rest = |m: &mut muser_core::Note| {
+        // 不是这个字（这个音）开头的那一个：换气、滑进来都不再做，歌词是"接着唱"
+        (m.breath, m.slide, m.scoop) = (false, false, 0.0);
+        if m.lyric.is_some() {
+            m.lyric = Some("+".into());
+        }
+    };
+    for n in notes {
+        let mut main = n.clone();
+        main.grace.clear();
+        main.mordent = 0;
+        let bps = bps_at(n.start.0).max(0.01);
+        if !n.grace.is_empty() {
+            let k = n.grace.len() as f64;
+            let mut each = if sung { SUNG_GRACE_SECONDS } else { GRACE_SECONDS } * bps;
+            let before = n.start.0 - k * each >= if at_zero { 0.0 } else { -1.0 };
+            let from = if before {
+                borrowed.push((n.start.0 - k * each, n.start.0));
+                n.start.0 - k * each
+            } else {
+                each = each.min(0.5 * n.length.0 / k);
+                main.start = Beats(n.start.0 + k * each);
+                main.length = Beats(n.length.0 - k * each);
+                n.start.0
+            };
+            for (i, &pitch) in n.grace.iter().enumerate() {
+                let mut g = plain(n);
+                g.pitch = pitch;
+                g.start = Beats(from + i as f64 * each);
+                g.length = Beats(each * if one_bow { 1.05 } else { 1.0 });
+                g.velocity = (n.velocity * 0.9).clamp(0.0, 1.0);
+                if i > 0 {
+                    rest(&mut g);
+                }
+                out.push(g);
+            }
+            rest(&mut main);
+        }
+        let step = if sung { SUNG_MORDENT_SECONDS } else { MORDENT_SECONDS } * bps;
+        if n.mordent == 0 || main.length.0 < 3.0 * step {
+            out.push(main);
+            continue;
+        }
+        let other = (i16::from(n.pitch) + i16::from(n.mordent)).clamp(0, 127) as u8;
+        if one_bow && !sung && n.mordent.abs() <= 2 && main.bend.is_empty() {
+            // 手指落下、抬起各十几毫秒
+            let edge = (0.012 * bps).min(step * 0.3);
+            let to = f64::from(n.mordent);
+            main.bend = vec![(0.0, 0.0), (step, 0.0), (step + edge, to), (2.0 * step, to), (2.0 * step + edge, 0.0)];
+            out.push(main);
+            continue;
+        }
+        let mut first = plain(&main);
+        (first.breath, first.slide, first.scoop) = (main.breath, main.slide, main.scoop);
+        first.length = Beats(step * if one_bow { 1.05 } else { 1.0 });
+        let mut second = first.clone();
+        second.pitch = other;
+        second.start = Beats(main.start.0 + step);
+        second.velocity = (main.velocity * 0.9).clamp(0.0, 1.0);
+        rest(&mut second);
+        let mut third = main.clone();
+        third.start = Beats(main.start.0 + 2.0 * step);
+        third.length = Beats(main.length.0 - 2.0 * step);
+        // 主音上画的弯音、强弱是从音头算起的：往前挪两下的时间
+        for curve in [&mut third.bend, &mut third.swell] {
+            *curve = curve.iter().map(|&(t, v)| ((t - 2.0 * step).max(0.0), v)).collect();
+        }
+        rest(&mut third);
+        out.extend([first, second, third]);
+    }
+    for &(from, to) in &borrowed {
+        for m in &mut out {
+            let end = m.start.0 + m.length.0;
+            if m.start.0 < from - 1e-9 && end > from + 1e-9 && end <= to + 1e-6 {
+                m.length = Beats(from - m.start.0);
+            }
+        }
+    }
+    out
+}
+
 /// 笛子：吹管 + 笛膜的嗡声。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DiziParams {
@@ -1064,6 +1171,32 @@ pub(crate) fn vibrato_bend(length_beats: f64, bps: f64, (cents, rate, delay): (f
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 倚音在拍子前面、从前一个音借时间；唱的轨上字头落在倚音上；波音是主音—邻音—主音；拖长音的乐器上波音是一条弯音。
+    #[test]
+    fn grace_notes_and_mordents_expand() {
+        let note = |v: serde_json::Value| -> muser_core::Note { serde_json::from_value(v).unwrap() };
+        let notes = vec![
+            note(serde_json::json!({"pitch": 60, "start": 0, "length": 2, "lyric": "la"})),
+            note(serde_json::json!({"pitch": 64, "start": 2, "length": 2, "lyric": "mi", "grace": [67], "breath": true})),
+            note(serde_json::json!({"pitch": 62, "start": 4, "length": 2, "lyric": "re", "mordent": true})),
+        ];
+        // 每秒一拍：倚音 0.11 拍（唱的）
+        let sung = ornaments(&notes, |_| 1.0, true, true, false);
+        let by = |p: u8| sung.iter().filter(|n| n.pitch == p).collect::<Vec<_>>();
+        let (grace, main) = (by(67)[0], by(64)[0]);
+        assert!((grace.start.0 - 1.89).abs() < 1e-9 && (main.start.0 - 2.0).abs() < 1e-9, "the grace note is before the beat");
+        assert_eq!((grace.lyric.as_deref(), main.lyric.as_deref(), grace.breath, main.breath), (Some("mi"), Some("+"), true, false));
+        assert!((by(60)[0].length.0 - 1.89).abs() < 1e-9, "the note in front gives up the time");
+        let re: Vec<(u8, Option<&str>)> = sung.iter().filter(|n| n.start.0 >= 4.0).map(|n| (n.pitch, n.lyric.as_deref())).collect();
+        assert_eq!(re, vec![(62, Some("re")), (64, Some("+")), (62, Some("+"))]);
+        // 整首开头的倚音没处借：落在拍子上，主音让出来
+        let first = ornaments(&[note(serde_json::json!({"pitch": 60, "start": 0, "length": 1, "grace": [62]}))], |_| 1.0, true, false, false);
+        assert!(first[0].pitch == 62 && first[0].start.0 == 0.0 && (first[1].start.0 - 0.07).abs() < 1e-9 && (first[1].length.0 - 0.93).abs() < 1e-9);
+        // 拖长音的乐器：还是一个音，弯上去再回来
+        let bowed = ornaments(&[note(serde_json::json!({"pitch": 62, "start": 0, "length": 2, "mordent": -1}))], |_| 1.0, true, false, true);
+        assert!(bowed.len() == 1 && bowed[0].bend.iter().any(|p| p.1 == -1.0) && bowed[0].bend.last().unwrap().1 == 0.0);
+    }
 
     #[test]
     fn the_suona_keeps_its_fundamental_and_scoops_and_falls() {

@@ -249,6 +249,9 @@ impl<'a> Parser<'a> {
         let mut slide = false;
         let mut breath = false;
         let mut slide_out = false;
+        let mut grace: Vec<u8> = Vec::new();
+        let mut mordent: Option<bool> = None;
+        let mut fermata = false;
         let mut staccato = false;
         let mut tuplet: Option<(f64, usize)> = None;
         let mut broken: Option<f64> = None;
@@ -276,6 +279,12 @@ impl<'a> Parser<'a> {
                 Tok::Slide => slide = true,
                 Tok::Breath => breath = true,
                 Tok::SlideOut => slide_out = true,
+                Tok::Grace(specs) => {
+                    // 倚音自己带的升降号管到小节末，和正常的音符一样
+                    grace = specs.iter().filter_map(|&spec| self.pitch(spec, &mut accidentals)).take(4).collect();
+                }
+                Tok::Mordent(upper) => mordent = Some(*upper),
+                Tok::Fermata => fermata = true,
                 Tok::Staccato => staccato = true,
                 Tok::Tuplet(p) => {
                     let q = match p {
@@ -321,6 +330,18 @@ impl<'a> Parser<'a> {
                             continue;
                         }
                         let length = if staccato { l * 0.5 } else { l };
+                        // 波音的邻音：调里的上（下）一个音（带着这一小节里临时的升降号）
+                        let neighbour = |up: bool| {
+                            let (letter, octave) = (spec & 0xF, spec >> 8);
+                            let (l2, o2) = match (up, letter) {
+                                (true, 6) => (0, octave + 1),
+                                (true, _) => (letter + 1, octave),
+                                (false, 0) => (6, octave - 1),
+                                (false, _) => (letter - 1, octave),
+                            };
+                            let mut seen = accidentals;
+                            self.pitch(l2 | ((NO_ACC + 8) << 4) | (o2 << 8), &mut seen).map_or(0, |p| (i32::from(p) - i32::from(pitch)).clamp(-4, 4) as i8)
+                        };
                         notes.push(Note {
                             pitch,
                             start: Beats(t),
@@ -336,6 +357,10 @@ impl<'a> Parser<'a> {
                             flutter: false,
                             trill: 0,
                             half_trill: false,
+                            // 倚音、波音记在和弦的第一个音上；延长记号每个音都有
+                            grace: if k == 0 { std::mem::take(&mut grace) } else { Vec::new() },
+                            mordent: if k == 0 { mordent.map_or(0, neighbour) } else { 0 },
+                            fermata: if fermata { crate::FERMATA } else { 0.0 },
                             scoop: 0.0,
                             fall: 0.0,
                             bend: Vec::new(),
@@ -358,6 +383,9 @@ impl<'a> Parser<'a> {
                     breath = false;
                     slide_out = false;
                     staccato = false;
+                    mordent = None;
+                    fermata = false;
+                    grace.clear();
                 }
             }
         }
@@ -413,6 +441,21 @@ impl<'a> Parser<'a> {
                     }
                     '{' => {
                         let end = text[i..].find('}').ok_or_else(|| at(i, "unclosed grace note {"))?;
+                        // 倚音：里面是音符（`/` 开头的是"短倚音"的记号，和时值一样不看）
+                        let mut specs = Vec::new();
+                        let mut j = i + 1;
+                        while j < i + end {
+                            match note_spec(text, j) {
+                                Some((spec, _, used)) => {
+                                    specs.push(spec);
+                                    j += used.max(1);
+                                }
+                                None => j += 1,
+                            }
+                        }
+                        if !specs.is_empty() {
+                            out.push((line, Tok::Grace(specs)));
+                        }
                         i += end + 1;
                     }
                     '!' | '+' => {
@@ -428,6 +471,12 @@ impl<'a> Parser<'a> {
                             out.push((line, Tok::SlideOut));
                         } else if name == "breath" {
                             out.push((line, Tok::Breath));
+                        } else if matches!(name, "uppermordent" | "pralltriller") {
+                            out.push((line, Tok::Mordent(true)));
+                        } else if matches!(name, "mordent" | "lowermordent") {
+                            out.push((line, Tok::Mordent(false)));
+                        } else if name == "fermata" {
+                            out.push((line, Tok::Fermata));
                         }
                         i += end + 2;
                     }
@@ -435,7 +484,15 @@ impl<'a> Parser<'a> {
                         out.push((line, Tok::Staccato));
                         i += 1;
                     }
-                    '~' | 'H' | 'L' | 'M' | 'O' | 'P' | 'S' | 'T' | 'u' | 'v' => i += 1,
+                    'H' => {
+                        out.push((line, Tok::Fermata));
+                        i += 1;
+                    }
+                    'M' | 'P' => {
+                        out.push((line, Tok::Mordent(c == 'P')));
+                        i += 1;
+                    }
+                    '~' | 'L' | 'O' | 'S' | 'T' | 'u' | 'v' => i += 1,
                     '(' => {
                         let d = b.get(i + 1).copied().unwrap_or(b' ');
                         if d.is_ascii_digit() && (b'2'..=b'9').contains(&d) {
@@ -667,6 +724,12 @@ enum Tok {
     Breath,
     /// `!slideout!`：下一个音的结尾滑到它后面那个音上。
     SlideOut,
+    /// `{…}`：下一个音的倚音（和音符同样的写法，长短不看）。
+    Grace(Vec<i32>),
+    /// `!uppermordent!` / `P`（true）、`!mordent!` / `!lowermordent!` / `M`（false）：下一个音的波音，邻音是调里的上（下）一个音。
+    Mordent(bool),
+    /// `!fermata!` / `H`：下一个音延长。
+    Fermata,
 }
 
 impl std::fmt::Debug for Pending {
@@ -715,6 +778,16 @@ fn repeat_order(tokens: &[(usize, Tok)]) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 倚音、波音、延长记号记在它后面那个音上；波音的邻音是调里的上（下）一个音。
+    #[test]
+    fn ornaments_are_kept_on_the_note() {
+        let n = parse("L:1/4\nK:D\n{c}A2 !uppermordent!B2 | {AB}c2 Hd2 | Me2 !fermata!f2 |").unwrap();
+        assert_eq!(n.iter().map(|x| x.grace.clone()).collect::<Vec<_>>(), vec![vec![73], vec![], vec![69, 71], vec![], vec![], vec![]]);
+        // D 大调：B 上面是升 C（隔两个半音），E 下面是 D
+        assert_eq!(n.iter().map(|x| x.mordent).collect::<Vec<_>>(), vec![0, 2, 0, 0, -2, 0]);
+        assert_eq!(n.iter().map(|x| x.fermata > 0.0).collect::<Vec<_>>(), vec![false, false, false, true, false, true]);
+    }
 
     #[test]
     fn inline_meter_changes_bar_length() {

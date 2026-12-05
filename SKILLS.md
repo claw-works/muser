@@ -106,6 +106,11 @@ section content that fills only a short stretch with no `length` written (so it 
 - `velocity` is 0-1, default 0.8.
 - `accent` is true/false, default false. For drum kits and `bass.acid*` an accent is louder and brighter (acid's 303 character mostly comes from it); other instruments ignore it.
 - `bend` (pitch bend, guitar string bends, etc.) is `[[beat, semitones], ...]`; see "Pitch bend: bend" below.
+- Ornaments and holds, on any instrument (do not write them as very short notes of your own: their length is in seconds, not beats):
+  - `"grace": [76]` - grace notes before the note (their MIDI pitches, up to 4), about 70 ms each whatever the tempo (110 ms when sung). They sound before the beat, on time borrowed from the note in front; the note itself stays on the beat. ABC: `{g}A2`.
+  - `"mordent": true` - the note, its neighbour and back, quickly at the start: `true` or `2` is the whole tone above, `1` the semitone, a negative number the note below; `3` for the minor third above that a pentatonic tune needs. ABC: `!uppermordent!` / `P`, `!mordent!` / `M` (the neighbour is the next note of the key).
+  - `"fermata": true` - the note is held 1.6 times its written length (`"fermata": 2.5` for another amount; a singer decides this, here the writer does). Everything else waits: the beats under the note are stretched, so other tracks stay aligned. ABC: `!fermata!` / `H`.
+  - On a sung track the grace notes and the mordent belong to the syllable: write them on the note that carries the word.
 - Chinese instruments take their playing techniques as note fields: `"technique": "open"` / `"pressed"` / `"harmonic"` with `"harmonic": 2` (guqin, guzheng; `pitch` is the sounding pitch), `"damp": true` (止音), `"flutter": true` (dizi 花舌), `"trill": true` (颤音), `"half_trill": true` (虚颤音), `"tremolo": true`. See [skills/instruments/chinese.md](skills/instruments/chinese.md) and the page of the instrument you use.
 
 ## Instrument index (built-in + SFZ sound libraries + external VSTi)

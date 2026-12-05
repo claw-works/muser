@@ -148,7 +148,41 @@ impl Project {
             }
             t += f64::from(s.bars) * bpb;
         }
-        m.with_rubato(&self.rubato)
+        let m = m.with_rubato(&self.rubato);
+        // 延长记号：那个音的那一段放慢到几分之一（几个声部同时标了，取拖得最长的）。
+        let mut holds: Vec<(f64, f64, f64)> = Vec::new();
+        for clip in self.tracks.iter().flat_map(|t| &t.clips) {
+            let Ok(notes) = clip.all_notes() else { continue };
+            for n in notes.iter().filter(|n| n.fermata > 1.0 && n.length.0 > 0.0) {
+                let from = clip.start.0 + n.start.0;
+                holds.push((from.max(0.0), from + n.length.0, n.fermata));
+            }
+        }
+        if holds.is_empty() {
+            return m;
+        }
+        let mut edges: Vec<f64> = holds.iter().flat_map(|h| [h.0, h.1]).collect();
+        edges.sort_by(f64::total_cmp);
+        edges.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        let mut points = vec![(0.0, 1.0)];
+        let mut last = 1.0;
+        for pair in edges.windows(2) {
+            let mid = 0.5 * (pair[0] + pair[1]);
+            let hold = holds.iter().filter(|h| h.0 <= mid && mid < h.1).map(|h| h.2).fold(1.0, f64::max);
+            let factor = 1.0 / hold;
+            if (factor - last).abs() > 1e-9 {
+                // 同一拍上两个点：一步跳过去
+                points.push((pair[0], last));
+                points.push((pair[0], factor));
+                last = factor;
+            }
+        }
+        let end = edges[edges.len() - 1];
+        if (last - 1.0).abs() > 1e-9 {
+            points.push((end, last));
+            points.push((end, 1.0));
+        }
+        m.with_rubato(&points)
     }
 
     /// 段落里换调律的地方：(起点拍, 从那里起的调律)，按时间排好。没有段落写 `tuning` 时为空（整首用工程的 `tuning`）。
@@ -335,6 +369,18 @@ impl Project {
                         return Err(CoreError::Invalid(format!(
                             "track[{ti}].clip[{ci}].note[{ni}].articulation: only instruments extracted from recordings (yinse:<file>) have articulations"
                         )));
+                    }
+                    if note.grace.len() > 4 || note.grace.iter().any(|p| *p > 127) {
+                        return Err(CoreError::Invalid(format!("track[{ti}].clip[{ci}].note[{ni}].grace: up to 4 grace notes, each a MIDI pitch 0-127")));
+                    }
+                    if !(-4..=4).contains(&note.mordent) {
+                        return Err(CoreError::Invalid(format!(
+                            "track[{ti}].clip[{ci}].note[{ni}].mordent: {} semitones is too wide (-4 to 4; 2 or true is the whole tone above)",
+                            note.mordent
+                        )));
+                    }
+                    if note.fermata != 0.0 && !(1.0..=8.0).contains(&note.fermata) {
+                        return Err(CoreError::Invalid(format!("track[{ti}].clip[{ci}].note[{ni}].fermata: {} must be between 1 and 8 (how many times its written length the note is held; true is {FERMATA})", note.fermata)));
                     }
                     if !(0.0..=2.0).contains(&note.scoop) || !(0.0..=2.0).contains(&note.fall) {
                         return Err(CoreError::Invalid(format!("track[{ti}].clip[{ci}].note[{ni}]: scoop and fall are 0-2 semitones")));
@@ -718,6 +764,18 @@ pub struct Note {
     /// 音符自己写了 `bend` 时不加。能弯音的乐器才有。
     #[serde(default, skip_serializing_if = "is_false")]
     pub half_trill: bool,
+    /// 倚音（可省略）：主音前面很快带过的一个或几个音，写它们的音高（MIDI）。每个 70 毫秒上下——按秒算，不跟速度走；
+    /// 时间从前面借（落在拍子前面，主音还在拍子上），曲子最开头没处借就从主音自己身上借。唱的轨上倚音属于这个字：字头落在倚音上。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grace: Vec<u8>,
+    /// 波音（可省略，默认 0）：音头上很快地到旁边的音去一下再回来（主音—邻音—主音）。写邻音隔几个半音：
+    /// 正的是上波音，负的是下波音；`true` 等于 2（上方全音）。五声音阶里上方的音常常隔小三度：写 3。
+    #[serde(default, skip_serializing_if = "is_zero_i8", deserialize_with = "mordent_semitones")]
+    pub mordent: i8,
+    /// 延长记号（可省略，默认 0 = 没有）：这个音唱（奏）成写的时值的几倍；`true` 等于 1.6。别的声部跟着等
+    ///（是那一段时间整体放慢，见 [`Project::tempo_map`]）。拖多久本来是唱的人定的：这里由写的人给一个数。
+    #[serde(default, skip_serializing_if = "is_zero_f64", deserialize_with = "fermata_factor")]
+    pub fermata: f64,
     /// 滑进来（可省略，默认 0）：音从下面这么多个半音开始，约 0.12 秒滑到本音（唢呐、萨克斯的"兜"上去）。0 … 2。
     /// 音符自己写了 `bend` 时不加。
     #[serde(default, skip_serializing_if = "is_zero_f64")]
@@ -796,6 +854,42 @@ fn is_zero_u8(v: &u8) -> bool {
     *v == 0
 }
 
+fn is_zero_i8(v: &i8) -> bool {
+    *v == 0
+}
+
+/// 延长记号不写倍数时拖到多长：写的时值的 1.6 倍。乐理书上说的是"一倍半到两倍，看曲子"，这里取靠下的一个数；不是量的。
+pub const FERMATA: f64 = 1.6;
+
+/// `"mordent": true`（上方全音）、`false`、或隔几个半音（负的是下波音）。
+fn mordent_semitones<'de, D: serde::Deserializer<'de>>(d: D) -> Result<i8, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum T {
+        B(bool),
+        N(i8),
+    }
+    Ok(match T::deserialize(d)? {
+        T::B(b) => i8::from(b) * 2,
+        T::N(n) => n,
+    })
+}
+
+/// `"fermata": true`（[`FERMATA`] 倍）、`false`、或倍数。
+fn fermata_factor<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum T {
+        B(bool),
+        N(f64),
+    }
+    Ok(match T::deserialize(d)? {
+        T::B(true) => FERMATA,
+        T::B(false) => 0.0,
+        T::N(n) => n,
+    })
+}
+
 /// `"trill": true`（全音）、`false`、或半音数。
 fn trill_semitones<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
     #[derive(Deserialize)]
@@ -837,6 +931,9 @@ impl Note {
             flutter: false,
             trill: 0,
             half_trill: false,
+            grace: Vec::new(),
+            mordent: 0,
+            fermata: 0.0,
             scoop: 0.0,
             fall: 0.0,
             bend: Vec::new(),
@@ -913,6 +1010,22 @@ impl BarMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 延长记号：那个音的那一段拉长，后面的照原速；写错的倍数报出来。
+    #[test]
+    fn a_fermata_stretches_the_beats_under_the_note() {
+        let p: Project = serde_json::from_value(serde_json::json!({ "tempo": 60, "tracks": [{ "name": "a", "instrument": "synth.poly", "clips": [{ "start": 0, "length": 8,
+            "notes": [{ "pitch": 60, "start": 0, "length": 2 }, { "pitch": 62, "start": 2, "length": 2, "fermata": 1.5 }, { "pitch": 64, "start": 4, "length": 2, "fermata": true }] }] }] }))
+        .unwrap();
+        let tm = p.tempo_map();
+        assert!((tm.secs_at(2.0) - 2.0).abs() < 1e-9 && (tm.secs_at(4.0) - 5.0).abs() < 1e-9, "{}", tm.secs_at(4.0));
+        assert!((tm.secs_at(6.0) - 5.0 - 2.0 * FERMATA).abs() < 1e-9 && (tm.secs_between(6.0, 2.0) - 2.0).abs() < 1e-9);
+        let bad: Project =
+            serde_json::from_value(serde_json::json!({ "tempo": 60, "tracks": [{ "name": "a", "instrument": "synth.poly", "clips": [{ "start": 0, "length": 4,
+            "notes": [{ "pitch": 60, "start": 0, "length": 2, "fermata": 0.5 }] }] }] }))
+            .unwrap();
+        assert!(bad.validate().is_err());
+    }
 
     #[test]
     fn guqin_techniques_roundtrip_and_wide_bends_stay_in_scope() {
