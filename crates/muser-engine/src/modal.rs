@@ -516,9 +516,14 @@ fn fit_envelope(t: &[f64], amp: &[f64], hz: f64, floor: f64) -> (Partial, bool) 
     // 演奏时从起音那一刻（峰值）开始：振幅取拟合线在峰值处的值。
     let model_db =
         |x: f64| 20.0 * (d.amp * 10f64.powf(d.slope * (x - t[kp]) / 20.0) + d.fast_amp * (-(x - t[kp]) * 1000f64.ln() / fast_t60).exp()).max(1e-12).log10();
-    // 拍：残差（dB）里最强的周期起伏。要它真的是一个周期起伏（占残差的一半以上、看到两个周期以上、起伏 1 dB 以上），
-    // 而且两根弦差得不离谱（25 音分以内）：否则只是包络上的毛刺。
-    let res: Vec<(f64, f64)> = (kp..end).filter(|&k| t[k] >= 0.1).map(|k| (t[k], 20.0 * amp[k].max(1e-12).log10() - model_db(t[k]))).collect();
+    // 拍：残差（dB）里最强的周期起伏。两根弦差得不离谱（25 音分以内）才算。
+    // 一个干净的周期起伏（占残差的一半以上、看到两个周期以上、起伏 1 dB 以上）：照它的大小。
+    // 不是一个干净的周期、但包络确实在起伏的（钢琴一个音两三根弦、各有两个振动方向，几个拍叠在一起，哪一个都占不到一半）：
+    // 原来这种一概当成没有拍，出来的音每个分音都是一条光滑的衰减线——量过 Meta 的立式钢琴，录音里前 8 个分音的包络起伏 2.6–4 dB，
+    // 提取出来只有 0.7–1.3 dB，听着"像一块板砖，没有钢弦在振"。现在取最强的那个周期，大小照整个起伏的大小给（去掉慢的走势以后的均方根）。
+    // 只看比底噪高 20 dB 以上的那一段：再往下起伏的是噪声，不是弦。
+    let res: Vec<(f64, f64)> =
+        (kp..end).filter(|&k| t[k] >= 0.1 && amp[k] > 10.0 * floor).map(|k| (t[k], 20.0 * amp[k].max(1e-12).log10() - model_db(t[k]))).collect();
     let (mut beat, mut beat_cents) = (0.0, 0.0);
     if res.len() > 40 && res[res.len() - 1].0 - res[0].0 > 0.5 {
         let n = res.len() as f64;
@@ -536,9 +541,38 @@ fn fit_envelope(t: &[f64], amp: &[f64], hz: f64, floor: f64) -> (Partial, bool) 
             f += 0.05;
         }
         let cents = 1200.0 * (1.0 + best.1 / hz).log2();
-        if best.0 >= 1.0 && best.0 * best.0 / 2.0 >= 0.5 * var && span * best.1 >= 2.0 && cents <= 25.0 {
+        // 去掉慢的走势（二次曲线）以后还剩多少起伏：衰减拟合差的那一点弯不算
+        let wobble = {
+            let x0 = res[0].0;
+            let (mut sx, mut sx2, mut sx3, mut sx4, mut sy, mut sxy, mut sx2y) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+            for &(x, y) in &res {
+                let x = x - x0;
+                sx += x;
+                sx2 += x * x;
+                sx3 += x * x * x;
+                sx4 += x * x * x * x;
+                sy += y;
+                sxy += x * y;
+                sx2y += x * x * y;
+            }
+            // 解 3×3 的正规方程（克拉默）
+            let det = n * (sx2 * sx4 - sx3 * sx3) - sx * (sx * sx4 - sx3 * sx2) + sx2 * (sx * sx3 - sx2 * sx2);
+            if det.abs() < 1e-12 {
+                var.sqrt()
+            } else {
+                let a = (sy * (sx2 * sx4 - sx3 * sx3) - sx * (sxy * sx4 - sx3 * sx2y) + sx2 * (sxy * sx3 - sx2 * sx2y)) / det;
+                let b = (n * (sxy * sx4 - sx3 * sx2y) - sy * (sx * sx4 - sx3 * sx2) + sx2 * (sx * sx2y - sxy * sx2)) / det;
+                let c = (n * (sx2 * sx2y - sxy * sx3) - sx * (sx * sx2y - sxy * sx2) + sy * (sx * sx3 - sx2 * sx2)) / det;
+                (res.iter().map(|&(x, y)| (y - (a + b * (x - x0) + c * (x - x0) * (x - x0))).powi(2)).sum::<f64>() / n).sqrt()
+            }
+        };
+        let clean = best.0 >= 1.0 && best.0 * best.0 / 2.0 >= 0.5 * var && span * best.1 >= 2.0;
+        // 不干净的：起伏的均方根 1 dB 以上、最强的周期 0.5 dB 以上、看到一个半周期以上；大小按均方根折成一个正弦的幅度（×√2），封在 6 dB
+        let rough = wobble >= 1.0 && best.0 >= 0.5 && span * best.1 >= 1.5;
+        if (clean || rough) && cents <= 25.0 {
+            let size = if clean { best.0 } else { (wobble * std::f64::consts::SQRT_2).min(6.0) };
             // 主弦占 1-w、另一根占 w：合起来在 1 与 1-2w 之间起伏，峰峰值 2A dB。
-            beat = ((1.0 - 10f64.powf(-2.0 * best.0 / 20.0)) / 2.0).clamp(0.0, 0.45);
+            beat = ((1.0 - 10f64.powf(-2.0 * size / 20.0)) / 2.0).clamp(0.0, 0.45);
             beat_cents = cents;
         }
     }

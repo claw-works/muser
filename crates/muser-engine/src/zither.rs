@@ -543,6 +543,9 @@ struct Tone {
     /// 起音那一下快衰减的高分音（[`Profile::ping`]）。
     pings: [Mode; MODES],
     ping_on: bool,
+    /// 起音多出来的那一截（ping）的另一根弦：有拍的分音，起音那一截也跟着拍（不然头几秒全是起音那一截在响，拍被它盖住）。
+    ping_twins: [Mode; MODES],
+    ping_twin_on: bool,
     /// 跟着响的其余弦（[`Profile::bridge`]），各自的频率；不跟着弯音。
     strings: [Mode; MODES],
     strings_hz: [f64; MODES],
@@ -582,6 +585,8 @@ impl Default for Tone {
             twins: [Mode::default(); MODES],
             pings: [Mode::default(); MODES],
             ping_on: false,
+            ping_twins: [Mode::default(); MODES],
+            ping_twin_on: false,
             strings: [Mode::default(); MODES],
             strings_hz: [0.0; MODES],
             strings_pan: [[1.0, 1.0, 0.0]; MODES],
@@ -749,6 +754,15 @@ impl Tone {
                     tone.ping_on = true;
                     tone.pings[i] = Mode { re: q.fast_amp * cos, im: q.fast_amp * sin, ratio: q.ratio, t60: q.fast_t60.min(t60), ..Default::default() };
                     tone.pings[i].tune(f0, sr, None);
+                    if beat > 0.0 {
+                        // 拍是照整条包络（快的一截 + 慢的一截）量的：两截都有另一根弦
+                        tone.ping_twin_on = true;
+                        let c = q.beat_cents * if i % 2 == 0 { 1.0 } else { -1.0 };
+                        let twin = q.fast_amp * beat / (1.0 - beat);
+                        tone.ping_twins[i] =
+                            Mode { re: twin * cos, im: twin * sin, ratio: q.ratio * (c / 1200.0).exp2(), t60: q.fast_t60.min(t60), ..Default::default() };
+                        tone.ping_twins[i].tune(f0, sr, None);
+                    }
                 }
             }
             // 噪声的式子是 level · strength · pluck_noise · 0.035 · knock：倒推出 strength。
@@ -899,6 +913,11 @@ impl Tone {
                 for mode in &mut self.pings[..self.count] {
                     mode.tune(f0, sr, release);
                 }
+                if self.ping_twin_on {
+                    for mode in &mut self.ping_twins[..self.count] {
+                        mode.tune(f0, sr, release);
+                    }
+                }
             }
             self.last_pitch = self.pitch;
             if self.energy < 1e-11 && self.at > (0.1 * sr) as u64 {
@@ -929,6 +948,13 @@ impl Tone {
                 let v = mode.tick();
                 out[0] += v * g[0];
                 out[1] += v * g[1] + mode.re * mode.fade * g[2];
+            }
+            if self.ping_twin_on {
+                for (mode, g) in self.ping_twins[..self.count].iter_mut().zip(&self.twin_pan) {
+                    let v = mode.tick();
+                    out[0] += v * g[0];
+                    out[1] += v * g[1] + mode.re * mode.fade * g[2];
+                }
             }
         }
         let mut x = 0.0;
