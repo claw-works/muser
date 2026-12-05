@@ -19,15 +19,17 @@
   header b { letter-spacing: .08em; }
   #song { font-weight: 650; padding: 2px 12px; border-radius: 999px; background: color-mix(in srgb, var(--accent-2) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent-2) 35%, transparent); }
   .grow { flex: 1; }
-  button, select { font: inherit; color: var(--text); min-height: 30px; padding: 0 11px; background: #171b29; border: 1px solid var(--line-hi); border-radius: 8px; cursor: pointer; }
-  button:hover:not(:disabled) { border-color: #5b647d; background: #1d2233; }
-  button.primary { color: #07130f; border-color: var(--accent); background: var(--accent); font-weight: 700; }
+  button, select { font: inherit; color: var(--text); min-height: 30px; padding: 0 11px; background: var(--button, #171b29); border: 1px solid var(--line-hi); border-radius: 8px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--button-line, #5b647d); background: var(--button-hover, #1d2233); }
+  button.primary { color: var(--on-accent, #07130f); border-color: var(--accent); background: var(--accent); font-weight: 700; }
+  button.primary:hover:not(:disabled) { border-color: var(--accent); background: var(--accent); filter: brightness(1.12); }
+  button.primary kbd { color: inherit; border-color: currentColor; opacity: .6; }
   button.on { border-color: var(--accent-2); background: color-mix(in srgb, var(--accent-2) 25%, transparent); }
   /* 走带：三个页面（混音、歌词编辑、乐句）一个样——回到开头、播放 / 暂停、循环，快捷键 Home、空格、L */
   .tp { display: inline-flex; align-items: center; gap: 8px; }
   .tp button { height: 38px; min-height: 38px; border-radius: 11px; }
   .tp .tp-start, .tp .tp-loop { width: 38px; padding: 0; font-size: 15px; }
-  .tp .tp-play { min-width: 104px; padding: 0 14px; color: #07130f; background: var(--accent); border-color: var(--accent); font-weight: 800; }
+  .tp .tp-play { min-width: 104px; padding: 0 14px; color: var(--on-accent, #07130f); background: var(--accent); border-color: var(--accent); font-weight: 800; }
   .tp .tp-play:hover:not(:disabled) { background: #8cebcf; border-color: #8cebcf; }
   .tp .tp-loop.on { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
   .tp button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; } #play-icon { display: inline-flex; }

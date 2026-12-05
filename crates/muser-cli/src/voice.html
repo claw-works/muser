@@ -24,15 +24,17 @@
   #song { font-weight: 650; padding: 3px 12px; border-radius: 999px; background: color-mix(in srgb, var(--accent-2) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent-2) 35%, transparent); }
   #song:empty { display: none; }
   #romaji { display: inline-block; font-size: 22px; color: var(--dim); vertical-align: middle; margin-left: 14px; font-family: ui-monospace, monospace; }
-  #style { display: inline-block; font-size: 20px; font-weight: 700; vertical-align: middle; margin-left: 14px; padding: 2px 14px; border-radius: 999px; color: #07130f; background: var(--warn); }
+  #style { display: inline-block; font-size: 20px; font-weight: 700; vertical-align: middle; margin-left: 14px; padding: 2px 14px; border-radius: 999px; color: var(--on-accent, #07130f); background: var(--warn); }
   #style:empty { display: none; }
   button.stop { color: #fff; border-color: var(--err); background: var(--err); font-weight: 700; }
   main { display: grid; grid-template-columns: 300px 1fr; gap: 18px; padding: 18px 22px; max-width: 1280px; margin: 0 auto; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; }
   h2 { font-size: 13px; margin: 0 0 10px; color: var(--dim); font-weight: 650; text-transform: uppercase; letter-spacing: .06em; }
-  button, select { font: inherit; color: var(--text); min-height: 34px; padding: 0 13px; background: #171b29; border: 1px solid var(--line-hi); border-radius: 9px; cursor: pointer; }
-  button:hover:not(:disabled) { border-color: #5b647d; background: #1d2233; }
-  button.primary { color: #07130f; border-color: var(--accent); background: var(--accent); font-weight: 700; }
+  button, select { font: inherit; color: var(--text); min-height: 34px; padding: 0 13px; background: var(--button, #171b29); border: 1px solid var(--line-hi); border-radius: 9px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--button-line, #5b647d); background: var(--button-hover, #1d2233); }
+  button.primary { color: var(--on-accent, #07130f); border-color: var(--accent); background: var(--accent); font-weight: 700; }
+  button.primary:hover:not(:disabled) { border-color: var(--accent); background: var(--accent); filter: brightness(1.12); }
+  button.primary kbd { color: inherit; border-color: currentColor; opacity: .6; }
   button.big { min-height: 52px; padding: 0 28px; font-size: 17px; border-radius: 14px; }
   button:disabled { opacity: .38; cursor: not-allowed; }
   kbd { font: 11px ui-monospace, monospace; padding: 1px 5px; border: 1px solid var(--line-hi); border-radius: 5px; color: var(--dim); margin-left: 6px; }
@@ -48,7 +50,7 @@
   #phrase span { padding: 0 2px; border-radius: 8px; }
   #phrase span.cur { color: #fff; background: color-mix(in srgb, var(--accent-2) 35%, transparent); }
   #phrase span.same { color: var(--accent-2); }
-  #find { width: 100%; box-sizing: border-box; margin: 0 0 10px; font: inherit; color: var(--text); min-height: 32px; padding: 0 10px; background: #171b29; border: 1px solid var(--line-hi); border-radius: 9px; }
+  #find { width: 100%; box-sizing: border-box; margin: 0 0 10px; font: inherit; color: var(--text); min-height: 32px; padding: 0 10px; background: var(--button, #171b29); border: 1px solid var(--line-hi); border-radius: 9px; }
   #list span.hide { display: none; }
   #list span.link { border-style: dashed; }
   #list i.sep { flex-basis: 100%; font: 12px system-ui, sans-serif; font-style: normal; color: var(--dim); margin-top: 6px; }
@@ -64,7 +66,7 @@
   #beats i { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--line-hi); display: grid; place-items: center; font-style: normal; color: var(--faint); font-weight: 700; transition: all .08s; }
   #beats i.on { background: var(--accent-2); border-color: var(--accent-2); color: #fff; transform: scale(1.12); }
   #beats i.sing { border-color: var(--accent); color: var(--accent); }
-  #beats i.sing.on { background: var(--accent); color: #07130f; }
+  #beats i.sing.on { background: var(--accent); color: var(--on-accent, #07130f); }
   #cue { font-size: 22px; font-weight: 700; min-height: 34px; margin: 8px 0 14px; }
   #cue.sing { color: var(--accent); } #cue.wait { color: var(--accent-2); }
   .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; align-items: center; margin: 10px 0; }
@@ -81,7 +83,13 @@
   .facts b { color: var(--text); font-weight: 600; }
   ol.tips { margin: 0; padding-left: 20px; color: var(--dim); } ol.tips li { margin: 3px 0; }
   code { font: 12px ui-monospace, monospace; background: var(--panel-2); padding: 2px 6px; border-radius: 6px; }
-  label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--dim); cursor: pointer; }
+  .check { display: inline-flex; gap: 6px; align-items: center; color: var(--dim); cursor: pointer; white-space: nowrap; }
+  .row.small { gap: 22px; flex-wrap: nowrap; }
+  /* 拖几拍：一排单选，选中的那个亮起来 */
+  .check.hold { cursor: default; }
+  .check.hold label { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 24px; padding: 0 6px; border: 1px solid var(--line-hi); border-radius: 6px; cursor: pointer; }
+  .check.hold label:has(input:checked) { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .check.hold input { position: absolute; opacity: 0; pointer-events: none; }
   #gate { text-align: center; padding: 40px 20px; }
   header .logo { width: 22px; height: 22px; object-fit: contain; }
   .embedded header .logo, .embedded header > b, .embedded header > [data-i18n=title], .embedded #song, .embedded #language { display: none; }
@@ -141,8 +149,11 @@
         <button id="del" disabled data-i18n="delete">Delete</button>
       </div>
       <div class="row small">
-        <label class="check"><input type="checkbox" id="phones"><span data-i18n="phones">I am wearing headphones (keep the click while I sing)</span></label>
-        <label class="check"><input type="checkbox" id="group"><span data-i18n="group">Several in a row (faster)</span></label>
+        <label class="check" data-tip="phonesTip"><input type="checkbox" id="phones"><span data-i18n="phones">Headphones</span></label>
+        <label class="check" data-tip="groupTip"><input type="checkbox" id="group"><span data-i18n="group">Several in a row</span></label>
+        <span class="check hold" id="hold" data-tip="holdTip"><span data-i18n="holdLabel">Hold</span>
+          <label><input type="radio" name="hold" value="2" checked>2</label><label><input type="radio" name="hold" value="4">4</label><label><input type="radio" name="hold" value="8">8</label>
+          <span data-i18n="holdUnit">beats</span></span>
       </div>
       <div id="meter"><i></i></div>
       <div class="facts"><span><span data-i18n="input">Input</span> <b id="in-db">–</b></span><span><span data-i18n="room">Room noise</span> <b id="noise-db">–</b></span></div>
@@ -175,8 +186,9 @@ const I18N = {
     tip5: "A quiet room, the microphone a hand's width away and slightly to the side.",
     micTitle: "Microphone", micBody: "The page needs your microphone. Nothing leaves this computer: takes are saved in the voicebank folder.",
     enable: "Turn the microphone on", playback: "Play it back", guide: "Guide note", say: "Hear it sung", delete: "Delete",
-    phones: "I am wearing headphones (keep the click while I sing)",
-    group: "Several in a row (faster): one count-in, then six syllables, four beats each (sing two, rest two), without stopping",
+    phones: "Headphones", phonesTip: "I am wearing headphones: keep the click while I sing",
+    group: "Several in a row", groupTip: "Faster: one count-in, then six syllables without stopping, two beats of rest after each",
+    holdLabel: "Hold", holdUnit: "beats", holdTip: "How long each syllable is held: 2 beats for songs; 4 or 8 for very slow pieces, where a syllable is sung for seconds",
     groupDone: (ok, n) => `${ok} of ${n} saved.` + (ok < n ? " The others come round again at the end." : ""), groupStuck: "These did not pass twice in a row; record them one by one (untick \"several in a row\"): ",
     input: "Input", room: "Room noise", tryTitle: "Hear it sing", try: "Sing with what is recorded", use: "In a project:",
     left: n => n ? `(${n} to go, about ${Math.ceil(n * 6 / 60)} min)` : "(all recorded)",
@@ -208,8 +220,9 @@ const I18N = {
     tip5: "找个安静的屋子，话筒离嘴一掌宽、稍微偏一点。",
     micTitle: "麦克风", micBody: "这个页面要用你的麦克风。录音不会离开这台电脑，都存在音源目录里。",
     enable: "打开麦克风", playback: "回放", guide: "参考音", say: "听示范", delete: "删除",
-    phones: "我戴着耳机（唱的时候也放拍子）",
-    group: "连着录（快）：数一次拍，接着六个字一口气录下去，每个字四拍（唱两拍、歇两拍），中间不停",
+    phones: "戴着耳机", phonesTip: "我戴着耳机：唱的时候也放拍子",
+    group: "连着录", groupTip: "快一些：数一次拍，接着六个字一口气录下去，每个字唱完歇两拍，中间不停",
+    holdLabel: "每个字拖", holdUnit: "拍", holdTip: "每个字拖多久：平常的歌 2 拍；很慢的曲子一个字要唱好几秒，选 4 或 8",
     groupDone: (ok, n) => `${n} 个里存了 ${ok} 个。` + (ok < n ? "没过的排到最后再来。" : ""), groupStuck: "这几个连着两遍没过，请一个一个录（去掉\"连着录\"的勾）：",
     input: "输入", room: "环境噪声", tryTitle: "听它唱", try: "用录好的试唱", use: "工程里这样写：",
     left: n => n ? `（还剩 ${n} 个，大约 ${Math.ceil(n * 6 / 60)} 分钟）` : "（都录完了）",
@@ -252,6 +265,7 @@ function applyLang() {
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
   document.title = lang === "zh" ? "muser · 歌声录音" : "muser voice · Recorder";
   document.querySelectorAll("[data-i18n]").forEach(e => { e.textContent = t(e.dataset.i18n); });
+  document.querySelectorAll("[data-tip]").forEach(e => { e.title = t(e.dataset.tip); });
   $("language").textContent = lang === "zh" ? "English" : "中文";
   $("find").placeholder = lang === "zh" ? "找字：拼音或汉字，回车跳过去" : "Find: pinyin or characters, Enter to jump";
   render();
@@ -314,10 +328,16 @@ function render() {
   $("spec").textContent = `"instrument": "ysvocal:${state.dir}"`;
   $("try-body").textContent = state.projects.length ? t("tryProject", state.projects[0].split("/").pop()) : t("tryScale");
 }
-// 拍子的圆点：四拍数拍，然后是唱的拍（一个字两拍；连着唱的两拍是前一拍一拍、后一拍两拍），最后一拍收
+// 一个字拖几拍（单个录的时候）：平常两拍（1.2 秒）够了；很慢的曲子里一个字要唱好几秒，录得长一些，唱的时候就少拉一些。
+// 连着唱的两拍还是两拍；一组一组连着录的时候也照选的拍数拖（每个字唱完歇两拍）。
+const holdChoice = () => +(document.querySelector('input[name="hold"]:checked') || {}).value || 2;
+try { const saved = localStorage.getItem("muser-voice-hold"), box = document.querySelector(`input[name="hold"][value="${saved}"]`); if (box) box.checked = true; } catch (_) {}
+$("hold").onchange = () => { try { localStorage.setItem("muser-voice-hold", String(holdChoice())); } catch (_) {} if (!running) setDots(state && state.list[cur] && state.list[cur].link); };
+const holdBeats = (link) => link ? 2 : holdChoice();
+// 拍子的圆点：四拍数拍，然后是唱的拍（一个字两拍，或者选的那么多拍；连着唱的两拍是前一拍一拍、后一拍两拍），最后一拍收
 function setDots(link) {
-  const want = link ? 8 : 7, box = $("beats"); if (box.children.length === want) return;
-  box.innerHTML = "<i>1</i><i>2</i><i>3</i><i>4</i>" + (link ? '<i class="sing">●</i>' : "") + '<i class="sing">●</i><i class="sing">●</i><i class="sing">○</i>';
+  const hold = holdBeats(link), want = 4 + (link ? 1 : 0) + hold + 1, box = $("beats"); if (box.children.length === want) return;
+  box.innerHTML = "<i>1</i><i>2</i><i>3</i><i>4</i>" + (link ? '<i class="sing">●</i>' : "") + '<i class="sing">●</i>'.repeat(hold) + '<i class="sing">○</i>';
 }
 const styleName = st => t("styles")[st] || st;
 // 这个音节在歌里第一次出现的那个字和那一句（工程的歌词和音符对得上时才有）
@@ -428,18 +448,19 @@ function takeOnce() {
   const clear = () => { timers.forEach(clearTimeout); capturing = false; out.gain.value = 0; dots.forEach(x => x.classList.remove("on")); };
   take = { cancel: why => { clear(); $("cue").textContent = ""; finish(why); } };
   $("result").innerHTML = ""; drawWave(null);
-  // 拍 0–3 数拍（头两拍半放参考音），拍 4 开口，拖到拍 6 收，拍 7 过一点停
+  // 拍 0–3 数拍（头两拍半放参考音），拍 4 开口，拖 hold 拍（平常两拍：到拍 6）收，再过一拍多一点停
+  const hold = holdBeats(it.link), last = 4 + (it.link ? 1 : 0) + hold;
   for (let b = 0; b < 4; b++) click(t0 + b * BEAT, b === 0, out);
   tone(t0, hzOf(state.pitch), 2.6 * BEAT, 0.2, out);
-  if (phones) for (let b = 4; b < (it.link ? 8 : 7); b++) click(t0 + b * BEAT, false, out);
+  if (phones) for (let b = 4; b < last + 1; b++) click(t0 + b * BEAT, false, out);
   dots.forEach((d, b) => at(b, () => { dots.forEach(x => x.classList.remove("on")); d.classList.add("on"); }));
   at(0, () => cue("wait", "listen")); at(3, () => cue("wait", "ready"));
   // 第四拍的咔嗒声过去以后再开始录（不戴耳机时它会漏进话筒）
   at(3.3, () => { chunks = []; capturing = true; });
   // 连着唱的两拍：拍 4 唱前一拍，拍 5 进后一拍、拖到拍 7
-  if (it.link) { at(4, () => cue("sing", "sing1")); at(5, () => cue("sing", "sing2")); at(7, () => cue("wait", "end")); }
-  else { at(4, () => cue("sing", "sing")); at(5, () => cue("sing", "hold")); at(6, () => cue("wait", "end")); }
-  at(it.link ? 8.4 : 7.4, async () => {
+  if (it.link) { at(4, () => cue("sing", "sing1")); at(5, () => cue("sing", "sing2")); at(last, () => cue("wait", "end")); }
+  else { at(4, () => cue("sing", "sing")); at(5, () => cue("sing", "hold")); at(last, () => cue("wait", "end")); }
+  at(last + 1.4, async () => {
     clear(); cue("", "checking");
     const n = chunks.reduce((a, c) => a + c.length, 0), x = new Float32Array(n);
     let o = 0; for (const c of chunks) { x.set(c, o); o += c.length; }
@@ -456,14 +477,14 @@ function takeOnce() {
   });
   return done;
 }
-// 连着录一组：数一次拍（带参考音），然后每个字四拍——第 1 拍开口、拖到第 3 拍收、第 4 拍歇着，看着屏幕上的字和拍点走
+// 连着录一组：数一次拍（带参考音），然后一个字接一个字——开口、拖选好的那几拍（平常两拍）、收、歇两拍，看着屏幕上的字和拍点走
 //（不戴耳机时唱的这几拍不出声：咔嗒会漏进话筒）。话筒一直开着，每个字唱完按时间切出它那一段
 //（开口前 0.25 秒到下一个字开口前 0.25 秒：拖得比两拍长一点也装得下），交给和单个录一样的检查。
 // 返回每个字的结果（"saved" / "rejected"），中途停了返回 null。
 const CELL = 4;
 function takeGroup(idxs) {
-  // 里面有连着唱的两拍：每个占五拍（唱三拍、空两拍），圆点多一个
-  const linky = idxs.some(i => state.list[i].link), CELL = linky ? 5 : 4; setDots(linky);
+  // 每个字占"拖的拍数 + 歇的两拍"；里面有连着唱的两拍：它唱三拍，圆点多一个
+  const linky = idxs.some(i => state.list[i].link), H = holdChoice(), CELL = Math.max(H + 2, linky ? 5 : 0); setDots(linky);
   const t0 = ctx.currentTime + 0.15, phones = $("phones").checked, dots = [...$("beats").children], timers = [], results = new Array(idxs.length).fill(null), jobs = [];
   const out = ctx.createGain(); out.connect(ctx.destination);
   let finish; const done = new Promise(r => { finish = r; });
@@ -489,7 +510,7 @@ function takeGroup(idxs) {
     const b0 = 4 + k * CELL, it = state.list[i];
     at(b0 - 0.4, () => { cur = i; $("syl").textContent = it.link ? it.show : it.s.split("@")[0]; $("romaji").textContent = it.romaji || ""; showPhrase(it); [...row.children].forEach((sp, j) => sp.classList.toggle("cur", j === k)); });
     // 唱几拍：一个字两拍；连着唱的两拍三拍（前一拍一拍、后一拍两拍）。这一组里有连着唱的、这个又是单个字的：圆点从第二个起
-    const S = it.link ? 3 : 2, d0 = 4 + (linky && !it.link ? 1 : 0);
+    const S = it.link ? 3 : H, d0 = 4 + (linky && !it.link ? 1 : 0);
     for (let d = 0; d <= S; d++) at(b0 + d, () => { dots.forEach(x => x.classList.remove("on")); dots[d0 + d].classList.add("on"); });
     if (it.link) { at(b0, () => cue("sing", "sing1")); at(b0 + 1, () => cue("sing", "sing2")); } else { at(b0, () => cue("sing", "sing")); at(b0 + 1, () => cue("sing", "hold")); }
     at(b0 + S, () => cue("wait", "end"));

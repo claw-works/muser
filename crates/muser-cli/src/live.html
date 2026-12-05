@@ -52,11 +52,11 @@
   .cell { height: 32px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 9px; color: var(--dim);
           white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cell b { color: var(--text); font-weight: 600; }
-  .cell.loop { color: #07130f; background: var(--accent-2); border-color: var(--accent-2); }
+  .cell.loop { color: var(--on-accent, #07130f); background: var(--accent-2); border-color: var(--accent-2); }
   .cell.warn { color: #1b1203; background: var(--warn); border-color: var(--warn); }
   .cell.err { color: #1b0306; background: var(--err); border-color: var(--err); }
   .cell.empty { border-color: transparent; }
-  button { height: 32px; padding: 0 14px; color: var(--text); background: #171b29; border: 1px solid #343c55; border-radius: 9px; cursor: pointer; font: inherit; }
+  button { height: 32px; padding: 0 14px; color: var(--text); background: var(--button, #171b29); border: 1px solid #343c55; border-radius: 9px; cursor: pointer; font: inherit; }
   button:hover { border-color: var(--err); color: var(--err); }
   .embedded .top .brand, .embedded #language { display: none; }
 </style>

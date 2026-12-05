@@ -96,27 +96,27 @@ pub(crate) const THEMES: &[(&str, &str, &str)] = &[
     (
         "graphite",
         "Graphite",
-        "--bg:#0b0b0d;--panel:rgba(24,24,27,.92);--panel-2:#111114;--surface:#17171b;--line:#2a2a30;--line-hi:#3d3d46;--text:#f2f2f4;--dim:#9c9ca6;--faint:#686871;--accent:#9ecbff;--accent-2:#c3a6ff;",
+        "--bg:#0b0b0d;--panel:rgba(24,24,27,.92);--panel-2:#111114;--surface:#17171b;--line:#2a2a30;--line-hi:#3d3d46;--text:#f2f2f4;--dim:#9c9ca6;--faint:#686871;--accent:#9ecbff;--accent-2:#c3a6ff;--button:#1b1b20;--button-hover:#25252b;--button-line:#55555f;--on-accent:#0b1118;",
     ),
     (
         "ocean",
         "Ocean",
-        "--bg:#06101a;--panel:rgba(12,26,40,.92);--panel-2:#0a1622;--surface:#0e1d2c;--line:#1d3247;--line-hi:#2b4864;--text:#eef6ff;--dim:#8aa3ba;--faint:#58708a;--accent:#5cc8ff;--accent-2:#7f95ff;",
+        "--bg:#06101a;--panel:rgba(12,26,40,.92);--panel-2:#0a1622;--surface:#0e1d2c;--line:#1d3247;--line-hi:#2b4864;--text:#eef6ff;--dim:#8aa3ba;--faint:#58708a;--accent:#5cc8ff;--accent-2:#7f95ff;--button:#10202f;--button-hover:#162a3d;--button-line:#3d6183;--on-accent:#04121c;",
     ),
     (
         "ember",
         "Ember",
-        "--bg:#120b08;--panel:rgba(34,23,18,.92);--panel-2:#180f0b;--surface:#20150f;--line:#3a2a22;--line-hi:#553c2f;--text:#fbf3ee;--dim:#b39c90;--faint:#7c665b;--accent:#ff9d5c;--accent-2:#ffcf6b;",
+        "--bg:#120b08;--panel:rgba(34,23,18,.92);--panel-2:#180f0b;--surface:#20150f;--line:#3a2a22;--line-hi:#553c2f;--text:#fbf3ee;--dim:#b39c90;--faint:#7c665b;--accent:#ff9d5c;--accent-2:#ffcf6b;--button:#241812;--button-hover:#2f2018;--button-line:#6b4b3b;--on-accent:#1c0d04;",
     ),
     (
         "forest",
         "Forest",
-        "--bg:#08110c;--panel:rgba(16,30,22,.92);--panel-2:#0b1710;--surface:#102016;--line:#213a2b;--line-hi:#31543f;--text:#f0f8f2;--dim:#8fab99;--faint:#5d7868;--accent:#8fe07a;--accent-2:#d6e36b;",
+        "--bg:#08110c;--panel:rgba(16,30,22,.92);--panel-2:#0b1710;--surface:#102016;--line:#213a2b;--line-hi:#31543f;--text:#f0f8f2;--dim:#8fab99;--faint:#5d7868;--accent:#8fe07a;--accent-2:#d6e36b;--button:#12231a;--button-hover:#182d22;--button-line:#3f6a50;--on-accent:#06140a;",
     ),
     (
         "rose",
         "Rose",
-        "--bg:#120911;--panel:rgba(32,18,30,.92);--panel-2:#180c16;--surface:#20111e;--line:#3a2338;--line-hi:#553351;--text:#fbf0f8;--dim:#b394ad;--faint:#7c6078;--accent:#ff7eb6;--accent-2:#b28cff;",
+        "--bg:#120911;--panel:rgba(32,18,30,.92);--panel-2:#180c16;--surface:#20111e;--line:#3a2338;--line-hi:#553351;--text:#fbf0f8;--dim:#b394ad;--faint:#7c6078;--accent:#ff7eb6;--accent-2:#b28cff;--button:#241322;--button-hover:#2f1a2c;--button-line:#6c4267;--on-accent:#1c0612;",
     ),
 ];
 

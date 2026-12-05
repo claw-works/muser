@@ -22,16 +22,17 @@
       radial-gradient(circle at 90% 0, color-mix(in srgb, var(--accent) 9%, transparent), transparent 28rem), linear-gradient(180deg,#0a0d16 0,var(--bg) 34rem);
   }
   button, input, select { font: inherit; color: var(--text); }
-  button { min-height: 32px; padding: 0 12px; background: #171b29; border: 1px solid var(--line-hi); border-radius: 9px; cursor: pointer; }
-  button:hover:not(:disabled) { border-color: #5b647d; background: #1d2233; }
-  button.primary { color: #07130f; border-color: var(--accent); background: var(--accent); font-weight: 700; }
-  button.primary:hover:not(:disabled) { border-color: #91efd4; background: #91efd4; }
+  button { min-height: 32px; padding: 0 12px; background: var(--button, #171b29); border: 1px solid var(--line-hi); border-radius: 9px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--button-line, #5b647d); background: var(--button-hover, #1d2233); }
+  button.primary { color: var(--on-accent, #07130f); border-color: var(--accent); background: var(--accent); font-weight: 700; }
+  button.primary:hover:not(:disabled) { border-color: var(--accent); background: var(--accent); filter: brightness(1.12); }
+  button.primary kbd { color: inherit; border-color: currentColor; opacity: .6; }
   button.on { border-color: var(--accent); color: var(--accent); }
   /* 走带：三个页面（混音、歌词编辑、乐句）一个样——回到开头、播放 / 暂停、循环，快捷键 Home、空格、L */
   .tp { display: inline-flex; align-items: center; gap: 8px; }
   .tp button { height: 38px; min-height: 38px; border-radius: 11px; }
   .tp .tp-start, .tp .tp-loop { width: 38px; padding: 0; font-size: 15px; }
-  .tp .tp-play { min-width: 104px; padding: 0 14px; color: #07130f; background: var(--accent); border-color: var(--accent); font-weight: 800; }
+  .tp .tp-play { min-width: 104px; padding: 0 14px; color: var(--on-accent, #07130f); background: var(--accent); border-color: var(--accent); font-weight: 800; }
   .tp .tp-play:hover:not(:disabled) { background: #8cebcf; border-color: #8cebcf; }
   .tp .tp-loop.on { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
   .tp button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
@@ -45,7 +46,7 @@
   header { display: flex; align-items: center; justify-content: space-between; padding: 16px 22px; border-bottom: 1px solid var(--line); }
   .brand { display: flex; gap: 11px; align-items: center; }
   .mark.logo { background: none; padding: 0; object-fit: contain; }
-  .mark { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; background: linear-gradient(145deg,var(--accent-2),var(--accent)); color: #07130f; font-weight: 900; }
+  .mark { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; background: linear-gradient(145deg,var(--accent-2),var(--accent)); color: var(--on-accent, #07130f); font-weight: 900; }
   .brand b { letter-spacing: .14em; }
   .brand span { color: var(--dim); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
   .layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px 1fr; gap: 16px; padding: 16px 22px; }
@@ -53,7 +54,7 @@
   aside { padding: 12px; min-height: 0; overflow: auto; }
   aside h3 { margin: 12px 4px 6px; font-size: 10px; letter-spacing: .14em; color: var(--faint); text-transform: uppercase; }
   .item { display: flex; justify-content: space-between; gap: 6px; padding: 6px 8px; border-radius: 8px; cursor: pointer; color: var(--dim); }
-  .item:hover { background: #171b29; color: var(--text); }
+  .item:hover { background: var(--button, #171b29); color: var(--text); }
   .item.cur { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); }
   .item small { color: var(--faint); }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
