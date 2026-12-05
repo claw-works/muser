@@ -111,6 +111,7 @@ section content that fills only a short stretch with no `length` written (so it 
   - `"mordent": true` - the note, its neighbour and back, quickly at the start: `true` or `2` is the whole tone above, `1` the semitone, a negative number the note below; `3` for the minor third above that a pentatonic tune needs. ABC: `!uppermordent!` / `P`, `!mordent!` / `M` (the neighbour is the next note of the key).
   - `"fermata": true` - the note is held 1.6 times its written length (`"fermata": 2.5` for another amount; a singer decides this, here the writer does). Everything else waits: the beats under the note are stretched, so other tracks stay aligned. ABC: `!fermata!` / `H`.
   - On a sung track the grace notes and the mordent belong to the syllable: write them on the note that carries the word.
+- Guitars and basses from the yinse library take theirs as note fields too: `"mute": true` (palm mute; how hard is the track's `mute`), `"articulation": "dead"` / `"harmonic"` / `"pinch"`, and `"strum"` in `instrument_params`. See [skills/rock-band.md](skills/rock-band.md).
 - Chinese instruments take their playing techniques as note fields: `"technique": "open"` / `"pressed"` / `"harmonic"` with `"harmonic": 2` (guqin, guzheng; `pitch` is the sounding pitch), `"damp": true` (止音), `"flutter": true` (dizi 花舌), `"trill": true` (颤音), `"half_trill": true` (虚颤音), `"tremolo": true`. See [skills/instruments/chinese.md](skills/instruments/chinese.md) and the page of the instrument you use.
 
 ## Instrument index (built-in + SFZ sound libraries + external VSTi)
@@ -133,6 +134,7 @@ section content that fills only a short stretch with no `length` written (so it 
 | Audio files (recordings, samples, loops) | [audio.md](skills/audio.md) | `"instrument": "audio"`, with the clip written as `"audio": { "file": "vocal.wav" }` |
 | Helping the user record vocals (how to prepare, record, check timing, mix, add atmosphere, finish, deliver) | [recording.md](skills/recording.md) | `muser view`'s record-vocals panel, `muser takes`, the project's `lyrics` |
 | Live session (starting, how to write a section, the autoplay loop, tempo changes with unchanged BPM, finishing) | [live.md](skills/live.md) | `muser live`, templates in `samples/live/` |
+| **A rock band**: which guitars, basses and kits, the amp rigs, the playing techniques, and how to balance a band | [rock-band.md](skills/rock-band.md) | `yinse:pluck/freepats/electric-guitar-di` + `{ "type": "amp", "model": "yinse:amp/freepats/metal" }`, `yinse:kit/tchackpoum/tchimera` |
 | **The yinse library**: instruments and effect models (amps, cabinets, pedals) that are not bundled - find them, install them, what happens when one is missing | [yinse.md](skills/yinse.md) | `muser yinse list` · `muser yinse search guitar` · `muser yinse install amp/freepats/clean` then `"model": "yinse:amp/freepats/clean"` |
 | Instruments extracted from recordings: install shared ones, or make your own (struck or plucked) | [yinse-extract.md](skills/instruments/yinse-extract.md) | `muser yinse install strike/grand-piano` then `yinse:strike/grand-piano`; `muser yinse extract <wav files> -o x.yinse.json` |
 | SFZ sound libraries | [sfz.md](skills/instruments/sfz.md) | `sfz:/path/to/Piano.sfz` or a path relative to `MUSER_SFZ_PATH` (built-in sampler, no plugin needed) |
@@ -413,6 +415,8 @@ mixing and recording, the lyric editor, the voicebank recorder, the loop / hummi
 ```bash
 muser studio song.muser.json --open    # page at http://127.0.0.1:8740/; add #mix, #lyrics, #voice or #loop to open on that tab
 ```
+
+The round swatch at the right of the studio's top bar changes the colours of all the pages (six themes; the choice is kept on the machine). A person who wants their own colours puts a `theme.css` in muser's config folder (`~/.config/muser/`), e.g. `:root { --accent: #ffd166; }`.
 
 **When you only need one function for a step of your own work, start just that page** - you decide which:
 `muser view song.muser.json` (play, balance, record vocals; re-renders when the project file changes),
