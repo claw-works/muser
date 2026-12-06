@@ -14,6 +14,7 @@ pub mod distortion;
 pub mod drummer;
 pub mod effects;
 pub mod export_data;
+mod follow;
 pub mod hum;
 pub mod instrument;
 pub mod levels;
@@ -214,14 +215,22 @@ pub use render::{
 /// `drummer` 没写种子时由工程 seed 与音轨、clip 位置推导。
 /// 只写了 `"from": "loop:<名字>"`、没有任何内容的 clip：loop 的名字。
 pub(crate) fn bare_loop(clip: &muser_core::Clip) -> Option<&str> {
-    let empty = clip.notes.is_empty() && clip.grid.is_none() && clip.abc.is_none() && clip.drummer.is_none() && clip.audio.is_none();
+    let empty = clip.notes.is_empty()
+        && clip.grid.is_none()
+        && clip.luogu.is_none()
+        && clip.follow.is_none()
+        && clip.abc.is_none()
+        && clip.drummer.is_none()
+        && clip.audio.is_none();
     clip.from.as_deref().and_then(|f| f.strip_prefix("loop:")).filter(|_| empty)
 }
 
 pub fn clip_notes(project: &muser_core::Project, ti: usize, ci: usize) -> Result<Vec<muser_core::Note>, String> {
     let track = &project.tracks[ti];
     let clip = &track.clips[ci];
-    let mut notes = clip.all_notes()?.into_owned();
+    // 锣鼓经的滚奏按秒排：要知道这里一拍多少秒（别的写法用不着，不去算速度表）。
+    let spb = if clip.luogu.is_some() { 60.0 / project.tempo_map().bpm_at(clip.start.0.max(0.0)) } else { 0.5 };
+    let mut notes = clip.all_notes_at(spb)?.into_owned();
     if let Some(name) = bare_loop(clip) {
         // 只写了 `"from": "loop:<名字>"`：从 loop 库取它的节奏型 / 音符，在 clip 长度里循环。
         let l = loop_library::load_for(name, project.base_dir.as_deref()).map_err(|e| format!("from: {e}"))?;
@@ -237,6 +246,12 @@ pub fn clip_notes(project: &muser_core::Project, ti: usize, ci: usize) -> Result
                     .filter(|n| n.start.0 < clip.length.0),
             );
         }
+    }
+    if let Some(f) = &clip.follow {
+        if !(f.step > 0.01 && f.step <= 8.0) || !(0.0..=1.0).contains(&f.velocity) || !(-48..=48).contains(&f.transpose) {
+            return Err("follow: step is 0.01 - 8 beats, velocity 0 - 1, transpose -48 - 48".into());
+        }
+        notes.extend(follow::expand(project, ti, ci, f)?);
     }
     if let Some(d) = &clip.drummer {
         let seed = d.seed.unwrap_or_else(|| muser_core::automation::derive_seed(project.seed, Some(ti), 0x4452_0000 + ci));
@@ -266,7 +281,7 @@ pub fn validate_score(project: &muser_core::Project) -> Result<(), EngineError> 
     let project = &*arrange::arranged(project).map_err(|e| EngineError::Core(muser_core::CoreError::Invalid(e)))?;
     for (ti, track) in project.tracks.iter().enumerate() {
         for (ci, clip) in track.clips.iter().enumerate() {
-            if clip.drummer.is_some() || bare_loop(clip).is_some() {
+            if clip.drummer.is_some() || clip.follow.is_some() || bare_loop(clip).is_some() {
                 clip_notes(project, ti, ci).map_err(|e| EngineError::Core(muser_core::CoreError::Invalid(format!("tracks[{ti}].clips[{ci}].{e}"))))?;
             }
         }

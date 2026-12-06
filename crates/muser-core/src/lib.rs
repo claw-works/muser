@@ -20,6 +20,7 @@ pub mod chord;
 pub mod effect;
 pub mod grid;
 pub mod humanize;
+pub mod luogu;
 pub mod routing;
 pub mod tempo;
 pub mod time;
@@ -185,6 +186,45 @@ impl Project {
         m.with_rubato(&points)
     }
 
+    /// 第 `ti` 条轨的速度表：没写轨上的 `rubato` 就是工程的。写了的：从第一个点到最后一个点，按会合点
+    /// （两头和 `meet`）分成几段，每一段里照那些倍数快慢，再整段配平，让段的两头落在工程速度表的同一刻。
+    pub fn track_tempo_map(&self, ti: usize) -> tempo::TempoMap {
+        let g = self.tempo_map();
+        let Some(t) = self.tracks.get(ti).filter(|t| t.rubato.len() >= 2) else { return g };
+        let pts = &t.rubato;
+        let (first, last) = (pts[0].0, pts[pts.len() - 1].0);
+        if last - first < 1e-9 {
+            return g;
+        }
+        let factor = |beat: f64| {
+            let i = pts.partition_point(|p| p.0 <= beat);
+            match (i.checked_sub(1).map(|i| pts[i]), pts.get(i).copied()) {
+                (Some(a), Some(b)) => a.1 + (b.1 - a.1) * (beat - a.0) / (b.0 - a.0).max(1e-9),
+                (None, Some(p)) | (Some(p), None) => p.1,
+                (None, None) => 1.0,
+            }
+        };
+        let mut anchors: Vec<f64> = [first, last].into_iter().chain(t.meet.iter().copied().filter(|&b| b > first && b < last)).collect();
+        anchors.sort_by(f64::total_cmp);
+        anchors.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        // 先不配平地排一遍（会合点也当成拐点，和最后的表拐在同样的地方），量出每一段要多少秒
+        let shaped = |k: &dyn Fn(usize) -> f64| {
+            let mut out: Vec<(f64, f64)> = vec![(first, 1.0)];
+            for (i, w) in anchors.windows(2).enumerate() {
+                let (a, b, k) = (w[0], w[1], k(i));
+                out.push((a, factor(a) * k));
+                out.extend(pts.iter().filter(|p| p.0 > a + 1e-9 && p.0 < b - 1e-9).map(|p| (p.0, p.1 * k)));
+                out.push((b, factor(b - 1e-9) * k));
+            }
+            out.push((last, 1.0));
+            g.with_rubato(&out)
+        };
+        let m = shaped(&|_| 1.0);
+        // 这一段照倍数走要多少秒、照工程走要多少秒：比值就是整段要再快多少
+        let ks: Vec<f64> = anchors.windows(2).map(|w| m.secs_between(w[0], w[1] - w[0]) / g.secs_between(w[0], w[1] - w[0]).max(1e-12)).collect();
+        shaped(&|i| ks[i])
+    }
+
     /// 段落里换调律的地方：(起点拍, 从那里起的调律)，按时间排好。没有段落写 `tuning` 时为空（整首用工程的 `tuning`）。
     pub fn tuning_changes(&self) -> Vec<(f64, &tuning::Tuning)> {
         let mut out = Vec::new();
@@ -305,7 +345,14 @@ impl Project {
                 match (&clip.audio, audio_track) {
                     (Some(a), true) => {
                         a.validate(&format!("{at}.audio")).map_err(CoreError::Invalid)?;
-                        if !clip.notes.is_empty() || clip.abc.is_some() || clip.grid.is_some() || clip.drummer.is_some() || !clip.pedal.is_empty() {
+                        if !clip.notes.is_empty()
+                            || clip.abc.is_some()
+                            || clip.grid.is_some()
+                            || clip.luogu.is_some()
+                            || clip.follow.is_some()
+                            || clip.drummer.is_some()
+                            || !clip.pedal.is_empty()
+                        {
                             return Err(CoreError::Invalid(format!("{at}: an audio clip cannot also contain notes (notes / abc / grid / drummer / pedal)")));
                         }
                     }
@@ -472,6 +519,27 @@ impl Project {
             }
         }
         for (ti, t) in self.tracks.iter().enumerate() {
+            let who = if t.name.is_empty() { format!("tracks[{ti}]") } else { format!("track '{}'", t.name) };
+            if t.rubato.len() == 1 || (t.rubato.is_empty() && !t.meet.is_empty()) {
+                return Err(format!(
+                    "{who}: a track's rubato needs at least two points - it is free between the first and the last and meets the other tracks at both"
+                ));
+            }
+            for (i, &(beat, factor)) in t.rubato.iter().enumerate() {
+                if !(beat.is_finite() && beat >= 0.0) || !(0.1..=4.0).contains(&factor) {
+                    return Err(format!("{who}: rubato[{i}] = [{beat}, {factor}]: write [beat, factor] with beat 0 or later and factor 0.1 - 4"));
+                }
+                if i > 0 && beat < t.rubato[i - 1].0 {
+                    return Err(format!("{who}: rubato[{i}]: beat {beat} is before the point in front of it; the points go in order"));
+                }
+            }
+            if let (Some(a), Some(b)) = (t.rubato.first(), t.rubato.last()) {
+                if let Some(m) = t.meet.iter().find(|&&m| !(m > a.0 && m < b.0)) {
+                    return Err(format!("{who}: meet {m} is not between the first and the last point of its rubato ({} - {})", a.0, b.0));
+                }
+            }
+        }
+        for (ti, t) in self.tracks.iter().enumerate() {
             if t.parts.is_empty() {
                 continue;
             }
@@ -588,6 +656,13 @@ pub struct Track {
     /// 人性化演奏（整轨默认；clip 上的同名字段覆盖它）。见 [`humanize`]。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub humanize: Option<humanize::Humanize>,
+    /// 只有这条轨自由（紧拉慢唱、散唱）：`[[拍, 倍数], …]`，写法同工程的 `rubato`，但别的轨照拍子走。
+    /// 从第一个点到最后一个点之间，这条轨里面快慢随它，**两头和别的轨对齐**（总时长不变）；`meet` 里再标中间要对齐的拍。默认空。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rubato: Vec<(f64, f64)>,
+    /// `rubato` 中间要和别的轨会合的拍（一句的头尾）。相邻两个会合点之间各自伸缩、各自对齐。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub meet: Vec<f64>,
     /// 该音轨上的所有 clip。
     #[serde(default)]
     pub clips: Vec<Clip>,
@@ -610,6 +685,8 @@ impl Track {
             sends: std::collections::BTreeMap::new(),
             automation: Vec::new(),
             humanize: None,
+            rubato: Vec::new(),
+            meet: Vec::new(),
             clips: Vec::new(),
             parts: Default::default(),
         }
@@ -648,6 +725,12 @@ pub struct Clip {
     /// 步进网格（鼓、贝斯线），在 clip 长度里循环展开，与 `notes` 合在一起。见 [`grid`]。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grid: Option<grid::Grid>,
+    /// 锣鼓经：京剧锣鼓的口念谱（`"大 台 | 仓 才 | 仓 才台 | 仓 -"`），展开成锣鼓套件上的音符。见 [`luogu`]。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub luogu: Option<luogu::Luogu>,
+    /// 跟腔：这个 clip 的音符跟着另一条轨此刻的音生成（胡琴跟唱）。由引擎展开。见 [`Follow`]。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow: Option<Follow>,
     /// 生成式鼓手（以 loop 为底加变化与过门），由引擎展开（`muser_engine::clip_notes`）。见 [`grid::Drummer`]。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drummer: Option<grid::Drummer>,
@@ -673,6 +756,8 @@ impl Clip {
             humanize: None,
             abc: None,
             grid: None,
+            luogu: None,
+            follow: None,
             drummer: None,
             from: None,
             audio: None,
@@ -684,7 +769,13 @@ impl Clip {
     /// 全部音符：`notes` 加上 `abc`、`grid` 文字写法展开的音符（相对 clip 起点）。写法有错时报错（校验时已检查）。
     /// 不含 `drummer`（要读 loop 库，由引擎展开：`muser_engine::clip_notes`）。
     pub fn all_notes(&self) -> Result<std::borrow::Cow<'_, [Note]>, String> {
-        if self.abc.is_none() && self.grid.is_none() {
+        // 锣鼓经里滚奏的密度按秒算；这里不知道速度，按每拍半秒。引擎展开时用真的速度（`all_notes_at`）。
+        self.all_notes_at(0.5)
+    }
+
+    /// 同 [`Clip::all_notes`]，`seconds_per_beat` 是这个 clip 所在处一拍多少秒。
+    pub fn all_notes_at(&self, seconds_per_beat: f64) -> Result<std::borrow::Cow<'_, [Note]>, String> {
+        if self.abc.is_none() && self.grid.is_none() && self.luogu.is_none() {
             return Ok(std::borrow::Cow::Borrowed(&self.notes));
         }
         let mut all = self.notes.clone();
@@ -694,8 +785,47 @@ impl Clip {
         if let Some(g) = &self.grid {
             all.extend(g.expand(self.length.0)?);
         }
+        if let Some(l) = &self.luogu {
+            all.extend(l.expand(self.length.0, seconds_per_beat).map_err(|e| format!("luogu: {e}"))?);
+        }
         Ok(std::borrow::Cow::Owned(all))
     }
+}
+
+/// 跟腔（clip 的 `follow`）：跟哪条轨、怎么跟。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Follow {
+    /// 被跟的那条轨的名字。
+    pub track: String,
+    /// `tight`：照 `step` 匀着拉他这一刻的音（紧拉慢唱）；`unison`：他唱一个音就拉一个音。
+    #[serde(default)]
+    pub mode: FollowMode,
+    /// `tight` 一弓几拍，默认 0.5。
+    #[serde(default = "default_follow_step")]
+    pub step: f64,
+    /// 移几个半音（低八度跟：-12），默认 0。
+    #[serde(default)]
+    pub transpose: i32,
+    /// 力度，默认 0.6。
+    #[serde(default = "default_follow_velocity")]
+    pub velocity: f32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FollowMode {
+    #[default]
+    Tight,
+    Unison,
+}
+
+fn default_follow_step() -> f64 {
+    0.5
+}
+
+fn default_follow_velocity() -> f32 {
+    0.6
 }
 
 /// 弦乐器（古琴、古筝）的逐音奏法：散音、按音、泛音。音高仍写听到的音高；泛音节点分母决定保留哪些弦模式。
@@ -1108,6 +1238,26 @@ mod tests {
         t.clips.push(Clip::new(8.0, 2.0)); // ends at beat 10
         p.tracks.push(t);
         assert_eq!(p.duration_beats(), Beats(10.0));
+    }
+
+    /// 轨上的 rubato：里面快慢不同，会合点上和工程的速度表是同一刻；别的轨不动。
+    #[test]
+    fn a_free_track_meets_the_others_at_its_anchors() {
+        let mut p = Project::new("t", 120.0);
+        p.rubato = vec![(0.0, 1.0), (10.0, 0.8)];
+        let mut t = Track::new("唱", "wind.flute");
+        t.rubato = vec![(4.0, 0.5), (6.0, 1.5), (12.0, 0.4)];
+        t.meet = vec![8.0];
+        p.tracks.push(Track::new("板", "drums.acoustic"));
+        p.tracks.push(t);
+        let (g, own) = (p.tempo_map(), p.track_tempo_map(1));
+        assert_eq!(p.track_tempo_map(0), g);
+        for beat in [0.0, 2.0, 4.0, 8.0, 12.0, 13.0, 20.0] {
+            assert!((own.secs_at(beat) - g.secs_at(beat)).abs() < 1e-9, "beat {beat}: {} vs {}", own.secs_at(beat), g.secs_at(beat));
+        }
+        // 开头慢（落在后面），所以第 5 拍比工程的晚
+        assert!(own.secs_at(5.0) > g.secs_at(5.0) + 0.05);
+        assert!((own.secs_at(10.0) - g.secs_at(10.0)).abs() > 0.02);
     }
 
     #[test]

@@ -413,9 +413,9 @@ pub struct KaraokeToken {
 /// 卡拉 OK 和 `muser takes --timing` 都以它为准。
 pub fn guide_notes(project: &muser_core::Project) -> Vec<(f64, f64, u8)> {
     let Ok(p) = crate::arrange::arranged(project) else { return Vec::new() };
-    let tm = p.tempo_map();
     let mut out: Vec<(f64, f64, u8)> = Vec::new();
     for (ti, t) in p.tracks.iter().enumerate() {
+        let tm = p.track_tempo_map(ti);
         for (ci, c) in t.clips.iter().enumerate() {
             for n in crate::clip_notes(&p, ti, ci).unwrap_or_default() {
                 if n.lyric.is_some() {
@@ -442,6 +442,7 @@ pub fn karaoke(project: &muser_core::Project) -> Vec<KaraokeLine> {
     // 每个音节：开始、结束、读音、写在音符上的字（有的话）
     let mut syl: Vec<(f64, f64, String, Option<String>)> = Vec::new();
     for (ti, t) in p.tracks.iter().enumerate() {
+        let tm = p.track_tempo_map(ti);
         for (ci, c) in t.clips.iter().enumerate() {
             let mut notes = crate::clip_notes(&p, ti, ci).unwrap_or_default();
             notes.sort_by(|a, b| a.start.0.total_cmp(&b.start.0));

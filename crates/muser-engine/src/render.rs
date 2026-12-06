@@ -239,7 +239,9 @@ fn strum_offsets(notes: &[muser_core::Note], clip_start: f64, gap: f64) -> Vec<f
 /// 一条音轨的全部演奏动作（样本帧, 动作），按时间排序；同帧先 Off 后 On。
 fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
     let track = &project.tracks[ti];
-    let (sr, tm) = (cx.sr, &*cx.tm);
+    // 这条轨自己自由（轨上的 `rubato`）：音符按它自己的速度表排，别的（自动化、效果的拍）照工程的。
+    let own = (!track.rubato.is_empty()).then(|| project.track_tempo_map(ti));
+    let (sr, tm) = (cx.sr, own.as_ref().unwrap_or(&*cx.tm));
     let mut acts: Vec<(usize, Act)> = Vec::new();
     let mut bent = 0usize;
     let shared_wheel = track.instrument_params.get("@bend").and_then(serde_json::Value::as_str) == Some("track");
@@ -702,6 +704,14 @@ pub(crate) fn schedule_ticks(project: &Project, ti: usize, tpq: u16) -> Vec<(usi
     // 速度会变时用 60 BPM、每秒 tpq 个 tick（秒 = 拍）：tick 准确。
     // shortcut: 变速的工程里 humanize 的毫秒偏移按 60 BPM 换成 tick（偏差是 BPM/60 倍）；要准时按每个音当时的速度换算。
     let tm = project.tempo_map();
+    if !project.tracks[ti].rubato.is_empty() {
+        // 自己自由的轨：照真的时间排，再把每一刻换回工程的拍（MIDI 只有一张速度表）。
+        let sr = 48_000.0;
+        let settings = RenderSettings::default();
+        let spec = ProcessSpec { sample_rate: sr, max_block_size: settings.block_size, num_channels: 2 };
+        let acts = schedule(project, ti, &Ctx { tm: Arc::new(tm.clone()), sr, settings, total_frames: 0, spec });
+        return acts.into_iter().map(|(f, a)| ((tm.beat_at(f as f64 / sr) * f64::from(tpq)).round().max(0.0) as usize, a)).collect();
+    }
     let (tm, bpm) = if tm.is_constant() { (tm, project.tempo) } else { (muser_core::tempo::TempoMap::constant(60.0), 60.0) };
     // 渲染按帧截断取整；拍 → 秒 → tick 的浮点误差可能让整拍落成 479.9999 → 479，放大一点点避免少一 tick。
     let sr = f64::from(tpq) * bpm / 60.0 * (1.0 + 1e-9);

@@ -298,6 +298,20 @@ point and after the last it stays at that point's factor. Two points on the same
 - **Music without a metre** (chant, an unmeasured prelude, alap, 散板): write every note as the same short value with no bar lines
   (`"abc": "L:1/8\nD F G F G A G D2"`), and let `rubato` give the phrases their shape. Bar lines and a time signature are not required.
 - **Romantic rubato**: push ahead through the middle of a phrase (1.1) and give the time back at its end (0.8).
+- **One part free over the others** (a singer who takes their time over an accompaniment that keeps its pulse: 紧拉慢唱 in Chinese opera's 摇板, a
+  recitative over held chords, a cadenza): write `rubato` on that **track** instead of the project, with at least two points. Between its first and its
+  last point the track speeds up and slows down as drawn, and it is back with the others at both ends - the factors only say where it lingers and
+  where it hurries, the total time is made to fit. `"meet": [16, 32]` lists beats in between where it must be together with the others again
+  (phrase ends). The other tracks do not move; `muser export-data` gives the seconds each note of the free track lands on.
+
+  ```json
+  { "name": "voice", "instrument": "yinse.voice.alto", "rubato": [[4, 0.7], [9, 1.5], [14, 1.1], [16, 1.6], [22, 0.45], [28, 0.45]], "meet": [16], "clips": [ … ] }
+  ```
+- **An accompaniment that follows that singer** (the fiddle of Chinese opera, 跟腔): a clip with `"follow": { "track": "voice" }` instead of notes
+  plays what the named track is singing at that moment. `"mode": "tight"` (default) bows steadily every `step` beats (0.5) on the singer's current
+  note, with its upper neighbour every few bows, and keeps going through the singer's rests - with a free singer this is 紧拉慢唱 (摇板);
+  `"mode": "unison"` plays note for note with the singer. `"transpose": -12` follows an octave lower, `"velocity"` sets how loud.
+  The fiddle's own interludes (过门) between the lines are ordinary notes in other clips.
 - It multiplies whatever tempo is in force (a section's `tempo`, a `tempo_ramp_bars`). Beats stay beats: clips, automation, lyrics and
   `export-data` all follow. Points are in beats from the start of the piece, in order.
 - The lyric editor and the loop editor draw time evenly and audition without the rubato; the mixing page and renders have it.

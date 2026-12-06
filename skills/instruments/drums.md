@@ -138,17 +138,33 @@ the small gong rises ("taing"). Write the pieces by name in a `grid` or by key i
 | 52 | `xiaoluo` | 小锣 small gong | "tai": bright and clear, slides up to 684 Hz (from about 560 Hz when hit hard, less when soft), ringing three seconds |
 | 55 | `xiaobo` | 小钹 small cymbals | thin and bright: a bell cluster near 800 Hz under a flat sheet from 2.5 kHz up, a second long |
 | 56 | `zhongbo` | 中钹 medium cymbals | between the two: a sheet from 1.3 kHz up, rings three seconds |
-| 57 | `naobo` | 大钹 cymbals (nao/bo) | open clash, a dense unpitched sheet of brass strongest at 1-5 kHz, the low part ringing longest; a later 58 chokes it |
+| 57 | `naobo` | 铙钹 cymbals (the opera's nao/bo, 京钹) | a bright, dense clash: strong partials near 2.4 and 2.7 kHz in a thick sheet that is as loud at 5-10 kHz as at 2-3 kHz, almost nothing below 500 Hz (512 partials from a recorded stroke); rings about 2.5 s, as when the player damps it; a later 58 chokes it |
 | 58 | `naobo_mute` | 大钹闷击 cymbals pressed together | short muted "qi" |
 | 75 | `bangzi` | 梆子 bangzi | very high wood, the beat of 梆子腔 operas |
 | 76 / 77 | `muyu` / `muyu_low` | 木鱼 wood blocks | high / low |
 | 81 | `pengling` | 碰铃 bells | two little bells, beating against each other |
 
-Luogu syllables (锣鼓经) map onto pieces: **仓** (cang) = big gong + cymbals + bangu together; **才** (cai) = cymbals; **台** (tai) = small gong;
-**七** (qi) = muted cymbals (58); **大** (da) = one bangu stroke; **嘟** (du) = a bangu roll (strokes getting faster); **令** (ling) = a light small-gong stroke.
+**Write it in luogu syllables (锣鼓经)**, the spoken notation of this music, as a clip's `"luogu"`:
 
-- 四击头 (the four-stroke cadence that ends an entrance): 大 大 | 仓 . 才 . | 七 才 | 仓 — —
-- 急急风 (fast running): 仓才 仓才 … on every half beat, bangu on every stroke, ending on 仓 七 七 仓.
+```json
+{ "start": 0, "length": 8, "luogu": "大 台 | 仓 才 | 仓 才台 | 仓 -" }
+```
+
+- Each word between spaces takes one beat (`{ "text": "…", "unit": 0.5 }` for another unit); the syllables of a word share it (`才台` is two halves).
+  `-` `0` `乙` `个` are silent (the gong rings on); `|` is only for the eye; `( 仓 才 )*4` repeats; `"loop": true` starts over until the clip ends.
+- **仓** = big gong, cymbals and small gong together; **顷** the same, soft; **空** = big gong alone, soft; **切** / **才** = cymbals
+  (after the word `小钹:` they are the small cymbals, `铙钹:` switches back); **七** = cymbals, lighter; **扑** = cymbals pressed together;
+  **台** = small gong; **另** a soft one; **答** / **大** = bangu, one stick; **八** both sticks; **扎** = clapper and bangu together; **哆** **龙** **冬** light ones;
+  **嘟** = a bangu roll that lasts up to the next stroke (`嘟鲁`); **衣** = the clapper. `^` in a word holds that beat (a fermata).
+  Uneven divisions are written with `-`: `仓--切` is dotted, `八答台-` two quick strokes and a longer one.
+- **42 named patterns**, written `@四击头`, `@急急风*4` (`*N`: how often the repeated parts are played; 2 if left out):
+  entrances and exits (`四击头` `软四击头` `五击头` `冲头` `长尖` `圆场` `归位`), before an aria (`导板` `帽子头` `慢长锤` → 慢板 / 原板,
+  `快长锤` → 摇板, `夺头` → 原板, `凤点头` → 摇板 / 散板 / 流水, `紧锤` → 快板, `闪锤` → 流水 / 快板, `纽丝` → 散板 / 摇板, `抽头` → 二黄摇板, `硬三锤`, `叫头`), after one (`收头` `住头` `扫头`),
+  action and feeling (`急急风` `马腿儿` `乱锤` `脆头` `哭头` `阴锣` `撕边一击` `两击` `三击`); several have a light form on the small gong
+  (`@小锣五击头`) or the small cymbals. **`muser luogu`** lists them all with their syllables and use;
+  `muser luogu "@急急风*4" --unit 0.5` shows the strokes and how many beats they take (the clip's `length`).
+- The patterns follow the notation shown in Liu Yue's video course 京剧打击乐·锣鼓经 (1988). Real playing is not metronomic: 急急风 and 冲头
+  speed up (use `rubato`), the last strokes of a cadence broaden. Patterns not built in go in syllable by syllable.
 - 吹打: 大鼓 on the strong beats, 堂鼓 between, 鼓边 on the off-beats, 小钹 on every half beat.
 - The pieces of one stroke are written at the same `start`. 仓 stacks three loud pieces: leave headroom (track `gain_db` about -8).
 - Per piece: `{ "daluo": { "tune": -3, "decay": 1.5 }, "xiaoluo": { "tune": 2 } }`: a lower, longer big gong for 京剧 "大锣"; `tone` softens or hardens the strike.

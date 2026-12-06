@@ -3,6 +3,21 @@
 Each release's notes on GitHub are the section for its tag below (the release workflow copies it).
 Write the next version's section here before tagging; the heading must be `## vX.Y.Z`.
 
+## v0.9.0 (in progress)
+
+Chinese opera: kunqu and jingju.
+
+### Percussion
+
+- **Luogu syllables (锣鼓经) as notation.** A clip's `"luogu": "0 答台 | 仓 - | 仓 切台 | 仓 切 | 仓 0"` is played on the Peking-opera percussion kit (`yinse:kit/cloudbeer/jingju-luogu`): each word a beat, the syllables of a word sharing it, `-` silent, `( … )*4` repeated, 嘟 a roll up to the next stroke, `^` a fermata, `小钹:` for the small cymbals. 42 patterns go by name (`@四击头`, `@急急风*4`, `@慢长锤`, `@凤点头`, `@导板` …), each with what it is used for - which entrance, which kind of aria it opens. They follow the notation shown in Liu Yue's video course 京剧打击乐·锣鼓经 (1988). `muser luogu` lists syllables and patterns, and `muser luogu "<text>"` shows what a text plays and how many beats it takes.
+
+- **Cymbals can be dense.** A hit of a yinse kit plays up to 512 resonances (it was 64): a cymbal clash is hundreds of partials at once, and with 64 it came out as a few thin lines. The opera cymbals (铙钹) of `yinse:kit/cloudbeer/jingju-luogu` were redone this way from a recorded stroke - measured against it: the twelve strongest frequencies carry 48% of the energy (49% in the recording; 91% in a version with sixteen partials), band levels within 5 dB.
+
+### Time
+
+- **One track free over the others.** `"rubato": [[beat, factor], …]` on a track (it was a field of the project only) lets that track alone linger and hurry while the others keep their pulse - 紧拉慢唱, the singer of a 摇板 over a fiddle that keeps running; a recitative; a cadenza. Between the first and the last point the track follows the factors and is back with the others at both ends: the factors give the shape, the total time is fitted. `"meet": [16, 32]` names beats in between where it must be together with the others again. Subtitles, `export-data` and MIDI export follow the track's own time; automation and effects in beats follow the project's.
+- **An accompaniment that follows a singer.** A clip with `"follow": { "track": "voice" }` plays what that track is singing at the moment: `"mode": "tight"` bows steadily on the singer's current note and through the rests (with a free singer, the fiddle of a 摇板), `"mode": "unison"` plays note for note; `step`, `transpose`, `velocity`. The moments the fiddle changes note are where the singer really is, also when the singer is free.
+
 ## v0.8.0
 
 The rock band: guitars, bass and drums from recordings, an amplifier and the pedals in front of and behind it, the playing techniques of a guitarist. Besides that: singing in Japanese and Latin and by several people at once, free rhythm, ornaments as note markings, a recorder for voicebanks that works in two passes, and one studio for all the pages.

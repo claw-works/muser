@@ -106,7 +106,8 @@ impl KitParams {
     }
 }
 
-const MAX_MODES: usize = 64;
+/// 一下最多多少个模式。镲要几百个才够密（64 个听着是几根线，薄）；鼓、锣几十个就够。
+const MAX_MODES: usize = 512;
 const CONTROL: u32 = 32;
 
 #[derive(Clone, Copy, Default)]
@@ -125,7 +126,7 @@ struct Osc {
 
 struct Hit {
     piece: usize,
-    oscs: [Osc; MAX_MODES],
+    oscs: Vec<Osc>,
     count: usize,
     /// 共振还差多少没涌起来（1 − 现在的比例）与每帧乘多少（[`PieceDef::mode_attack`]）。
     swell: f64,
@@ -451,7 +452,7 @@ impl Kit {
         }
         let sr = self.sr;
         let f0 = def.f0 * (set.tune / 12.0).exp2();
-        let mut oscs = [Osc::default(); MAX_MODES];
+        let mut oscs = vec![Osc::default(); def.modes.len().min(MAX_MODES)];
         let mut count = 0;
         let mut longest = def.noise_s * 6.0;
         self.seed = self.seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);

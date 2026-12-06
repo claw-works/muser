@@ -134,6 +134,14 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Luogu (锣鼓经, the spoken notation of Peking-opera percussion): list the syllables and named patterns, or show what a text expands to and how many beats it takes.
+    Luogu {
+        /// A luogu text, e.g. "大 台 | 仓 才 | 仓 才台 | 仓 -" or "@急急风*8"; default: list syllables and patterns.
+        text: Option<String>,
+        /// Beats per word.
+        #[arg(long, default_value_t = 1.0)]
+        unit: f64,
+    },
     /// List the available effects; with a name, show that effect's parameters, ranges, defaults and examples.
     Effects {
         /// Effect name (e.g. reverb); default: list all.
@@ -790,6 +798,7 @@ fn run() -> Result<()> {
         Command::Validate { project } => cmd_validate(&project),
         Command::Instruments { name, family, json } => cmd_instruments(name.as_deref(), family.as_deref(), json),
         Command::Effects { name, json } => cmd_effects(name.as_deref(), json),
+        Command::Luogu { text, unit } => cmd_luogu(text.as_deref(), unit).map_err(anyhow::Error::msg),
         Command::New { output } => cmd_new(output.as_deref()),
         Command::SelfUpdate { check, version } => self_update::run(check, version),
         Command::Migrate { projects, from, write } => cmd_migrate(&projects, &from, write),
@@ -1174,6 +1183,43 @@ fn cmd_instruments(name: Option<&str>, family: Option<&str>, json: bool) -> Resu
         "\n{} in total, level-calibrated: at gain_db 0 they are roughly equally loud (reference phrase about -20 LUFS). You can also load an SFZ sound library with sfz:/path/to.sfz, or a third-party VSTi with plugin:/path/to.vst3 (not calibrated; `muser sounds describe` tells how much louder/quieter than the built-in instruments it is).\n`muser instruments <name>` shows details and adjustable parameters.",
         list.len()
     );
+    Ok(())
+}
+
+/// `muser luogu`：锣鼓经的字、叫得出名字的锣鼓点；给了文字就展开它、报它占几拍。
+fn cmd_luogu(text: Option<&str>, unit: f64) -> Result<(), String> {
+    use muser_core::luogu::{Luogu, PATTERNS, SYLLABLES};
+    let piece = |k: u8| muser_core::grid::DRUM_PIECES.iter().rev().find(|(_, key)| *key == k).map_or_else(|| k.to_string(), |(n, _)| n.to_string());
+    let Some(text) = text else {
+        println!("Syllables (a clip's \"luogu\"; on the kit yinse:kit/cloudbeer/jingju-luogu):");
+        for (names, hits, what) in SYLLABLES {
+            let names: Vec<String> = names.chars().map(String::from).collect();
+            println!("  {:<8} {what}: {}", names.join(" "), hits.iter().map(|h| piece(h.0)).collect::<Vec<_>>().join(" + "));
+        }
+        println!("  {:<8} a bangu roll up to the next stroke", "嘟");
+        println!("  {:<8} nothing (the gong rings on)", "- 0 乙 个");
+        println!("\nEach word (between spaces) takes one unit (1 beat unless \"unit\" says otherwise); the syllables of a word share it. | is only for the eye. ( … )*4 repeats.");
+        println!("  {:<8} after it the cymbal syllables (才 切 七) are the small cymbals; 铙钹: switches back", "小钹:");
+        println!("  {:<8} in a word: this beat is held (a fermata)", "^");
+        println!(
+            "\nNamed patterns (write @name or @name*N, N = how often the repeated parts are played, 2 if not given; 大锣 in front of a name may be left out):"
+        );
+        for p in PATTERNS {
+            println!("  {} ({}): {}\n      {}", p.0, p.1, p.2, p.3);
+        }
+        return Ok(());
+    };
+    let l = Luogu::Full { text: text.to_string(), unit: Some(unit), velocity: None, repeat: false };
+    let beats = l.beats()?;
+    let notes = l.expand(beats, 0.5)?;
+    let mut at: Vec<f64> = notes.iter().map(|n| n.start.0).collect();
+    at.sort_by(f64::total_cmp);
+    at.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    println!("{beats} beats, {} strokes on {} notes", at.len(), notes.len());
+    for t in at {
+        let here: Vec<String> = notes.iter().filter(|n| (n.start.0 - t).abs() < 1e-9).map(|n| piece(n.pitch)).collect();
+        println!("  {t:>7.3}  {}", here.join(" + "));
+    }
     Ok(())
 }
 
