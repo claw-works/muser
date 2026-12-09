@@ -5,13 +5,17 @@ Write the next version's section here before tagging; the heading must be `## vX
 
 ## v0.9.0 (in progress)
 
-Chinese opera: kunqu and jingju.
-
 ### Percussion
 
 - **Luogu syllables (锣鼓经) as notation.** A clip's `"luogu": "0 答台 | 仓 - | 仓 切台 | 仓 切 | 仓 0"` is played on the Peking-opera percussion kit (`yinse:kit/cloudbeer/jingju-luogu`): each word a beat, the syllables of a word sharing it, `-` silent, `( … )*4` repeated, 嘟 a roll up to the next stroke, `^` a fermata, `小钹:` for the small cymbals. 42 patterns go by name (`@四击头`, `@急急风*4`, `@慢长锤`, `@凤点头`, `@导板` …), each with what it is used for - which entrance, which kind of aria it opens. They follow the notation shown in Liu Yue's video course 京剧打击乐·锣鼓经 (1988). `muser luogu` lists syllables and patterns, and `muser luogu "<text>"` shows what a text plays and how many beats it takes.
 
 - **Cymbals can be dense.** A hit of a yinse kit plays up to 512 resonances (it was 64): a cymbal clash is hundreds of partials at once, and with 64 it came out as a few thin lines. The opera cymbals (铙钹) of `yinse:kit/cloudbeer/jingju-luogu` were redone this way from a recorded stroke - measured against it: the twelve strongest frequencies carry 48% of the energy (49% in the recording; 91% in a version with sixteen partials), band levels within 5 dB.
+
+- **A sheng in the yinse library** (`yinse:blow/commons/soprano-sheng`, CC0): the Chinese mouth organ, every semitone from G3 to F#6, playing several notes at once. To extract it, `muser yinse extract --held` now takes notes with as little as 0.2 s of steady sound (it wanted 0.8 s): enough for reeds and organ pipes, whose tone does not change while they sound; instruments that waver still need long notes.
+
+- **Harpsichords, recorders and a Renaissance organ in the yinse library** (16 instruments from the Versilian Community Sample Library, CC0, under `yinse:pluck/vcsl/…` and `yinse:blow/vcsl/…`): French, Flemish (8' and 4'), Italian and English harpsichords; soprano, alto, tenor and bass baroque recorders, plain and with vibrato; a Renaissance organ with its 8', 4' and full registrations. A harpsichord has no dynamics, so `muser yinse extract` has a new `--fixed-velocity`: the instrument plays every note as it was recorded, whatever velocity is written.
+
+- **A cornet in the yinse library** (`yinse:blow/cloudbeer/cornet`, CC0): rounder and darker than the trumpet, for early jazz and brass bands. Fitted by hand: its harmonics and vibrato are measured in a recorded performance, the attack and the rest come from the library's trumpet; one dynamic, G3 to A#5.
 
 ### Time
 

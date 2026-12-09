@@ -482,6 +482,10 @@ enum YinseCommand {
         /// released note takes to die (seconds, e.g. 0.2). Without it notes ring on (harp, bells); with --from it is measured
         #[arg(long)]
         release: Option<f64>,
+        /// For instruments whose touch changes neither loudness nor tone (harpsichord): every note is played as recorded,
+        /// whatever its velocity
+        #[arg(long)]
+        fixed_velocity: bool,
         /// With --held: the recordings are a section (several players in unison): every note is played by this many voices,
         /// slightly apart in pitch (as far apart as measured) and not vibrating together. Implies --poly
         #[arg(long)]
@@ -1860,6 +1864,7 @@ fn cmd_yinse(command: YinseCommand) -> Result<()> {
             glide,
             vibrato,
             release: stop,
+            fixed_velocity,
             ensemble,
             strokes,
             tremolo,
@@ -1954,6 +1959,10 @@ fn cmd_yinse(command: YinseCommand) -> Result<()> {
             if let Some(r) = release {
                 eprintln!("  dampers: released notes die in {r:.2} s");
                 table.release = Some((r * 1000.0).round() / 1000.0);
+            }
+            if fixed_velocity {
+                eprintln!("  no dynamics: every note plays as recorded, whatever its velocity");
+                table.fixed_velocity = true;
             }
             trim_to_recordings(&mut table, &files, &output)?;
             std::fs::write(&output, serde_json::to_string(&table)?)?;

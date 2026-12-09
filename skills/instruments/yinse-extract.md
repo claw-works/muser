@@ -156,6 +156,8 @@ A4_v80.wav  A4_v80_mute.wav  D5_tremolo.wav  A4_vibrato.wav  E4_damp.wav
 
 - Notes ring on after they end (no dampers); set `"release": 0.3` in `instrument_params` to damp them. For an instrument
   whose notes are always stopped when they end (bass guitar), extract with `--release 0.2`: that becomes its default.
+- An instrument whose touch changes neither loudness nor tone (harpsichord): extract with `--fixed-velocity`; every note
+  then plays as recorded, whatever velocity is written.
 - After extracting, every recording is played on the result and compared: a note that came out too loud or soft is
   corrected, and one that rings much longer than its recording (very short sounds: dead notes, staccato) is shortened.
 - `"tremolo": true` on a note plays it as a tremolo (`tremolo_rate` strokes a second); `bend` works on every note.

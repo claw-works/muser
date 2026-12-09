@@ -53,6 +53,9 @@ pub struct ModalTable {
     /// 松开后余音到 -60 dB 的秒数（有制音器的乐器，如钢琴）；没有就是不止音，弦自己响完。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release: Option<f64>,
+    /// 力度不改变响度和音色的乐器（羽管键琴：拨子怎么按都是一样地拨）：每个音都按录音时的力度弹。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed_velocity: bool,
     /// 音量校准（dB）：加上它，参考乐句是 -20 LUFS，和内置乐器一样响（见 [`crate::levels`]）。
     /// 录音的电平各家不一样（有的每个音都拉到满刻度），不校的话直录的吉他比别的乐器响十来 dB，
     /// 后面接的音箱、压缩被推过了头。老的文件没有这一项，是 0：照录音原来的电平。
@@ -1087,7 +1090,17 @@ pub fn extract(inputs: &[PathBuf], name: &str, mut on_note: impl FnMut(&NoteTabl
         vibrato: gestures.vibrato.map(|v| Vibrato { depth: r(v.depth), rate: r(v.rate), delay: r(v.delay) }),
         damp: gestures.damp.map(r),
     };
-    Ok(ModalTable { format: FORMAT.into(), version: VERSION, name: name.into(), resonance: r(resonance), notes, gestures, release: None, level_db: 0.0 })
+    Ok(ModalTable {
+        format: FORMAT.into(),
+        version: VERSION,
+        name: name.into(),
+        resonance: r(resonance),
+        notes,
+        gestures,
+        release: None,
+        fixed_velocity: false,
+        level_db: 0.0,
+    })
 }
 
 /// 一整条录音里找到的一个音：从第几秒起、多长、量到的音高（MIDI）、起音时多响（dBFS）；留下了（存成的文件）还是为什么没用。
@@ -1559,6 +1572,8 @@ impl ModalTable {
 
     /// 这个音高、力度上的分音：音高上取相邻的两个录音音高，各自在相邻的两个力度之间插值。
     pub fn voice(&self, pitch: f64, velocity: f64, articulation: &str) -> Voice {
+        // 没有强弱的乐器：不管谱上写多响，都按录音的那个力度（只有一层，取它的）。
+        let velocity = if self.fixed_velocity { self.notes.iter().map(|n| n.velocity).fold(0.0, f64::max) } else { velocity };
         // 这个演奏法没有录音（或是动作类的）就用普通的敲法。
         let art = if self.notes.iter().any(|n| n.articulation == articulation) { articulation } else { "" };
         let art = if self.notes.iter().any(|n| n.articulation == art) { art } else { self.notes[0].articulation.as_str() };
@@ -2297,6 +2312,7 @@ mod tests {
             notes: vec![note(0.4, &[1, 2, 4, 5]), note(0.8, &[1, 2, 3, 4, 5])],
             gestures: Gestures::default(),
             release: None,
+            fixed_velocity: false,
             level_db: 0.0,
         };
         let v = t.voice(60.0, 0.6, "");
@@ -2430,6 +2446,7 @@ mod tests {
             notes: vec![note(60.0, 0.4, 0.1), note(60.0, 0.8, 0.3), note(72.0, 0.8, 0.5), muted],
             gestures: Gestures::default(),
             release: None,
+            fixed_velocity: false,
             level_db: 0.0,
         };
         assert!((t.voice(60.0, 0.6, "").partials[0].amp - 0.2).abs() < 1e-9);

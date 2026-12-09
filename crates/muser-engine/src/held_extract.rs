@@ -541,9 +541,13 @@ fn analyze(x: &[f64], hint: f64, assume: Option<(f64, f64)>, bows: bool) -> Resu
     let env: Vec<f64> = x.chunks(hop).map(|c| (c.iter().map(|v| v * v).sum::<f64>() / c.len() as f64).sqrt()).collect();
     let loud = median(env.iter().copied().filter(|e| *e > 0.05 * env.iter().copied().fold(0.0, f64::max)).collect());
     let (first, last) = (env.iter().position(|e| *e >= 0.7 * loud).unwrap_or(0), env.iter().rposition(|e| *e >= 0.7 * loud).unwrap_or(0));
-    let (from, to) = (first * hop + (0.25 * SR) as usize, (last * hop).saturating_sub((0.15 * SR) as usize));
-    if to < from + (0.8 * SR) as usize {
-        return Err("less than 0.8 s of steady sound: hold every note 2 s or more".into());
+    // 起音之后、收尾之前的那一段。长音留足 0.25 / 0.15 秒；短的录音（半秒一个音的音阶）按它的长短留，
+    // 稳定段有 0.2 秒也量（簧片、管风琴这类音色不随时间变的够用；会揉的乐器还是要长音）。
+    let sounding = (last.saturating_sub(first) * hop) as f64 / SR;
+    let (head, tail) = ((0.25f64).min(0.2 * sounding), (0.15f64).min(0.12 * sounding));
+    let (from, to) = (first * hop + (head * SR) as usize, (last * hop).saturating_sub((tail * SR) as usize));
+    if to < from + (0.2 * SR) as usize {
+        return Err("less than 0.2 s of steady sound: hold every note 2 s or more (half a second is the least that can be measured)".into());
     }
     // 很长的录音（十几秒）后面常常慢慢变轻、变暗：只量头四秒，平常演奏的音没那么长。
     let s = &x[from..to.min(from + (4.0 * SR) as usize)];
