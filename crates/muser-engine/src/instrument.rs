@@ -646,6 +646,8 @@ enum Patch {
     Sfz(std::path::PathBuf, crate::sfz::Options),
     /// 歌声音源（`ysvocal:<目录>`，见 [`crate::ysvocal`]）：按歌词拼接录音。
     Ysvocal(std::path::PathBuf, crate::ysvocal::YsvocalParams),
+    /// 训练出来的歌手（`yssinger:<歌手>`，见 [`crate::yssinger`]）：整条轨一次唱完，当整轨的干声铺进去，不走逐音演奏。
+    YsSinger(crate::yssinger::Params),
 }
 
 impl Patch {
@@ -698,6 +700,7 @@ impl Patch {
                 Ok(())
             }
             Patch::Ysvocal(_, p) => p.apply(params),
+            Patch::YsSinger(p) => p.apply(params),
         }
     }
 
@@ -798,6 +801,10 @@ impl Patch {
                 Vec::new(),
                 crate::ysvocal::PARAMS.iter().map(|(k, lo, hi, d)| format!("{k} ({lo} – {hi}): {d}")).collect::<Vec<_>>().join("; "),
             ),
+            Patch::YsSinger(..) => (
+                Vec::new(),
+                crate::yssinger::PARAMS.iter().map(|(k, lo, hi, d)| format!("{k} ({lo} – {hi}): {d}")).collect::<Vec<_>>().join("; "),
+            ),
         }
     }
 
@@ -843,6 +850,9 @@ impl Patch {
             Patch::Choir(p, n) => tunable(Synth::with_voices(n, move || ChoirVoice::new(p)), p, params::CHOIR, |v, p| v.set_params(p)),
             Patch::Sfz(path, cc) => sfz_instrument(&path, &cc)?,
             Patch::Ysvocal(path, p) => TrackInstrument::new(crate::ysvocal::Ysvocal::new(crate::ysvocal::load(&path)?, p), 0),
+            Patch::YsSinger(..) => {
+                return Err("a yssinger track is sung as a whole and cannot be played note by note (live mode and auditions do not support it)".into())
+            }
         })
     }
 }
@@ -1147,6 +1157,25 @@ fn lookup(name: &str) -> Option<(InstrumentInfo, Patch)> {
             Patch::Ysvocal(path, Default::default()),
         ));
     }
+    if let Some(spec) = trimmed.strip_prefix("yssinger:") {
+        let path = crate::yssinger::resolve(spec);
+        return Some((
+            InstrumentInfo {
+                name: trimmed.to_string(),
+                family: "voice".into(),
+                notes: NoteConvention::Pitched,
+                range: (43, 72),
+                polyphony: 1,
+                description: format!(
+                    "yssinger: a singer trained with muser-singer from chanted lyrics ({}); sings each note's pinyin lyric, the whole track at once",
+                    path.display()
+                ),
+                params: Vec::new(),
+                params_note: String::new(),
+            },
+            Patch::YsSinger(Default::default()),
+        ));
+    }
     if let Some(path) = trimmed.strip_prefix("yinse:").filter(|p| crate::kit::is_kit(p)) {
         let kit = crate::kit::load(path).ok()?;
         let fallback = match &kit.file.fallback {
@@ -1329,6 +1358,9 @@ pub fn check(name: &str, params: &InstrumentParams) -> Result<(), InstrumentErro
     if let Some(path) = trimmed.strip_prefix("ysvocal:") {
         crate::ysvocal::load(&crate::ysvocal::resolve(path)).map_err(|detail| InstrumentError::Load { detail })?;
     }
+    if let Some(spec) = trimmed.strip_prefix("yssinger:") {
+        crate::yssinger::load(&crate::yssinger::resolve(spec)).map_err(|detail| InstrumentError::Load { detail })?;
+    }
     if let Some(new) = moved_to_library(trimmed) {
         let short = new.trim_start_matches("yinse:");
         return Err(InstrumentError::Load {
@@ -1418,6 +1450,7 @@ pub(crate) fn automation_param(
         }
         Patch::Sfz(..) => Err("parameter automation for sfz instruments is not supported yet".into()),
         Patch::Ysvocal(..) => Err("ysvocal voicebank parameters cannot be automated yet".into()),
+        Patch::YsSinger(..) => Err("yssinger parameters cannot be automated (the track is sung as a whole)".into()),
     }
 }
 

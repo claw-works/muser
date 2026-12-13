@@ -72,7 +72,7 @@
   #now .title { font-size: 22px; font-weight: 650; }
   #now .path { color: var(--faint); font: 12px ui-monospace, monospace; word-break: break-all; }
   #now .facts { color: var(--dim); margin-top: 6px; }
-  #tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 16px; }
+  #tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
   #tools button { height: auto; min-height: 84px; padding: 12px 14px; text-align: left; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; border-radius: 12px; }
   #tools button strong { font-size: 15px; } #tools button span { color: var(--dim); font-size: 12px; line-height: 1.4; }
   .row { display: flex; gap: 8px; align-items: center; } .row input { flex: 1; }
@@ -107,6 +107,7 @@
   <button class="tab" data-tab="mix"><span class="dot"></span><span data-i18n="mix">Mix &amp; record</span><span class="x" title="stop">×</span></button>
   <button class="tab" data-tab="lyrics"><span class="dot"></span><span data-i18n="lyrics">Lyrics</span><span class="x" title="stop">×</span></button>
   <button class="tab" data-tab="voice"><span class="dot"></span><span data-i18n="voice">Record syllables</span><span class="x" title="stop">×</span></button>
+  <button class="tab" data-tab="singer"><span class="dot"></span><span data-i18n="singer">Singer</span><span class="x" title="stop">×</span></button>
   <button class="tab" data-tab="loop"><span class="dot"></span><span data-i18n="loop">Loops &amp; humming</span><span class="x" title="stop">×</span></button>
   <button class="tab" data-tab="live"><span class="dot"></span><span>Live</span></button>
  </div>
@@ -169,7 +170,7 @@ const I18N = {
     bankHint: "Where your recorded syllables go. It stays the same when you open another project.", bankUses: f => `This project sings with ${f}. Click to record into that folder (only if it is your own voice).`,
     noProject: "No project is open", noProjectHint: "Pick one below: browse to its folder, paste its path, or choose a recent one.",
     facts: (p) => `♩ = ${p.tempo} · ${p.bars} bars · ${fmt(p.seconds)} · ${p.tracks.length} tracks` + (p.syllables ? ` · ${p.syllables} different syllables sung` : ""),
-    tMix: "Play, balance the tracks, mute and solo, record vocal takes", tLive: "Improvise with an agent: started from the agent, shown here while it runs", tLyrics: "The sung melody: every note with its syllable; slides, bends, one syllable over several notes", tVoice: "Record the syllables this song sings into your own voicebank",
+    tMix: "Play, balance the tracks, mute and solo, record vocal takes", tLive: "Improvise with an agent: started from the agent, shown here while it runs", tLyrics: "The sung melody: every note with its syllable; slides, bends, one syllable over several notes", tVoice: "Record the syllables this song sings into your own voicebank", tLoop: "Short phrases and hummed melodies kept next to the project, to drop into clips", singer: "Singer", tSinger: "Train a singer on your voice: chant the lines, check how they were aligned, start the training",
     starting: n => `Starting ${n}…`, failed: n => `${n} did not start`, needProject: "Open a project first.", needBank: "Choose the voicebank folder first.",
     switchAsk: "Open another project? The pages of the current one will close; changes you have not saved there are lost.",
     strip: p => ` · ♩ = ${p.tempo} · ${p.bars} bars · ${fmt(p.seconds)} · ${p.tracks.length} tracks` + (p.syllables ? ` · ${p.syllables} syllables` : ""),
@@ -183,7 +184,7 @@ const I18N = {
     bankHint: "你录的字放在这里。换工程时它不变。", bankUses: f => `这个工程用的音源是 ${f}。点这里改成录到那个文件夹（是你自己的声音才这么做）。`,
     noProject: "还没有打开工程", noProjectHint: "在下面选一个：浏览到它所在的文件夹、贴上它的路径，或者从最近打开的里面挑。",
     facts: (p) => `♩ = ${p.tempo} · ${p.bars} 小节 · ${fmt(p.seconds)} · ${p.tracks.length} 条轨` + (p.syllables ? ` · 唱到 ${p.syllables} 个不同的字` : ""),
-    tMix: "播放、调各轨音量、静音和独奏、录人声", tLive: "和 agent 一起即兴：在 agent 里开，进行中在这里看", tLyrics: "唱的旋律：每个音符上是它的字；滑音、弯音、一个字唱几个音", tVoice: "把这首歌唱到的字录进你自己的音源",
+    tMix: "播放、调各轨音量、静音和独奏、录人声", tLive: "和 agent 一起即兴：在 agent 里开，进行中在这里看", tLyrics: "唱的旋律：每个音符上是它的字；滑音、弯音、一个字唱几个音", tVoice: "把这首歌唱到的字录进你自己的音源", tLoop: "乐句和哼出来的旋律：存在工程旁边，随时放进片段里", singer: "歌手", tSinger: "用你的声音练一个歌手：念歌词、检查对齐、开始训练",
     starting: n => `正在打开${n}…`, failed: n => `${n}没有起来`, needProject: "先打开一个工程。", needBank: "先选音源文件夹。",
     switchAsk: "换一个工程？当前工程的几个页面会关掉，那里没保存的改动会丢。",
     strip: p => ` · ♩ = ${p.tempo} · ${p.bars} 小节 · ${fmt(p.seconds)} · ${p.tracks.length} 轨` + (p.syllables ? ` · ${p.syllables} 字` : ""),
@@ -194,8 +195,8 @@ const I18N = {
 let lang = (() => { try { return localStorage.getItem("muser-studio-language"); } catch (_) { return null; } })() || ((navigator.language || "").startsWith("zh") ? "zh" : "en");
 const t = (k, ...a) => { const v = I18N[lang][k] ?? I18N.en[k] ?? k; return typeof v === "function" ? v(...a) : v; };
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
-const TOOLS = ["mix", "lyrics", "voice", "loop", "live"];
-const PAGES = ["mix", "lyrics", "voice", "loop"];      // 跟着工程走、由 studio 起的那几个页面
+const TOOLS = ["mix", "lyrics", "voice", "singer", "loop", "live"];
+const PAGES = ["mix", "lyrics", "voice", "singer", "loop"];      // 跟着工程走、由 studio 起的那几个页面
 const label = k => k === "live" ? "Live" : t(k);
 let state = null, tab = "home", frames = {};
 

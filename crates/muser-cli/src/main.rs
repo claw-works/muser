@@ -18,6 +18,7 @@ mod lyrics;
 mod play;
 mod poly;
 mod self_update;
+mod singer;
 mod studio;
 mod takes;
 mod view;
@@ -185,6 +186,11 @@ enum Command {
     Voice {
         #[command(subcommand)]
         command: voice::VoiceCommand,
+    },
+    /// A singer trained on your voice: prep puts a song's lines on the recording list, record opens the page to chant them (and to check and train), align finds every syllable in the takes, train runs muser-singer and exports the model, list shows the singers. The trained model sings as "instrument": "yssinger:<name>".
+    Singer {
+        #[command(subcommand)]
+        command: singer::SingerCommand,
     },
     /// Lyrics and the sung melody: edit opens a piano roll with the syllable on every note (drag timing, length, pitch, velocity; preview with a built-in voice), write makes the lyric file next to the project.
     Lyrics {
@@ -890,6 +896,7 @@ fn run() -> Result<()> {
         Command::Yinse { command } => cmd_yinse(command),
         Command::Poly { command } => poly::run(command),
         Command::Voice { command } => voice::run(command),
+        Command::Singer { command } => singer::run(command),
         Command::Lyrics { command } => lyrics::run(command),
         Command::Studio { project, port, open } => studio::serve(project.as_deref(), port, open),
         Command::Loop { command } => play::run_loop(command),

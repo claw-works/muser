@@ -1,5 +1,5 @@
 //! `muser studio [工程]`：一个页面把给人用的几个界面合在一起——首页（打开本地工程）、混音·录音（`muser view`）、
-//! Live（`muser live`）、歌词（`muser lyrics edit`）、录字（`muser voice record`），顶上一排菜单随时切换。
+//! Live（`muser live`）、歌词（`muser lyrics edit`）、录字（`muser voice record`）、歌手（`muser singer record`），顶上一排菜单随时切换。
 //!
 //! 每个界面还是它自己的那个服务（自己的端口），由这里按当前的工程起、停；页面上各占一个 iframe，切走不关，
 //! 切回来还是原样（没保存的改动还在）。换一个工程时把跟着工程走的那几个停掉。这些子进程的标准输入接在这里的管道上：
@@ -17,7 +17,7 @@ use crate::web::{header, host_allowed, query, read_body, respond_json};
 
 const PAGE: &str = include_str!("studio.html");
 /// 这里起、停的页面。Live 不在里面：它由 agent 起（`muser live start`），这里只看有没有一场正在进行。
-const TOOLS: [&str; 4] = ["mix", "lyrics", "voice", "loop"];
+const TOOLS: [&str; 5] = ["mix", "lyrics", "voice", "singer", "loop"];
 
 struct Tool {
     child: Child,
@@ -103,6 +103,7 @@ impl Studio {
             "mix" => 8737,
             "lyrics" => 8743,
             "loop" => 8739,
+            "singer" => 8745,
             _ => 8741,
         };
         let free = |p: u16| std::net::TcpListener::bind(("127.0.0.1", p)).and_then(|l| l.local_addr()).map(|a| a.port());
@@ -113,6 +114,8 @@ impl Studio {
             "lyrics" => vec!["lyrics".into(), "edit".into(), project_arg],
             // 乐句 / 哼歌：存在工程旁边的 loops/ 里
             "loop" => vec!["loop".into(), "edit".into(), "--project".into(), project_arg],
+            // 歌手（练自己的声音）：歌手在页面里选；带着工程，这首歌的句子排在前面
+            "singer" => vec!["singer".into(), "record".into(), "--for".into(), project_arg],
             "voice" => {
                 let bank = self.voicebank.clone().ok_or("choose the voicebank folder first (on the home page)")?;
                 let mut a = vec!["voice".into(), "record".into(), bank.display().to_string()];

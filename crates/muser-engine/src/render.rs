@@ -1273,7 +1273,12 @@ fn instrument_key(project: &Project, ti: usize, cx: &Ctx) -> u64 {
         .map(|a| format!("{:?}", std::fs::metadata(crate::audio::resolve(project, &a.file)).and_then(|m| m.modified()).ok()))
         .collect();
     // 歌声音源可能录了新的字：计入它的版本。
-    let voicebank = t.instrument.trim().strip_prefix("ysvocal:").map(crate::ysvocal::version);
+    let voicebank = t
+        .instrument
+        .trim()
+        .strip_prefix("ysvocal:")
+        .map(crate::ysvocal::version)
+        .or_else(|| t.instrument.trim().strip_prefix("yssinger:").map(crate::yssinger::version));
     let ts = project.time_signature;
     let key = serde_json::json!({ "am": audio_mtimes, "vb": voicebank,
         "i": t.instrument, "p": t.instrument_params, "c": t.clips, "h": t.humanize, "a": autos.iter().map(|(i, a)| serde_json::json!([i, a])).collect::<Vec<_>>(),
@@ -1580,6 +1585,9 @@ impl Renderer {
         if project.tracks.iter().any(|t| t.instrument.trim() == muser_core::audio::INSTRUMENT) {
             return Err(invalid("live mode does not support audio tracks".into()));
         }
+        if project.tracks.iter().any(|t| crate::yssinger::is_yssinger(&t.instrument)) {
+            return Err(invalid("live mode does not support yssinger tracks (they are sung as a whole)".into()));
+        }
         let plan = routing::plan(project).map_err(invalid)?;
         Self::build(project, settings, plan, None, true, false, 0, true, None)
     }
@@ -1596,6 +1604,9 @@ impl Renderer {
         crate::validate(project)?;
         if project.tracks.iter().any(|t| t.instrument.trim() == muser_core::audio::INSTRUMENT) {
             return Err(invalid("live mode does not support audio tracks".into()));
+        }
+        if project.tracks.iter().any(|t| crate::yssinger::is_yssinger(&t.instrument)) {
+            return Err(invalid("live mode does not support yssinger tracks (they are sung as a whole)".into()));
         }
         let plan = routing::plan(project).map_err(invalid)?;
         // 先查，查过了才动现有的节点（出错时渲染器保持原样）。
@@ -1744,6 +1755,11 @@ impl Renderer {
                         None if project.tracks[i].instrument.trim() == muser_core::audio::INSTRUMENT => {
                             let audio = crate::audio::track_buffer(project, i, settings.sample_rate, cx.total_frames).map_err(invalid)?;
                             Source::Cached(Arc::new(Cached::new(audio)))
+                        }
+                        // 训练出来的歌手：整条轨一次唱完（网络要看前后文），和音频音轨一样当整轨的干声。
+                        None if crate::yssinger::is_yssinger(&project.tracks[i].instrument) => {
+                            let sung = crate::yssinger::track_buffer(project, i, settings.sample_rate, cx.total_frames).map_err(invalid)?;
+                            Source::Cached(Arc::new(Cached::new(sung)))
                         }
                         None if live || project.tracks[i].instrument.trim().starts_with("plugin:") => {
                             let mut live = LiveInstrument::new(project, i, &cx, beats, start)?;

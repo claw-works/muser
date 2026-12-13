@@ -1050,6 +1050,17 @@ impl Shared {
             let takes = muser_engine::voice_record::recorded_anywhere(&dir, 60.0).len();
             json!({ "spec": spec, "name": name, "vendor": "voicebank", "description": format!("{} · {takes} syllables", dir.display()), "format": "vocal", "path": dir.display().to_string() })
         }));
+        // 训练出来的歌手（`yssinger:<名字>`）：歌手目录里有导出的模型的
+        for root in muser_engine::yssinger::roots() {
+            let mut found: Vec<PathBuf> =
+                std::fs::read_dir(&root).into_iter().flatten().flatten().map(|e| e.path()).filter(|d| d.join(muser_engine::yssinger::FILE).is_file()).collect();
+            found.sort();
+            for dir in found {
+                let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let steps = muser_engine::yssinger::describe(&dir.join(muser_engine::yssinger::FILE)).and_then(|h| h["steps"].as_u64()).unwrap_or(0);
+                out.push(json!({ "spec": format!("yssinger:{name}"), "name": name, "vendor": "trained singer", "description": format!("{} · a model of this voice trained with muser-singer ({steps} steps); sings pinyin lyrics", dir.display()), "format": "vocal" }));
+            }
+        }
         out.extend(muser_engine::sfz::library().into_iter().map(|(rel, path)| {
             let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| rel.clone());
             let group = rel.split('/').next().filter(|g| *g != rel).unwrap_or("").to_string();
@@ -2236,7 +2247,13 @@ pub fn serve(path: &str, settings: RenderSettings, port: u16, open: bool, device
                 st.working
                     .iter()
                     .flat_map(|p| &p.tracks)
-                    .filter_map(|t| t.instrument.trim().strip_prefix("ysvocal:").map(muser_engine::ysvocal::version))
+                    .filter_map(|t| {
+                        let i = t.instrument.trim();
+                        // 训练出来的歌手：重新练过、导出过（模型文件变了）也算
+                        i.strip_prefix("ysvocal:")
+                            .map(muser_engine::ysvocal::version)
+                            .or_else(|| i.strip_prefix("yssinger:").map(muser_engine::yssinger::version))
+                    })
                     .collect()
             };
             let mut banks = voicebanks(&watcher.state.lock().unwrap());
@@ -2252,7 +2269,7 @@ pub fn serve(path: &str, settings: RenderSettings, port: u16, open: bool, device
                 let now_banks = voicebanks(&st);
                 if now_banks != banks {
                     if !changed && !banks.is_empty() {
-                        eprintln!("[view] the voicebank changed (new or re-recorded syllables); re-rendering");
+                        eprintln!("[view] the voicebank or the trained singer changed (new syllables, or a newly trained model); re-rendering");
                         #[cfg(feature = "device")]
                         {
                             st.player_shape = None;

@@ -181,6 +181,8 @@ pub mod presets;
 pub mod sfz;
 pub mod stand_in;
 pub mod voice_record;
+pub mod yssinger;
+pub mod yssinger_align;
 pub mod ysvocal;
 mod zither;
 #[rustfmt::skip]
@@ -409,13 +411,13 @@ pub fn warnings(project: &muser_core::Project) -> Vec<String> {
     if let Ok(arranged) = arrange::arranged(project) {
         for (ti, t) in arranged.tracks.iter().enumerate() {
             let inst = t.instrument.trim().to_lowercase();
-            if inst.starts_with("choir.") || inst.starts_with("yinse.voice.") || inst.starts_with("ysvocal:") {
+            if inst.starts_with("choir.") || inst.starts_with("yinse.voice.") || inst.starts_with("ysvocal:") || inst.starts_with("yssinger:") {
                 continue;
             }
             let sung = (0..t.clips.len()).any(|ci| clip_notes(&arranged, ti, ci).unwrap_or_default().iter().any(|n| n.lyric.is_some()));
             if sung {
                 out.push(format!(
-                    "tracks[{ti}] '{}': has lyrics (lyric / ABC w: lines), but only choir.*, yinse.voice.* and ysvocal: voicebanks sing; {} ignores them",
+                    "tracks[{ti}] '{}': has lyrics (lyric / ABC w: lines), but only choir.*, yinse.voice.*, ysvocal: voicebanks and yssinger: singers sing; {} ignores them",
                     t.name, t.instrument
                 ));
             }
