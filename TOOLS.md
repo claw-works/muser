@@ -118,7 +118,7 @@ Sharing your work: share the project JSON (and the plugin state files) or the re
 
 ### `muser studio [project]`
 
-All the pages for people in one (local web page, 127.0.0.1 only; default port 8740, `--open` opens the browser): a home page that shows the current project and opens another (browse folders, paste a path, recent ones), and a menu to switch between **mix & record** (`muser view`), **lyrics** (`muser lyrics edit`), **record syllables** (`muser voice record --for <project>` into the voicebank folder chosen with Browse on the home page and remembered) and **live** (an explanation and the command for the agent to run; while a session the agent started is running, its page shows here). Each page is the same server as its own command, started when first opened and kept while you look at another, so unsaved changes stay; opening another project closes them. They exit with the studio.
+All the pages for people in one (local web page, 127.0.0.1 only; default port 8740, `--open` opens the browser): a home page that shows the current project and opens another (browse folders, paste a path, recent ones), and a menu to switch between **mix & record** (`muser view`), **lyrics** (`muser lyrics edit`), **record syllables** (`muser voice record --for <project>` into the voicebank folder chosen with Browse on the home page and remembered), **singer** (`muser singer record --for <project>`) and **live** (an explanation and the command for the agent to run; while a session the agent started is running, its page shows here). Each page is the same server as its own command, started when first opened and kept while you look at another, so unsaved changes stay; opening another project closes them. They exit with the studio.
 
 ### `muser lyrics edit|write`
 
@@ -128,6 +128,15 @@ The words and the sung melody.
   track's own; other sung tracks are shown faintly and heard unless "This track only" is on. Save (⌘S) writes the project (the edited track becomes one clip of plain notes, sections and ABC are flattened; `<project>.bak` is kept
   from before the first save) and the lyric file. Pitches are shown as sung (a project `transpose` is taken into account).
 - `write <project>`: writes `<name>.lyrics.txt` next to the project: each lyric line followed by the syllables sung on it. The project's `lyrics` must list every sung line in order (repeat the chorus) for the lines to match.
+
+### `muser singer prep|record|align|train|list`
+
+A singer trained on one person's voice (`"instrument": "yssinger:<name>"` sings with it). Singers live in `~/Music/singers/<name>` (or `MUSER_YSSINGER_PATH`); `<name>` may also be a folder.
+- `prep <name> <project> [--pitches C#3,E3,A3] [--bpm 76] [--track NAME] [--longest 14] [--json]`: puts the song's lines on the singer's recording list (lines follow the project's `lyrics`; a line already on the list is not added again). Without `--pitches` a singer keeps the notes it has; a new singer gets a low, a middle and a high note of the song's range.
+- `record [name] [--for <project>] [--port 8745] [--open]`: the Singer page (127.0.0.1 only; the browser asks for the microphone). *Record*: chant each line flat on the note in the earphones, a syllable a beat, after a two-beat count-in; Space records and stops, T rehearses, ←/→ change lines; every take reports its peak and signal-to-noise ratio (38 dB and more is good, under 30 record again) and is drawn with its syllables. A second mode sings the melody along a guide vocal (optional). *Check*: every take in a table by line and pitch; a take as a waveform with each syllable's consonant, vowel onset and end, the beats and the pitch; click a syllable to hear it, drag a line to move it, mark the take as not to be used, record it again, delete it. *Train*: what is recorded, where muser-singer is, the models, and a button that starts the training and follows it.
+- `align <name> [--force] [--json]`: finds every syllable in every take and measures the pitch; writes `align.json`, `feats/` and `stats.json` into the singer's folder and reports the takes to look at (not on the asked octave, not matching the score, placed on the beat because nothing was found, placed by hand, excluded). Takes that did not change keep their result.
+- `train <name> [--method ddsp|mel|ddsp-gan] [--steps N] [--resume] [--focus <song>:0.6] [--with-sung]`: aligns, runs muser-singer's training (found in `~/muser-singer` or `MUSER_SINGER_HOME`; its Python in `MUSER_SINGER_PYTHON`) and, for `ddsp`, exports `singer.muser-singer` into the singer's folder. `mel` and `ddsp-gan` models are sung by muser-singer.
+- `list [--json]`: the singers, what is recorded and which models exist.
 
 ### `muser voice record|label|list`
 

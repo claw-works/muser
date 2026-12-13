@@ -3,17 +3,29 @@
 Each release's notes on GitHub are the section for its tag below (the release workflow copies it).
 Write the next version's section here before tagging; the heading must be `## vX.Y.Z`.
 
-## v0.9.0 (in progress)
+## v0.9.0
 
-### Singing with your own voice (experimental, in its own repository)
+AI voice: a singer trained on your own voice. Chant a song's lines flat, a syllable a beat (no singing needed), and a small model of your voice sings the song - recorded, checked and trained from a page of the studio, and sung inside muser's engine. Besides that: Peking-opera percussion written in its own syllables, a track that is free over the others and an accompaniment that follows a singer, and more than sixty new instruments in the yinse library.
 
-- **[muser-singer](https://github.com/claw-works/muser-singer)**: chant the lyrics on one flat pitch, a syllable per beat (no singing needed), and some twenty minutes of that train a small model of your voice, which sings the sung track of a muser project; `mix.py` renders it with the accompaniment. Three methods to choose from (a mel spectrogram through the Chiaki singing vocoder; harmonics plus noise computed directly, a 4 MB model that depends on nothing else; the latter with a refiner), a new song continues the existing model in some ten minutes, everything trains on a laptop. The harmonics-plus-noise model also sings inside muser: `python3 export.py <name>` writes it as one file and `"instrument": "yssinger:<name>"` on a track sings that track's pinyin lyrics with it, through the track's effects and sends like any instrument (a 3.5 minute song is sung in about two seconds; not available in `live`). The mel method stays in muser-singer and comes back as audio. Recording and the preparation for training moved into muser: the **Singer page** of `muser studio` (`muser singer record`) lists the song's lines, counts in, plays the note to chant on, reports every take's signal-to-noise ratio and shows at once where each syllable was found; its Check tab shows every take with its syllables over the waveform (click a syllable to hear it, drag its lines to where it really is, mark a take as not to be used, record it again); its Train tab starts muser-singer and follows its progress. For agents the same as commands: `muser singer prep`, `align`, `train`, `list`. Alignment is now Rust (`muser singer align`, 183 takes in 7 seconds; the same boundaries as the Python version it replaces). The demo song 替我唱 is in its `examples/`.
+### A singer trained on your voice (experimental)
 
-### Percussion
+- **`"instrument": "yssinger:<name>"` sings a track with a model of one person's voice.** The model is trained by [muser-singer](https://github.com/claw-works/muser-singer) (a separate download, Python) from chanted lines: some twenty minutes of them for a first model, about an hour of training on a laptop; a new song continues the model in some ten minutes. It sings the track's pinyin lyrics (one syllable a note, `+` carries a syllable over the next note) through the track's effects and sends like any instrument; the whole track is sung at once, a 3.5 minute song in about two seconds. Parameters: `vibrato_depth`, `vibrato_rate`, `wobble`, `breath`. Singers are looked up in `~/Music/singers` (or `MUSER_YSSINGER_PATH`). Not available in `live`.
+- **The Singer page of `muser studio`** (`muser singer record`) is where the voice is recorded. *Record*: the song's lines one by one, with a count-in and the note to chant on in the earphones; every take's signal-to-noise ratio is reported and the take is shown at once with each syllable where it was found. An optional second layer sings the melody along a guide vocal. *Check*: a table of every take (fine, look, does not match, not used); a take opens as a waveform with its syllables, the beats and the pitch - click a syllable to hear it, drag its lines to where it really is (training uses what you set), mark a take as not to be used, record it again. *Train*: starts muser-singer, shows its progress and the time left, and exports the model when it is done; the settings are locked while it runs.
+- **`muser singer`** has the same steps as commands, for agents: `prep <name> song.muser.json` puts a song's lines on the recording list, `align <name> [--json]` finds every syllable in the takes and reports the ones to look at (183 takes in 7 seconds), `train <name> [--method ddsp|mel] [--resume --focus <song>:0.6]` aligns, trains and exports, `list` shows the singers.
+- **The mixing page knows trained singers.** They are listed under the voices when choosing a track's sound, and a track that sings with one is rendered again when its model has been trained again.
+- **Two ways to sing with the model.** The harmonics-plus-noise model (`ddsp`, 4 MB, depends on nothing else) is the one that sings inside muser. The mel method sounds better (a spectrogram through the Chiaki singing vocoder); it is sung by muser-singer and comes back into the project as audio. Both are trained from the same recordings. The demo song 替我唱 is in muser-singer's `examples/`.
+- What it does not do: it has learnt a chanting voice, so there is no dynamics and no shouting; the pitch curve is drawn by rule; notes above the highest recorded pitch are less sure; Mandarin pinyin only.
+
+### Opera: percussion and free time
 
 - **Luogu syllables (锣鼓经) as notation.** A clip's `"luogu": "0 答台 | 仓 - | 仓 切台 | 仓 切 | 仓 0"` is played on the Peking-opera percussion kit (`yinse:kit/cloudbeer/jingju-luogu`): each word a beat, the syllables of a word sharing it, `-` silent, `( … )*4` repeated, 嘟 a roll up to the next stroke, `^` a fermata, `小钹:` for the small cymbals. 42 patterns go by name (`@四击头`, `@急急风*4`, `@慢长锤`, `@凤点头`, `@导板` …), each with what it is used for - which entrance, which kind of aria it opens. They follow the notation shown in Liu Yue's video course 京剧打击乐·锣鼓经 (1988). `muser luogu` lists syllables and patterns, and `muser luogu "<text>"` shows what a text plays and how many beats it takes.
 
 - **Cymbals can be dense.** A hit of a yinse kit plays up to 512 resonances (it was 64): a cymbal clash is hundreds of partials at once, and with 64 it came out as a few thin lines. The opera cymbals (铙钹) of `yinse:kit/cloudbeer/jingju-luogu` were redone this way from a recorded stroke - measured against it: the twelve strongest frequencies carry 48% of the energy (49% in the recording; 91% in a version with sixteen partials), band levels within 5 dB.
+
+- **One track free over the others.** `"rubato": [[beat, factor], …]` on a track (it was a field of the project only) lets that track alone linger and hurry while the others keep their pulse - 紧拉慢唱, the singer of a 摇板 over a fiddle that keeps running; a recitative; a cadenza. Between the first and the last point the track follows the factors and is back with the others at both ends: the factors give the shape, the total time is fitted. `"meet": [16, 32]` names beats in between where it must be together with the others again. Subtitles, `export-data` and MIDI export follow the track's own time; automation and effects in beats follow the project's.
+- **An accompaniment that follows a singer.** A clip with `"follow": { "track": "voice" }` plays what that track is singing at the moment: `"mode": "tight"` bows steadily on the singer's current note and through the rests (with a free singer, the fiddle of a 摇板), `"mode": "unison"` plays note for note; `step`, `transpose`, `velocity`. The moments the fiddle changes note are where the singer really is, also when the singer is free.
+
+### The yinse library
 
 - **A sheng in the yinse library** (`yinse:blow/commons/soprano-sheng`, CC0): the Chinese mouth organ, every semitone from G3 to F#6, playing several notes at once. To extract it, `muser yinse extract --held` now takes notes with as little as 0.2 s of steady sound (it wanted 0.8 s): enough for reeds and organ pipes, whose tone does not change while they sound; instruments that waver still need long notes.
 
@@ -23,10 +35,16 @@ Write the next version's section here before tagging; the heading must be `## vX
 
 - **A cornet in the yinse library** (`yinse:blow/cloudbeer/cornet`, CC0): rounder and darker than the trumpet, for early jazz and brass bands. Fitted by hand: its harmonics and vibrato are measured in a recorded performance, the attack and the rest come from the library's trumpet; one dynamic, G3 to A#5.
 
-### Time
+### Fixed
 
-- **One track free over the others.** `"rubato": [[beat, factor], …]` on a track (it was a field of the project only) lets that track alone linger and hurry while the others keep their pulse - 紧拉慢唱, the singer of a 摇板 over a fiddle that keeps running; a recitative; a cadenza. Between the first and the last point the track follows the factors and is back with the others at both ends: the factors give the shape, the total time is fitted. `"meet": [16, 32]` names beats in between where it must be together with the others again. Subtitles, `export-data` and MIDI export follow the track's own time; automation and effects in beats follow the project's.
-- **An accompaniment that follows a singer.** A clip with `"follow": { "track": "voice" }` plays what that track is singing at the moment: `"mode": "tight"` bows steadily on the singer's current note and through the rests (with a free singer, the fiddle of a 摇板), `"mode": "unison"` plays note for note; `step`, `transpose`, `velocity`. The moments the fiddle changes note are where the singer really is, also when the singer is free.
+- The home page of `muser studio` showed `tLoop` instead of the description of the loops page.
+
+### Upgrading
+
+- **A trained singer needs muser-singer for training only.** Recording, checking and singing with an exported model work with muser alone; the Train tab and `muser singer train` look for muser-singer in `~/muser-singer` or `MUSER_SINGER_HOME` and say how to get it when it is missing.
+- **`rubato` on a track is new; `rubato` on the project works as before.** Projects without the new fields (`luogu`, `follow`, track `rubato`) render as in 0.8.
+- **Kit hits can sound fuller.** A hit plays up to 512 resonances instead of 64; kits extracted with more than 64 modes (the opera cymbals) change, the others are the same.
+- The new instruments are in the yinse library, not in muser: `muser yinse install <path>`, or keep a clone of muser-yinse on `MUSER_YINSE_PATH`.
 
 ## v0.8.0
 

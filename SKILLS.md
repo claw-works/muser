@@ -435,6 +435,7 @@ The round swatch at the right of the studio's top bar changes the colours of all
 **When you only need one function for a step of your own work, start just that page** - you decide which:
 `muser view song.muser.json` (play, balance, record vocals; re-renders when the project file changes),
 `muser lyrics edit song.muser.json` (notes and words of the sung tracks), `muser voice record <voicebank> --for song.muser.json` (record syllables),
+`muser singer record <name> --for song.muser.json` (chant the song's lines for a trained singer, check the takes, train),
 `muser loop edit --project song.muser.json` (draw or hum a motif). These are the same pages the studio shows as tabs; a person who is handed one of them
 can do that one thing, a person handed the studio can move between them. Do not open both for the same project at the same time.
 
