@@ -12,6 +12,7 @@
 //! - `new [-o project.json]`                生成一个示例工程 JSON（供 AI 参考格式）
 
 mod clipedit;
+mod export_project;
 mod live;
 mod loop_edit;
 mod lyrics;
@@ -19,10 +20,14 @@ mod play;
 mod poly;
 mod self_update;
 mod singer;
+mod slice_cmd;
 mod studio;
+mod synth_edit;
+mod synth_install;
 mod takes;
 mod view;
 mod voice;
+mod wavetable;
 mod web;
 mod zipfile;
 
@@ -324,6 +329,18 @@ enum Command {
         #[arg(short, long)]
         output: Option<String>,
     },
+    /// Export the whole project as a folder that can be moved to another machine: the project file, the yinse sounds it uses (instruments, wavetables,
+    /// effect models - found in this machine's libraries and copied into <folder>/yinse/, with what they are based on), and the files it refers to by
+    /// relative path (recorded takes, samples). What cannot be copied (plugins, voicebanks, trained singers, absolute paths) is listed.
+    ExportProject {
+        project: String,
+        /// The folder to write (default: <project name>-export).
+        #[arg(short, long)]
+        output: Option<String>,
+        /// Write into a folder that is not empty.
+        #[arg(long)]
+        force: bool,
+    },
     /// Export for a DAW (Ableton Live, Cubase, Logic...): a folder with the MIDI of all tracks, a stem WAV per track (24-bit), the full mix and import notes.
     ExportDaw {
         /// Project file path (.json).
@@ -420,6 +437,83 @@ enum YinseCommand {
     /// Extract an instrument from single-note recordings (one note per file, or whole takes with --split; struck or plucked sounds that ring away by themselves).
     /// Pitch comes from the file name (A4, Eb3, C#5 or a MIDI number) or is measured; velocity from the name (v80, vel100, v0.7, pp ... ff)
     /// or, per pitch, from the loudness order. The result is a small JSON of partial tables (no audio): play it as "instrument": "yinse:<file>".
+    /// Cut a recording (a drum loop, a sung phrase, a melodic loop) into slices and make an instrument of it: every slice on a key from C2 up, to be
+    /// played in a new order. Cuts at the hits (energy rising in any of eight bands) or into equal parts; the recording is copied next to the
+    /// instrument's small file. Prints the slices and a clip that replays them where they were.
+    Slice {
+        /// The recording (wav, flac, mp3 …).
+        audio: String,
+        /// [owner/]name of the instrument (default: the file's name).
+        #[arg(long)]
+        name: Option<String>,
+        /// Cut into this many equal parts instead of at the hits (16 on a two-bar loop = eighth notes).
+        #[arg(long)]
+        slices: Option<usize>,
+        /// The length of the recording in beats (default: guessed from its duration).
+        #[arg(long, conflicts_with = "bpm")]
+        beats: Option<f64>,
+        /// Or its tempo.
+        #[arg(long)]
+        bpm: Option<f64>,
+        /// How readily a hit is taken for a new slice, 0 … 1.
+        #[arg(long, default_value_t = 0.5)]
+        sensitivity: f64,
+        /// Put it next to this project (yinse/ in its folder): it travels with the project. Default: this machine's library.
+        #[arg(long, conflicts_with = "library")]
+        project: Option<String>,
+        /// Put it into this yinse library.
+        #[arg(long)]
+        library: Option<std::path::PathBuf>,
+        #[arg(long)]
+        description: Option<String>,
+        /// Where the recording is from and its licence (kept in the file).
+        #[arg(long)]
+        source: Option<String>,
+        #[arg(long)]
+        force: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Open the editor page for wavetable instruments: see the tables, drag the position, draw envelopes and LFOs, wire modulation, listen and check.
+    /// Library instruments can be looked at and played; "make my own" writes one into this machine's library (yinse:synth/local/<name>, found by
+    /// every project) that is based on the library one and records only what was changed. `muser export-project` copies them along with a project.
+    Edit {
+        /// The project being worked on: the instruments in the yinse/ folder next to it are listed and can be edited too.
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long, default_value_t = 8747)]
+        port: u16,
+        /// Open the page in the browser.
+        #[arg(long)]
+        open: bool,
+    },
+    /// Check a yinse synth instrument without ears: hold a note and measure loudness, brightness and how the brightness moves in time (still, swinging with the beat, falling like a pluck), attack and tail, width, pitch (in tune, a knock at the start, vibrato), how much of the sound lies beside the harmonics; then what each macro, velocity and the register change. Ends with a few plain sentences; lines starting with ! want attention.
+    Check {
+        /// The instrument: yinse:synth/<owner>/<name> (also one in the yinse/ folder next to a project: give --project or run it in that folder).
+        instrument: String,
+        /// instrument_params (JSON), e.g. '{"table1": "yinse:wavetable/local/metal", "wobble": 0.5}'.
+        #[arg(long)]
+        params: Option<String>,
+        /// The note to hold (MIDI; default: the middle of the instrument's range).
+        #[arg(long)]
+        pitch: Option<u8>,
+        /// Tempo (LFOs in beats follow it; periods are also reported in beats).
+        #[arg(long, default_value_t = 120.0)]
+        tempo: f64,
+        /// How many beats the note is held.
+        #[arg(long, default_value_t = 8.0)]
+        beats: f64,
+        /// The project whose own yinse/ folder the instrument is in.
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Wavetables for the yinse synth instruments: make one from a description (harmonic tables, formulas, two tables combined), look at what is in one.
+    Wavetable {
+        #[command(subcommand)]
+        command: wavetable::WavetableCommand,
+    },
     Extract {
         /// Audio files or folders of them (wav / flac / aiff / ogg / mp3).
         #[arg(required_unless_present = "from")]
@@ -565,6 +659,12 @@ enum YinseCommand {
 
 #[derive(Subcommand)]
 enum SoundsCommand {
+    /// Where the sound libraries are looked for on this machine: for every kind, its environment variable (several folders, separated by `:` -
+    /// `;` on Windows) and the folders in the order they are searched, ending with the one under $MUSER_HOME.
+    Paths {
+        #[arg(long)]
+        json: bool,
+    },
     /// List the sounds usable on this machine: built-in instruments, SFZ in $MUSER_SFZ_PATH, scanned instrument plugins; ones already listened to carry a one-line card description.
     List {
         /// Only one kind: builtin / sfz / yinse (instruments extracted from recordings, in the libraries on $MUSER_YINSE_PATH) / plugin.
@@ -817,6 +917,7 @@ fn run() -> Result<()> {
             ClipCommand::Split { project, track, at } => clipedit::run(&project, &track, Some(at), None, None, None),
             ClipCommand::Move { project, track, clip, to, by_ms } => clipedit::run(&project, &track, None, Some(clip), to, by_ms),
         },
+        Command::ExportProject { project, output, force } => export_project::run(&project, output, force),
         Command::ExportDaw { project, output, sample_rate, tail } => {
             let p = load_project(&project)?;
             let settings = RenderSettings { sample_rate, tail_seconds: tail, ..RenderSettings::default() };
@@ -1851,6 +1952,30 @@ fn parse_pitches(text: &str) -> Result<Vec<u8>> {
 fn cmd_yinse(command: YinseCommand) -> Result<()> {
     use muser_engine::modal;
     match command {
+        YinseCommand::Wavetable { command } => return wavetable::run(command),
+        YinseCommand::Edit { project, port, open } => return synth_edit::run(project, port, open),
+        YinseCommand::Slice { audio, name, slices, beats, bpm, sensitivity, project, library, description, source, force, json } => {
+            return slice_cmd::run(&audio, name, slices, beats, bpm, sensitivity, project, library, description, source, force, json)
+        }
+        YinseCommand::Check { instrument, params, pitch, tempo, beats, project, json } => {
+            if let Some(p) = &project {
+                let p = std::path::absolute(p).unwrap_or_else(|_| std::path::PathBuf::from(p));
+                if let Some(d) = p.parent() {
+                    muser_core::note_local_yinse(&d.join("yinse"));
+                }
+            }
+            let params: muser_core::InstrumentParams = match params {
+                Some(text) => serde_json::from_str(&text).context("--params: a JSON object")?,
+                None => Default::default(),
+            };
+            let report = muser_engine::synth_check::check(&instrument, &params, pitch, tempo, beats.clamp(1.0, 64.0)).map_err(|e| anyhow::anyhow!(e))?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&muser_engine::synth_check::to_json(&report))?);
+            } else {
+                print!("{}", muser_engine::synth_check::text(&report));
+            }
+            return Ok(());
+        }
         YinseCommand::Extract {
             inputs,
             output,
@@ -2011,8 +2136,27 @@ fn cmd_yinse(command: YinseCommand) -> Result<()> {
                     terms.iter().all(|t| hay.contains(t))
                 })
                 .collect();
+            // 波表、登记在这个库里的别人仓库的乐器
+            let whole: serde_json::Value = serde_json::from_slice(&library_file(&repo, "index.json")?).unwrap_or_default();
+            let pick = |v: &serde_json::Value| -> Vec<serde_json::Value> {
+                v.as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|e| {
+                        let hay = format!("{} {} {} {} {} {}", e["spec"], e["name"], e["zh"], e["description"], e["license"], e["repo"]).to_lowercase();
+                        terms.iter().all(|t| hay.contains(t))
+                    })
+                    .cloned()
+                    .collect()
+            };
+            let (wavetables, ext_i, ext_w) = (pick(&whole["wavetables"]), pick(&whole["external"]["instruments"]), pick(&whole["external"]["wavetables"]));
             if json {
-                println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "instruments": list, "effects": effects }))?);
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &serde_json::json!({ "instruments": list, "effects": effects, "wavetables": wavetables, "external": { "instruments": ext_i, "wavetables": ext_w } })
+                    )?
+                );
                 return Ok(());
             }
             let s = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_string();
@@ -2047,8 +2191,37 @@ fn cmd_yinse(command: YinseCommand) -> Result<()> {
                 );
             }
             println!("{} in {repo}. Install one with `muser yinse install <family>/<name>`.", list.len());
+            if !wavetables.is_empty() {
+                println!();
+                for e in &wavetables {
+                    println!(
+                        "{:<40} {:<14} {} frame(s)  {:<10} {} KB  {}",
+                        s(&e["spec"]),
+                        s(&e["zh"]),
+                        e["frames"],
+                        s(&e["license"]),
+                        e["kb"],
+                        s(&e["description"])
+                    );
+                }
+                println!("{} wavetable(s) in {repo}: for the yinse:synth/… instruments (`\"table1\": \"yinse:wavetable/…\"`). A synth instrument brings the ones it uses.", wavetables.len());
+            }
+            if !ext_i.is_empty() || !ext_w.is_empty() {
+                println!();
+                for e in ext_i.iter().chain(&ext_w) {
+                    println!("{:<40} {:<14} {:<10} from {}  {}", s(&e["spec"]), s(&e["zh"]), s(&e["license"]), s(&e["repo"]), s(&e["description"]));
+                }
+                println!(
+                    "{} in other people's libraries registered in {repo}: `muser yinse install <name>` fetches them from there.",
+                    ext_i.len() + ext_w.len()
+                );
+            }
         }
         YinseCommand::Install { what, repo, as_name, force } => {
+            // 波表合成器的模式和波表：连它要的东西一起装
+            if as_name.is_none() && synth_install::is_ours(&what) {
+                return synth_install::install(&what, &repo, force);
+            }
             let is_file = what.ends_with(".json") || what.starts_with("http://") || what.starts_with("https://");
             // 文件、网址先读进来：一套鼓（kit）默认装成 kit/<名>（写成 yinse:kit/… muser 才把它当鼓组）。
             let local = match is_file {
@@ -2149,7 +2322,11 @@ fn cmd_yinse(command: YinseCommand) -> Result<()> {
         }
         YinseCommand::Remove { name } => {
             if let Some((rel, n)) = effect_name(&name) {
-                let dir = modal::user_library().join("effects").join(&rel);
+                let dir = [modal::user_library(), modal::old_library()]
+                    .into_iter()
+                    .map(|l| l.join("effects").join(&rel))
+                    .find(|d| d.join(format!("{n}.yinse.json")).is_file())
+                    .unwrap_or_else(|| modal::user_library().join("effects").join(&rel));
                 if !dir.join(format!("{n}.yinse.json")).is_file() {
                     anyhow::bail!(
                         "yinse:{rel} is not installed in this machine's library ({}); libraries on MUSER_YINSE_PATH are not changed here",
@@ -2162,7 +2339,11 @@ fn cmd_yinse(command: YinseCommand) -> Result<()> {
                 return Ok(());
             }
             let (family, n) = library_name(&name)?;
-            let dir = modal::user_library().join("instruments").join(&family).join(&n);
+            let dir = [modal::user_library(), modal::old_library()]
+                .into_iter()
+                .map(|l| l.join("instruments").join(&family).join(&n))
+                .find(|d| d.join(format!("{n}.yinse.json")).is_file())
+                .unwrap_or_else(|| modal::user_library().join("instruments").join(&family).join(&n));
             if !dir.join(format!("{n}.yinse.json")).is_file() {
                 anyhow::bail!(
                     "yinse:{family}/{n} is not installed in this machine's library ({}); instruments on MUSER_YINSE_PATH are not removed here",
@@ -2289,6 +2470,39 @@ fn cmd_yinse(command: YinseCommand) -> Result<()> {
 fn cmd_sounds(command: SoundsCommand) -> Result<()> {
     use muser_engine::sounds;
     match command {
+        SoundsCommand::Paths { json } => {
+            let libs = muser_engine::profile::libraries();
+            if json {
+                let v: Vec<serde_json::Value> = libs
+                    .iter()
+                    .map(|(what, var, roots)| {
+                        serde_json::json!({ "what": what, "variable": var, "set": std::env::var(var).ok(),
+                        "folders": roots.iter().map(|r| serde_json::json!({ "path": r.display().to_string(), "exists": r.is_dir() })).collect::<Vec<_>>() })
+                    })
+                    .collect();
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &serde_json::json!({ "muser_home": muser_engine::profile::muser_home().display().to_string(), "libraries": v })
+                    )?
+                );
+                return Ok(());
+            }
+            println!(
+                "MUSER_HOME: {}{}\n",
+                muser_engine::profile::muser_home().display(),
+                if std::env::var_os("MUSER_HOME").is_some() { "" } else { "  (not set: the default)" }
+            );
+            for (what, var, roots) in libs {
+                println!("{what}\n  ${var}{}", if std::env::var_os(var).is_some() { "" } else { "  (not set)" });
+                for (i, r) in roots.iter().enumerate() {
+                    println!("  {}. {}{}", i + 1, r.display(), if r.is_dir() { "" } else { "  (no such folder)" });
+                }
+                println!();
+            }
+            println!("Several folders in one variable are separated by `{}`; the first that has the sound wins.", if cfg!(windows) { ';' } else { ':' });
+            println!("A project's own yinse/ folder (next to the project file) is searched before all of these.");
+        }
         SoundsCommand::List { kind, filter, json } => {
             let list = sounds::search(kind.as_deref(), filter.as_deref());
             if json {

@@ -1,0 +1,676 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>muser synth</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #070910; --panel: rgba(18,22,35,.92); --panel-2: #0c0f18; --line: #272d40; --line-hi: #394158;
+    --text: #f4f6fb; --dim: #929aae; --faint: #60687c; --accent: #72e5c2; --accent-2: #9588ff;
+    --warn: #ffc46b; --err: #ff7c8b; --ok: #58c990; --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; color: var(--text); min-height: 100vh; background: var(--bg);
+    font: 13px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header b { letter-spacing: .08em; } .grow { flex: 1; }
+  .embedded header > b, .embedded #language { display: none; }
+  main { display: grid; grid-template-columns: 250px 1fr; gap: 14px; padding: 14px 18px; align-items: start; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 14px; }
+  h2 { font-size: 12px; margin: 0 0 8px; color: var(--dim); font-weight: 650; text-transform: uppercase; letter-spacing: .06em; display: flex; gap: 8px; align-items: center; }
+  button, select, input[type=text], input[type=number] { font: inherit; color: var(--text); min-height: 28px; padding: 0 9px; background: var(--button, #171b29); border: 1px solid var(--line-hi); border-radius: 8px; }
+  button, select { cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--button-line, #5b647d); }
+  button.primary { color: var(--on-accent, #07130f); border-color: var(--accent); background: var(--accent); font-weight: 700; }
+  button.on { color: var(--on-accent, #07130f); border-color: var(--accent-2); background: var(--accent-2); }
+  button.small { min-height: 22px; padding: 0 7px; font-size: 11px; border-radius: 6px; }
+  button:disabled { opacity: .38; cursor: not-allowed; }
+  input[type=number] { width: 68px; padding: 0 5px; text-align: right; }
+  input[type=range] { accent-color: var(--accent); min-width: 0; }
+  .muted { color: var(--dim); } .small { font-size: 11px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+  #list .it { padding: 5px 8px; border-radius: 8px; cursor: pointer; }
+  #list .it:hover { background: rgba(255,255,255,.05); } #list .it.sel { background: color-mix(in srgb, var(--accent-2) 22%, transparent); }
+  #list .it small { display: block; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #list h2 { margin-top: 12px; } #list { max-height: calc(100vh - 150px); overflow: auto; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 14px; }
+  .grid .card { margin: 0; }
+  .k { display: grid; grid-template-columns: 92px 1fr 68px; gap: 8px; align-items: center; margin: 3px 0; }
+  .k label { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .k2 { display: grid; grid-template-columns: 92px 1fr; gap: 8px; align-items: center; margin: 3px 0; } .k2 label { color: var(--dim); }
+  canvas { width: 100%; display: block; border-radius: 9px; background: var(--panel-2); border: 1px solid var(--line); touch-action: none; }
+  .tabs { display: inline-flex; gap: 2px; } .tabs button { min-height: 22px; padding: 0 8px; font-size: 11px; }
+  #head input[type=text] { min-width: 0; } #desc { flex: 1; }
+  #report { white-space: pre-wrap; font: 12px/1.5 ui-monospace, monospace; color: var(--dim); margin: 6px 0 0; }
+  #msg { color: var(--warn); } #msg.err { color: var(--err); } #msg.ok { color: var(--ok); }
+  table.mod { width: 100%; border-collapse: collapse; } table.mod td { padding: 2px 3px; } table.mod select { width: 100%; }
+  .ro .card.edit { opacity: .55; pointer-events: none; }
+  .note { padding: 8px 12px; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); background: color-mix(in srgb, var(--warn) 9%, transparent); margin-bottom: 12px; }
+  /* 机架 */
+  .rack { border-radius: var(--radius); padding: 10px 26px; margin-bottom: 14px; background: linear-gradient(90deg, #05060a 0, #05060a 18px, transparent 18px, transparent calc(100% - 18px), #05060a calc(100% - 18px)), var(--panel-2); border: 1px solid var(--line); position: relative; }
+  .rack::before, .rack::after { content: ""; position: absolute; top: 8px; bottom: 8px; width: 6px; background: radial-gradient(circle, var(--line-hi) 2px, transparent 2.5px) 0 0 / 6px 22px; } .rack::before { left: 6px; } .rack::after { right: 6px; }
+  .unit { background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 92%, #fff 3%), var(--panel)); border: 1px solid var(--line-hi); border-radius: 8px; margin: 6px 0; padding: 6px 10px; position: relative; }
+  .unit .top { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+  .unit .fold { width: 22px; min-height: 22px; padding: 0; border-radius: 6px; font-size: 11px; }
+  .unit .name { font-weight: 700; letter-spacing: .03em; } .unit input.name { width: 110px; min-height: 24px; }
+  .unit .badge { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line-hi); color: var(--dim); }
+  .unit .badge.instrument { color: var(--accent); border-color: var(--accent); } .unit .badge.effect { color: var(--accent-2); border-color: var(--accent-2); } .unit .badge.lfo, .unit .badge.follower { color: var(--warn); border-color: var(--warn); }
+  .unit .what { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+  .unit .knobs { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: flex-start; }
+  .unit .top .knobs { flex-wrap: nowrap; overflow: hidden; }
+  .unit .body { padding: 6px 0 2px 30px; }
+  .unit .wires { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 2px 30px; }
+  .chip { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); white-space: nowrap; }
+  .chip.ctl { background: color-mix(in srgb, var(--accent-2) 14%, transparent); border-color: color-mix(in srgb, var(--accent-2) 40%, transparent); } .chip.warn { background: none; border-color: var(--warn); color: var(--warn); }
+  .rot { width: 58px; text-align: center; user-select: none; } .rot svg { display: block; margin: 0 auto; cursor: ns-resize; touch-action: none; }
+  .rot .lab { font-size: 10px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .rot .val { font: 10px ui-monospace, monospace; color: var(--text); }
+  .rot.sm { width: 46px; } .ro .rot svg { pointer-events: none; opacity: .6; }
+  #drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 92vw); background: var(--bg); border-left: 1px solid var(--line-hi); box-shadow: -18px 0 40px rgba(0,0,0,.45); padding: 14px; overflow: auto; z-index: 20; transform: translateX(105%); transition: transform .16s ease; }
+  #drawer.open { transform: none; } #drawer .card { margin-bottom: 10px; }
+  .rack.back { padding-bottom: 90px; }
+  .back .unit { background: repeating-linear-gradient(180deg, #14161d 0, #14161d 3px, #171a22 3px, #171a22 6px); }
+  .jacks { display: flex; justify-content: space-between; gap: 18px; padding: 4px 0 2px 30px; } .jacks > div { display: flex; gap: 12px; flex-wrap: wrap; }
+  .jack { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; color: var(--dim); cursor: pointer; position: relative; z-index: 6; }
+  .jack i { width: 18px; height: 18px; border-radius: 50%; border: 3px solid #8b93a8; background: #05060a; display: block; box-shadow: inset 0 0 0 2px #2a2f3d; }
+  .jack.out i { border-color: var(--accent); } .jack.ctl i { border-color: var(--accent-2); } .jack.sel i { background: var(--warn); } .jack:hover i { filter: brightness(1.4); }
+  #cables { position: absolute; inset: 0; pointer-events: none; z-index: 5; } #cables path { fill: none; stroke-width: 4; stroke-linecap: round; opacity: .85; pointer-events: stroke; cursor: pointer; } #cables path:hover, #cables path.sel { stroke-width: 7; opacity: 1; }
+  #cablePop { position: absolute; z-index: 9; background: var(--bg); border: 1px solid var(--line-hi); border-radius: 10px; padding: 8px 10px; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+</style>
+</head>
+<body>
+<header>
+  <b>MUSER · SYNTH</b>
+  <span id="where" class="muted small"></span>
+  <span class="grow"></span>
+  <span id="msg"></span>
+  <label class="muted">BPM <input id="tempo" type="number" value="120" min="40" max="240" style="width:56px"></label>
+  <button id="language">中文</button>
+</header>
+<div id="drawer"></div>
+<main>
+  <div class="card" style="margin:0">
+    <div class="row" style="margin-top:0"><input id="find" type="text" style="flex:1;min-width:0"><button id="new" class="small"></button><button id="newRack" class="small"></button></div>
+    <div id="list"></div>
+  </div>
+  <div id="editor"><div class="card muted" id="empty"></div></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === "class") e.className = v; else if (k.startsWith("on")) e[k] = v; else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v); } for (const c of kids.flat()) if (c != null) e.append(c); return e; };
+const I18N = {
+  en: { find: "search…", newOne: "+ new", mine: "Mine (this machine's library: every project can use them)", besideTag: "with this project", library: "Libraries (look and listen)", empty: "Choose an instrument on the left, or make a new one.", none: "none yet",
+    save: "Save", saved: "saved", savedChanges: "saved (only what differs from its base)", savedWhole: "saved (written out in full)", own: "Make my own from this", ownName: "A name for your instrument (lower-case letters, digits, -):", newName: "A name for the new instrument (lower-case letters, digits, -):",
+    readonly: "This one is in a library: you can look and listen. To change it, make your own from it - it is saved in this machine's library, where every project finds it, and records only what you change.",
+    based: "based on", layered: "This instrument is several layers played together. Layers are edited in the file for now; open a layer's own instrument to work on its sound.",
+    layer: "layer", keys: "Play with the computer keyboard", keysHint: "A S D F G H J K L ; ' are the white keys from C, W E T Y U O P the black ones; Z / X an octave down / up. The on-screen keys and a MIDI keyboard work too. The sound comes from muser itself on this computer's speakers and follows every change as you make it.", keysOld: "(no audio device: each key is a 2.5-second note rendered ahead)", monoNote: "This instrument plays one note at a time (a bass or a lead: a new key takes over, with glide). Chords need \"one note at a time\" switched off under Voice.", polyNote: (n) => `up to ${n} notes at once`, rackTitle: "Rack", front: "Front", back: "Back (cables)", addDevice: "+ device…", gInst: "Instruments", gFx: "Effects", gUtil: "Utilities", gBuiltin: "Built-in instruments", detail: "Details", openIt: "Open this instrument", notWired: "not connected", toOut: "out", pickKnob: "which knob?", cableGain: "gain dB", cableAmount: "amount", del: "delete", backHintSynth: "Inside one instrument the cables are its modulations: click an output (right: envelopes, LFOs, macros, velocity…), then what it should move (left). Click a cable to change how much, or delete it.", backHint: "Click an output jack (right), then an input jack (left). A control output (lfo, follower, macro) goes to a device's KNOBS jack. Click a cable to change or delete it.", newRack: "+ rack", newRackName: "A name for the new rack (lower-case letters, digits, -):", transpose: "transpose", keysLo: "lowest key", keysHi: "highest key", gainDb: "gain dB", instrumentIs: "instrument", effectIs: "effect", sOsc: "Oscillator", sFilter: "Filter · sub · voice", sEnv: "Envelopes", sLfo: "LFOs", sMod: "Modulation · macros", keysWait: "preparing the keys…", keysReady: "keys ready", play: "Listen", phrase: "Phrase", hold: "Long note", chord: "Chord", vel: "velocity", check: "Check (measured, in words)", checking: "measuring…", root: "root",
+    osc: "Oscillator", table: "table", inFile: "(written in the file)", position: "position", level: "level", pan: "pan", octave: "octave", semi: "semitones", fine: "cents", voices: "unison voices", detune: "detune", blend: "blend", spread: "width",
+    warp: "warp", amount: "amount", fm: "FM by the other", am: "AM by the other", ring: "ring mod", sync: "synced to the other", reverse: "table backwards", randomPhase: "random start",
+    filter: "Filter", model: "type", cutoff: "cutoff Hz", resonance: "resonance", drive: "drive dB", keytrack: "follows the key", sub: "Sub & noise", subLevel: "sub level", subOct: "sub octave", wave: "wave", noise: "noise level",
+    voice: "Voice", mono: "one note at a time", legato: "legato", glide: "glide s", poly: "polyphony", levelDb: "level dB", velocity: "velocity → level", bend: "pitch bend",
+    env: "Envelopes", amp: "amp", attack: "attack s", holdT: "hold s", decay: "decay s", sustain: "sustain", release: "release s", curve: "curve", envHint: "drag the three dots",
+    lfo: "LFOs", add: "+ add", remove: "remove", shape: "shape", drawn: "drawn", draw: "draw it", rate: "rate Hz", beats: "beats", inBeats: "in beats (follows the tempo)", retrigger: "restart on each note", once: "once only", bipolar: "swings both ways", delay: "delay s", rise: "fade-in s", lfoHint: "click to add a point, drag to move, double-click to remove",
+    mod: "Modulation", source: "from", target: "to", macros: "Macros", macroName: "name", unsaved: "There are unsaved changes. Leave them?", dirty: "changed" },
+  zh: { find: "搜索…", newOne: "+ 新建", mine: "我的（在本机的库里，哪个工程都能用）", besideTag: "跟着这个工程的", library: "库里的（只能看、听）", empty: "在左边选一件音色，或者新建一件。", none: "还没有",
+    save: "保存", saved: "已保存", savedChanges: "已保存（只记了和原件不一样的）", savedWhole: "已保存（整个写出来了）", own: "照着它做一件自己的", ownName: "给你的音色起个名字（小写字母、数字、-）：", newName: "给新音色起个名字（小写字母、数字、-）：",
+    readonly: "这一件在库里：只能看、能听。要改就照着它做一件自己的——存在本机的库里（哪个工程都能用），只记你改了的那几样。",
+    based: "照着", layered: "这件音色是几层一起响。层现在只能在文件里改；要调某一层的声音，打开那一层自己的音色。",
+    layer: "层", keys: "用电脑键盘弹", keysHint: "A S D F G H J K L ; ' 是从 C 起的白键，W E T Y U O P 是黑键；Z / X 低 / 高一个八度。屏幕上的键、MIDI 键盘也能弹。声音由 muser 自己从这台电脑的喇叭出，你每改一样它就跟着变。", keysOld: "（没有声卡：每个键是提前做好的一个 2.5 秒的音）", monoNote: "这件音色一次只响一个音（贝斯、主音这一类：按新的键就接过去，带滑音）。要弹和弦，把「声部」里的「一次只响一个音」关掉。", polyNote: (n) => `最多同时 ${n} 个音`, rackTitle: "机架", front: "正面", back: "背面（连线）", addDevice: "+ 加设备…", gInst: "乐器", gFx: "效果器", gUtil: "小工具", gBuiltin: "内置乐器", detail: "详细", openIt: "打开这件音色", notWired: "没接线", toOut: "出口", pickKnob: "接到哪个旋钮？", cableGain: "音量 dB", cableAmount: "摆多大", del: "删掉", backHintSynth: "一件音色里面，线就是它的调制：先点一个出口（右边：包络、LFO、宏、力度…），再点它要管的东西（左边）。点一根线可以改摆多大，或者删掉。", backHint: "先点一个出口（右边），再点一个入口（左边）。控制信号（lfo、follower、宏）的出口接到设备的「旋钮」口。点一根线可以改它或者删掉。", newRack: "+ 机架", newRackName: "给新机架起个名字（小写字母、数字、-）：", transpose: "移调", keysLo: "最低的键", keysHi: "最高的键", gainDb: "音量 dB", instrumentIs: "乐器", effectIs: "效果器", sOsc: "振荡器", sFilter: "滤波器 · 低音 · 声部", sEnv: "包络", sLfo: "LFO", sMod: "调制 · 宏", keysWait: "在准备键盘…", keysReady: "键盘好了", play: "试听", phrase: "一句", hold: "长音", chord: "和弦", vel: "力度", check: "体检（量出来的，用话说）", checking: "在量…", root: "根音",
+    osc: "振荡器", table: "波表", inFile: "（写在文件里的）", position: "位置", level: "音量", pan: "声像", octave: "八度", semi: "半音", fine: "音分", voices: "齐奏声部", detune: "跑调", blend: "混合", spread: "宽度",
+    warp: "扭曲", amount: "多少", fm: "被另一个调频", am: "被另一个调幅", ring: "环形调制", sync: "同步到另一个", reverse: "表倒着走", randomPhase: "起音相位随机",
+    filter: "滤波器", model: "类型", cutoff: "截止 Hz", resonance: "共鸣", drive: "过载 dB", keytrack: "跟着音高", sub: "低音和噪声", subLevel: "低音音量", subOct: "低音八度", wave: "波形", noise: "噪声音量",
+    voice: "声部", mono: "一次只响一个音", legato: "连奏", glide: "滑音 秒", poly: "同时几个音", levelDb: "总音量 dB", velocity: "力度管音量", bend: "弯音",
+    env: "包络", amp: "音量", attack: "起 秒", holdT: "保持 秒", decay: "落 秒", sustain: "持续", release: "收 秒", curve: "弯度", envHint: "拖那三个点",
+    lfo: "LFO", add: "+ 加一个", remove: "去掉", shape: "形状", drawn: "自己画的", draw: "自己画", rate: "速度 Hz", beats: "几拍", inBeats: "按拍子（跟着速度）", retrigger: "每个音从头来", once: "只走一遍", bipolar: "上下都摆", delay: "等 秒", rise: "渐入 秒", lfoHint: "点一下加一个点，拖动，双击去掉",
+    mod: "调制", source: "谁", target: "管什么", macros: "宏", macroName: "名字", unsaved: "有没保存的改动。不要了吗？", dirty: "改过" },
+};
+let lang = "en";
+try { lang = localStorage.getItem("muser-synth-language") || ((navigator.language || "").startsWith("zh") ? "zh" : "en"); } catch (_) {}
+if (window.parent !== window) {
+  document.documentElement.classList.add("embedded");
+  window.addEventListener("message", (e) => { const l = e.source === window.parent && e.data && e.data.muserLanguage; if (l === "zh" || l === "en") { lang = l; paintAll(); } });
+}
+const t = (k, ...a) => { const v = I18N[lang][k] || I18N.en[k] || k; return typeof v === "function" ? v(...a) : v; };
+const color = (name, a) => (window.muserColor ? window.muserColor(name, a) : getComputedStyle(document.documentElement).getPropertyValue(name).trim());
+const TARGETS = ["osc1.position", "osc1.warp", "osc1.level", "osc1.pitch", "osc1.pan", "osc1.detune", "osc1.fm", "osc1.ring", "osc2.position", "osc2.warp", "osc2.level", "osc2.pitch", "osc2.pan", "osc2.detune", "osc2.fm", "osc2.ring", "pitch", "filter.cutoff", "filter.resonance", "sub.level", "noise.level", "level"];
+const SHAPES = ["sine", "triangle", "saw_up", "saw_down", "square"];
+
+let L = null, cur = null, P = null, dirty = false, envTab = "amp", lfoTab = 0, root = 60, audio = null, report = "";
+const say = (text, cls = "") => { $("msg").textContent = text; $("msg").className = cls; };
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const v = await r.json(); if (!r.ok) throw new Error(v.error || r.statusText); return v;
+}
+let R = null, CAT = null, side = "front", drawer = null, rots = [], pick1 = null, selCable = -1;
+const isRack = () => !!(cur && cur.kind === "rack");
+const ro = () => !cur || !cur.editable || Array.isArray(cur.layers);
+const withSound = (b) => { if (ro()) b.spec = cur.spec; else if (isRack()) b.rack = R; else b.patch = clean(); return b; };
+function touched(redraw = true) { if (ro()) return; dirty = true; paintHead(); if (redraw) { drawAll(); rots.forEach((f) => f()); } bankSoon(); }
+
+// —— 左边的清单 ——
+async function loadList() { L = await api("/api/list"); $("where").textContent = L.home; paintList(); }
+function paintList() {
+  const q = $("find").value.trim().toLowerCase();
+  const box = $("list"); box.replaceChildren();
+  for (const [title, items] of [[t("mine"), L.mine], [t("library"), L.library]]) {
+    box.append(el("h2", {}, title));
+    const shown = items.filter((i) => !q || `${i.spec} ${i.zh || ""} ${i.description || ""}`.toLowerCase().includes(q));
+    if (!shown.length) box.append(el("div", { class: "muted small", style: "padding:2px 8px" }, t("none")));
+    for (const i of shown) {
+      const name = lang === "zh" && i.zh ? `${i.zh} · ${i.name}` : i.name;
+      box.append(el("div", { class: "it" + (cur && cur.spec === i.spec ? " sel" : ""), onclick: () => openOne(i.spec) }, name, el("small", {}, (i.beside ? `[${t("besideTag")}] ` : "") + i.owner + (i.base ? ` ← ${String(i.base).replace("yinse:synth/", "")}` : "") + (i.layers ? ` · ${i.layers} ${t("layer")}` : "") + (i.kind === "rack" ? ` · ${t("rackTitle")} ×${i.devices}` : ""))));
+    }
+  }
+}
+async function openOne(spec, force) {
+  if (dirty && !force && !confirm(t("unsaved"))) return;
+  try { cur = await api("/api/open?spec=" + encodeURIComponent(spec)); } catch (e) { say(e.message, "err"); return; }
+  P = cur.patch || null; R = cur.rack || null; dirty = false; report = ""; lfoTab = 0; envTab = "amp"; drawer = null; pick1 = null; selCable = -1;
+  const [lo, hi] = cur.range || (P && P.range) || [36, 84]; root = Math.round((lo + hi) / 2);
+  say(""); paintList(); paintEditor(); bankSoon(true);
+}
+
+// —— 控件 ——
+function knob(obj, key, label, min, max, step, o = {}) {
+  const v = () => Number(obj[key] ?? 0);
+  const toS = (x) => (o.log ? Math.log(x / min) / Math.log(max / min) * 1000 : x), fromS = (s) => (o.log ? min * Math.pow(max / min, s / 1000) : s);
+  const range = el("input", { type: "range", min: o.log ? 0 : min, max: o.log ? 1000 : max, step: o.log ? 1 : step });
+  const num = el("input", { type: "number", min, max, step });
+  const show = () => { range.value = toS(Math.min(max, Math.max(min, v()))); num.value = o.log ? Math.round(v()) : Math.round(v() * 1000) / 1000; };
+  const set = (x) => { obj[key] = o.int ? Math.round(x) : x; show(); touched(); o.after && o.after(); };
+  range.oninput = () => set(o.log ? Math.round(fromS(Number(range.value))) : Number(range.value));
+  num.onchange = () => set(Math.min(max, Math.max(min, Number(num.value) || 0)));
+  show();
+  return el("div", { class: "k" }, el("label", { title: label }, label), range, num);
+}
+function pick(obj, key, label, options, o = {}) {
+  const s = el("select", {}, options.map((x) => { const [v, n] = Array.isArray(x) ? x : [x, x || "—"]; return el("option", { value: v, selected: String(obj[key] ?? "") === String(v) }, n); }));
+  s.onchange = () => { obj[key] = o.num ? Number(s.value) : s.value; touched(); o.after && o.after(s.value); };
+  return el("div", { class: "k2" }, el("label", {}, label), s);
+}
+function tick(obj, key, label, o = {}) {
+  const c = el("input", { type: "checkbox", checked: !!obj[key] });
+  c.onchange = () => { obj[key] = c.checked; touched(); o.after && o.after(); };
+  return el("label", { class: "muted", style: "margin-right:12px;white-space:nowrap" }, c, " ", label);
+}
+function canvas(h, draw, handlers = {}) {
+  const c = el("canvas", { height: h * 2 }); c.style.height = h + "px"; c._draw = () => { c.width = Math.max(200, c.clientWidth * 2); const g = c.getContext("2d"); g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, c.width, c.height); draw(g, c.width / 2, h); };
+  const at = (e) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top, r.width, r.height]; };
+  if (handlers.down) c.onpointerdown = (e) => { if (ro()) return; const drag = handlers.down(...at(e), e); if (!drag) return; c.setPointerCapture(e.pointerId); c.onpointermove = (m) => { drag(...at(m)); touched(false); c._draw(); }; c.onpointerup = () => { c.onpointermove = null; c.onpointerup = null; touched(); handlers.up && handlers.up(); }; };
+  if (handlers.dbl) c.ondblclick = (e) => { if (ro()) return; handlers.dbl(...at(e)); touched(); };
+  c.className = "draw"; return c;
+}
+const drawAll = () => document.querySelectorAll("canvas.draw").forEach((c) => c._draw());
+
+// —— 振荡器 ——
+function tableValue(i) { return P.tables[P.osc[i].table]; }
+async function setTable(i, value) {
+  const want = /^(yinse:|\{)/.test(value) ? value : value;
+  let key = Object.keys(P.tables).find((k) => P.tables[k] === want);
+  if (!key) { key = "t" + (i + 1); while (P.tables[key] !== undefined && P.osc.some((o, j) => j !== i && o.table === key)) key += "x"; P.tables[key] = want; }
+  P.osc[i].table = key;
+  try { cur.shapes[key] = (await api("/api/shape", { table: want })).shape; } catch (e) { say(e.message, "err"); }
+  touched(); paintEditor();
+}
+function oscCard(i) {
+  const o = P.osc[i], value = tableValue(i), isText = typeof value === "string";
+  const opts = [...L.basic.map((b) => [b, b]), ...L.wavetables.map((w) => [w.spec, `${lang === "zh" && w.zh ? w.zh + " · " : ""}${w.owner}/${w.name}${w.frames ? ` (${w.frames})` : ""}`])];
+  if (!isText || !opts.some((x) => x[0] === value)) opts.unshift([isText ? value : "", isText ? value : t("inFile")]);
+  const sel = el("select", { style: "flex:1;min-width:0" }, opts.map(([v, n]) => el("option", { value: v, selected: isText ? v === value : v === "" }, n)));
+  sel.onchange = () => sel.value && setTable(i, sel.value);
+  const wave = canvas(150, (g, W, H) => {
+    const F = cur.shapes[o.table] || [], n = F.length; if (!n) return;
+    const pos = (o.reverse ? 1 - o.position : o.position) * (n - 1), depth = Math.min(60, n * 9), sx = n > 1 ? depth / (n - 1) : 0;
+    for (let f = n - 1; f >= 0; f--) {
+      const near = Math.abs(f - pos) < 0.5, x0 = 10 + f * sx * 0.9, y0 = H - 40 - f * sx * 0.75, w = W - 20 - depth * 0.9;
+      g.beginPath(); F[f].forEach((v, k) => { const x = x0 + (k / (F[f].length - 1)) * w, y = y0 - v * 32; k ? g.lineTo(x, y) : g.moveTo(x, y); });
+      g.strokeStyle = near ? color("--accent") : color("--dim", n > 12 ? 0.35 : 0.55); g.lineWidth = near ? 2 : 1; g.stroke();
+    }
+  }, { down: (x, y, w, h) => { const y0 = y, p0 = o.position; return (x2, y2) => { o.position = Math.round(Math.min(1, Math.max(0, p0 + (y0 - y2) / (h * 0.7))) * 1000) / 1000; posK.querySelector("input").value = o.position; posK.querySelectorAll("input")[1].value = Math.round(o.position * 1000) / 1000; }; } });
+  const posK = knob(o, "position", t("position"), 0, 1, 0.001);
+  const other = i === 0 ? 2 : 1;
+  return el("div", { class: "card edit" }, el("h2", {}, `${t("osc")} ${i + 1}`), wave,
+    el("div", { class: "row" }, el("span", { class: "muted" }, t("table")), sel), posK,
+    knob(o, "level", t("level"), 0, 1, 0.01), knob(o, "octave", t("octave"), -3, 3, 1), knob(o, "semi", t("semi"), -12, 24, 1), knob(o, "fine", t("fine"), -50, 50, 1), knob(o, "pan", t("pan"), -1, 1, 0.01),
+    knob(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), knob(o.unison, "detune", t("detune"), 0, 1, 0.005), knob(o.unison, "blend", t("blend"), 0, 1, 0.01), knob(o.unison, "spread", t("spread"), 0, 1, 0.01),
+    pick(o.warp, "mode", t("warp"), L.warps), knob(o.warp, "amount", t("amount"), 0, 1, 0.005),
+    knob(o, "fm", `${t("fm")} (${other})`, 0, 1, 0.005), knob(o, "am", `${t("am")} (${other})`, 0, 1, 0.01), knob(o, "ring", `${t("ring")} (${other})`, 0, 1, 0.01), knob(o, "random_phase", t("randomPhase"), 0, 1, 0.01),
+    el("div", { class: "row" }, tick(o, "sync", `${t("sync")} (${other})`), tick(o, "reverse", t("reverse"))));
+}
+
+// —— 包络 ——
+function envCard() {
+  const e = P.env[envTab], SUS = 0.22;
+  const span = () => Math.max(0.05, e.attack + e.hold + e.decay + e.release) / (1 - SUS);
+  const bow = (x) => (Math.abs(e.curve) < 1e-3 ? x : (1 - Math.exp(-e.curve * x)) / (1 - Math.exp(-e.curve)));
+  const pts = (W, H) => { const s = (W - 20) / span(), top = 12, bot = H - 12, y = (v) => bot - v * (bot - top); const xa = 10 + e.attack * s, xh = xa + e.hold * s, xd = xh + e.decay * s, xs = xd + SUS * span() * s; return { s, y, top, bot, xa, xh, xd, xs, xr: xs + e.release * s }; };
+  let frozen = null;
+  const c = canvas(140, (g, W, H) => {
+    const p = pts(W, H); g.beginPath(); g.moveTo(10, p.bot); g.lineTo(p.xa, p.top); g.lineTo(p.xh, p.top);
+    for (let k = 1; k <= 24; k++) g.lineTo(p.xh + (p.xd - p.xh) * k / 24, p.y(1 + (e.sustain - 1) * bow(k / 24)));
+    g.lineTo(p.xs, p.y(e.sustain));
+    for (let k = 1; k <= 24; k++) g.lineTo(p.xs + (p.xr - p.xs) * k / 24, p.y(e.sustain * (1 - bow(k / 24))));
+    g.strokeStyle = color("--accent"); g.lineWidth = 2; g.stroke();
+    g.fillStyle = color("--accent-2"); for (const [x, y] of [[p.xa, p.top], [p.xd, p.y(e.sustain)], [p.xr, p.bot]]) { g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); }
+  }, { down: (x, y, W, H) => {
+    const p = pts(W, H); frozen = p.s; const d = [[p.xa, p.top], [p.xd, p.y(e.sustain)], [p.xr, p.bot]].map(([px, py]) => Math.hypot(px - x, py - y)); const which = d.indexOf(Math.min(...d));
+    const start = { x, attack: e.attack, decay: e.decay, release: e.release };
+    return (x2, y2) => { const dt = (x2 - start.x) / frozen, r = (v) => Math.round(Math.max(0.001, v) * 1000) / 1000;
+      if (which === 0) e.attack = r(start.attack + dt); else if (which === 1) { e.decay = r(start.decay + dt); e.sustain = Math.round(Math.min(1, Math.max(0, (p.bot - y2) / (p.bot - p.top))) * 100) / 100; } else e.release = r(start.release + dt); };
+  }, up: paintEditor });
+  const tabs = el("span", { class: "tabs" }, ["amp", "env2", "env3"].map((k) => el("button", { class: envTab === k ? "on" : "", onclick: () => { envTab = k; paintEditor(); } }, k === "amp" ? t("amp") : k)));
+  return el("div", { class: "card edit" }, el("h2", {}, t("env"), tabs, el("span", { class: "grow" }), el("span", { class: "small", style: "text-transform:none;letter-spacing:0" }, t("envHint"))), c,
+    knob(e, "attack", t("attack"), 0, 4, 0.001), knob(e, "hold", t("holdT"), 0, 2, 0.001), knob(e, "decay", t("decay"), 0.001, 6, 0.001), knob(e, "sustain", t("sustain"), 0, 1, 0.01), knob(e, "release", t("release"), 0.001, 8, 0.001), knob(e, "curve", t("curve"), 0, 8, 0.1));
+}
+
+// —— LFO ——
+function lfoValue(shape, p) {
+  if (Array.isArray(shape)) { for (let i = 1; i < shape.length; i++) if (p <= shape[i][0]) { const [x0, y0] = shape[i - 1], [x1, y1] = shape[i]; return x1 > x0 ? y0 + (y1 - y0) * (p - x0) / (x1 - x0) : y1; } return shape.length ? shape[shape.length - 1][1] : 0; }
+  return shape === "triangle" ? 1 - Math.abs(2 * p - 1) : shape === "saw_up" ? p : shape === "saw_down" ? 1 - p : shape === "square" ? (p < 0.5 ? 1 : 0) : 0.5 - 0.5 * Math.cos(2 * Math.PI * p);
+}
+function lfoCard() {
+  const tabs = el("span", { class: "tabs" }, P.lfo.map((_, i) => el("button", { class: lfoTab === i ? "on" : "", onclick: () => { lfoTab = i; paintEditor(); } }, String(i + 1))),
+    P.lfo.length < 4 ? el("button", { onclick: () => { P.lfo.push({ shape: "sine", rate: 2, beats: null, retrigger: true, once: false, delay: 0, rise: 0, bipolar: true, phase: 0 }); lfoTab = P.lfo.length - 1; touched(); paintEditor(); } }, t("add")) : null);
+  const card = el("div", { class: "card edit" }, el("h2", {}, t("lfo"), tabs));
+  const l = P.lfo[lfoTab]; if (!l) return card;
+  const drawn = Array.isArray(l.shape), XY = (W, H) => ({ x: (p) => 10 + p * (W - 20), y: (v) => H - 12 - v * (H - 24) });
+  const c = canvas(130, (g, W, H) => {
+    const m = XY(W, H); g.strokeStyle = color("--line-hi"); g.lineWidth = 1; g.beginPath(); g.moveTo(10, m.y(l.bipolar ? 0.5 : 0)); g.lineTo(W - 10, m.y(l.bipolar ? 0.5 : 0)); g.stroke();
+    g.beginPath(); for (let k = 0; k <= 200; k++) { const x = m.x(k / 200), y = m.y(lfoValue(l.shape, k / 200)); k ? g.lineTo(x, y) : g.moveTo(x, y); } g.strokeStyle = color("--accent"); g.lineWidth = 2; g.stroke();
+    if (drawn) { g.fillStyle = color("--accent-2"); for (const [px, py] of l.shape) { g.beginPath(); g.arc(m.x(px), m.y(py), 5, 0, 7); g.fill(); } }
+  }, drawn ? { down: (x, y, W, H) => {
+    const m = XY(W, H), un = (x2, y2) => [Math.min(1, Math.max(0, (x2 - 10) / (W - 20))), Math.min(1, Math.max(0, (H - 12 - y2) / (H - 24)))];
+    let i = l.shape.findIndex(([px, py]) => Math.hypot(m.x(px) - x, m.y(py) - y) < 10);
+    if (i < 0) { const [px, py] = un(x, y); i = l.shape.findIndex((q) => q[0] > px); if (i < 0) i = l.shape.length; l.shape.splice(i, 0, [px, py]); }
+    return (x2, y2) => { let [px, py] = un(x2, y2); const r = (v) => Math.round(v * 1000) / 1000;
+      if (i === 0) px = 0; else if (i === l.shape.length - 1) px = 1; else px = Math.min(l.shape[i + 1][0], Math.max(l.shape[i - 1][0], px)); l.shape[i] = [r(px), r(py)]; };
+  }, dbl: (x, y, W, H) => { const m = XY(W, H), i = l.shape.findIndex(([px, py]) => Math.hypot(m.x(px) - x, m.y(py) - y) < 10); if (i > 0 && i < l.shape.length - 1) l.shape.splice(i, 1); } } : {});
+  const shape = el("select", {}, [...SHAPES, "drawn"].map((s) => el("option", { value: s, selected: drawn ? s === "drawn" : s === l.shape }, s === "drawn" ? t("drawn") : s)));
+  shape.onchange = () => { l.shape = shape.value === "drawn" ? Array.from({ length: 9 }, (_, k) => [k / 8, Math.round(lfoValue(drawn ? "sine" : l.shape, k / 8) * 100) / 100]) : shape.value; touched(); paintEditor(); };
+  const byBeat = el("input", { type: "checkbox", checked: l.beats != null }); byBeat.onchange = () => { l.beats = byBeat.checked ? 1 : null; touched(); paintEditor(); };
+  card.append(c, drawn ? el("div", { class: "muted small" }, t("lfoHint")) : null, el("div", { class: "k2" }, el("label", {}, t("shape")), shape),
+    el("div", { class: "row" }, el("label", { class: "muted" }, byBeat, " ", t("inBeats"))),
+    l.beats != null ? knob(l, "beats", t("beats"), 0.0625, 32, 0.0625) : knob(l, "rate", t("rate"), 0.01, 40, 0.01),
+    knob(l, "delay", t("delay"), 0, 4, 0.01), knob(l, "rise", t("rise"), 0, 4, 0.01),
+    el("div", { class: "row" }, tick(l, "retrigger", t("retrigger")), tick(l, "once", t("once")), tick(l, "bipolar", t("bipolar")),
+      el("span", { class: "grow" }), el("button", { class: "small", onclick: () => { const n = lfoTab + 1; P.lfo.splice(lfoTab, 1); P.mod = P.mod.filter((m) => m.source !== "lfo" + n).map((m) => { const k = /^lfo(\d)$/.exec(m.source); return k && Number(k[1]) > n ? { ...m, source: "lfo" + (k[1] - 1) } : m; }); lfoTab = Math.max(0, lfoTab - 1); touched(); paintEditor(); } }, t("remove"))));
+  return card;
+}
+
+// —— 调制、宏 ——
+function modCard() {
+  const sources = () => ["env2", "env3", ...P.lfo.map((_, i) => "lfo" + (i + 1)), "velocity", "key", "wheel", "random", ...P.macros.map((m) => m.name).filter(Boolean)];
+  const rows = P.mod.map((m, i) => {
+    const sel = (key, list) => { const s = el("select", {}, [...new Set([m[key], ...list])].map((x) => el("option", { value: x, selected: x === m[key] }, x))); s.onchange = () => { m[key] = s.value; touched(); }; return s; };
+    const amount = el("input", { type: "number", step: 0.05, value: m.amount }); amount.onchange = () => { m.amount = Number(amount.value) || 0; touched(); };
+    return el("tr", {}, el("td", {}, sel("source", sources())), el("td", {}, "→"), el("td", {}, sel("target", TARGETS)), el("td", {}, amount), el("td", {}, el("button", { class: "small", onclick: () => { P.mod.splice(i, 1); touched(); paintEditor(); } }, "×")));
+  });
+  const macros = P.macros.map((m, i) => {
+    const name = el("input", { type: "text", value: m.name, style: "width:110px" });
+    name.onchange = () => { const old = m.name, now = name.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, ""); m.name = now; P.mod.forEach((x) => { if (x.source === old) x.source = now || "macro" + (i + 1); }); touched(); paintEditor(); };
+    const k = knob(m, "value", "", 0, 1, 0.01); k.style.gridTemplateColumns = "0 1fr 68px"; k.style.flex = "1";
+    return el("div", { class: "row" }, name, k, el("button", { class: "small", onclick: () => { P.mod = P.mod.filter((x) => x.source !== m.name); P.macros.splice(i, 1); touched(); paintEditor(); } }, "×"));
+  });
+  return el("div", { class: "card edit" }, el("h2", {}, t("mod"), el("button", { class: "small", onclick: () => { P.mod.push({ source: sources()[0], target: "filter.cutoff", amount: 1 }); touched(); paintEditor(); } }, t("add"))),
+    el("table", { class: "mod" }, rows),
+    el("h2", { style: "margin-top:14px" }, t("macros"), P.macros.length < 4 ? el("button", { class: "small", onclick: () => { P.macros.push({ name: "macro" + (P.macros.length + 1), value: 0 }); touched(); paintEditor(); } }, t("add")) : null), macros);
+}
+function restCard() {
+  return el("div", { class: "card edit" }, el("h2", {}, t("filter")),
+    pick(P.filter, "model", t("model"), L.filters), knob(P.filter, "cutoff", t("cutoff"), 20, 20000, 1, { log: true }), knob(P.filter, "resonance", t("resonance"), 0, 1, 0.01), knob(P.filter, "drive_db", t("drive"), 0, 36, 0.5), knob(P.filter, "keytrack", t("keytrack"), 0, 1, 0.01),
+    el("h2", { style: "margin-top:14px" }, t("sub")),
+    knob(P.sub, "level", t("subLevel"), 0, 1, 0.01), knob(P.sub, "octave", t("subOct"), -2, 0, 1), pick(P.sub, "wave", t("wave"), [...new Set(["sine", "triangle", "square", "saw", P.sub.wave])]), knob(P.noise, "level", t("noise"), 0, 1, 0.01),
+    el("h2", { style: "margin-top:14px" }, t("voice")),
+    el("div", { class: "row" }, tick(P.voice, "mono", t("mono"), { after: paintEditor }), tick(P.voice, "legato", t("legato"))),
+    knob(P.voice, "glide", t("glide"), 0, 2, 0.005), knob(P.voice, "polyphony", t("poly"), 1, 32, 1, { int: true }), knob(P, "level_db", t("levelDb"), -36, 18, 0.1), knob(P, "velocity", t("velocity"), 0, 1, 0.01));
+}
+
+// —— 用电脑键盘弹：每个键提前渲染好一段（一个键一段、隔开排着的一整条），按下去就放那一段 ——
+const KEYMAP = { KeyA: 0, KeyW: 1, KeyS: 2, KeyE: 3, KeyD: 4, KeyF: 5, KeyT: 6, KeyG: 7, KeyY: 8, KeyH: 9, KeyU: 10, KeyJ: 11, KeyK: 12, KeyO: 13, KeyL: 14, KeyP: 15, Semicolon: 16, Quote: 17 };
+const HOLD = 2.5, SLOT = 4.5;
+let kbOn = false, actx = null, bank = null, bankGen = 0, bankTimer = null, sounding = {}, kbVel = 0.8;
+const kbBase = () => Math.floor(root / 12) * 12;
+let live = false, liveTimer = null, midi = null;
+const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive: true });
+const liveBody = () => withSound({ tempo: Number($("tempo").value) || 120 });
+async function liveSet(first) {
+  try { const st = await api(first ? "/api/live/on" : "/api/live/set", liveBody()); live = true; say(`${st.device} · ${st.sample_rate} Hz · ${st.buffer_ms} ms`, "ok"); return true; }
+  catch (e) { if (first) { live = false; return false; } say(e.message, "err"); return true; }
+}
+function noteOn(key, velocity) { post("/api/live/note", { key, on: true, velocity }); }
+function noteOff(key) { post("/api/live/note", { key, on: false }); }
+async function kbStart() { if (L.live && await liveSet(true)) { listenMidi(); return; } actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); bankSoon(true); }
+function kbStop() { if (live) { post("/api/live/off", {}); live = false; } Object.keys(sounding).forEach((c) => keyOff(c)); bank = null; say(""); }
+function listenMidi() {
+  if (midi || !navigator.requestMIDIAccess) return;
+  navigator.requestMIDIAccess().then((m) => {
+    midi = m;
+    const hook = () => m.inputs.forEach((i) => { i.onmidimessage = (e) => {
+      if (!live) return; const [st, a, b] = e.data, kind = st & 0xf0;
+      if (kind === 0x90 && b > 0) noteOn(a, b / 127); else if (kind === 0x80 || kind === 0x90) noteOff(a);
+      else if (kind === 0xe0) post("/api/live/bend", { value: ((b << 7) | a) - 8192 }); else if (kind === 0xb0 && a === 1) post("/api/live/wheel", { value: b });
+    }; });
+    hook(); m.onstatechange = hook;
+  }).catch(() => {});
+}
+function bankSoon(now) { if (!kbOn || !cur) return; if (live) { clearTimeout(liveTimer); liveTimer = setTimeout(() => liveSet(false), now ? 0 : 90); return; } bank = null; clearTimeout(bankTimer); bankTimer = setTimeout(fillBank, now ? 0 : 450); }
+async function fillBank() {
+  const gen = ++bankGen, base = kbBase(), tempo = Number($("tempo").value) || 120, beat = 60 / tempo;
+  const keys = Array.from({ length: 18 }, (_, i) => base + i).filter((k) => k >= 0 && k <= 127);
+  say(t("keysWait"));
+  try {
+    const body = { tempo, notes: keys.map((k, i) => [k, i * SLOT / beat, HOLD / beat, kbVel]) };
+    withSound(body);
+    const r = await fetch("/api/play", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error((await r.json()).error);
+    const buf = await actx.decodeAudioData(await r.arrayBuffer());
+    if (gen !== bankGen) return;
+    bank = { buf, at: Object.fromEntries(keys.map((k, i) => [k, i * SLOT])) }; say(t("keysReady"), "ok");
+  } catch (e) { if (gen === bankGen) say(e.message, "err"); }
+}
+function keyOff(code, fast) { const s = sounding[code]; if (!s) return; delete sounding[code]; if (s.live) { noteOff(s.key); return; } const now = actx.currentTime; s.gain.gain.setTargetAtTime(0, now, fast ? 0.008 : 0.05); s.src.stop(now + (fast ? 0.06 : 0.4)); }
+document.addEventListener("keydown", (e) => {
+  if (!kbOn || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+  const tag = (e.target.tagName || "").toLowerCase(); if ((tag === "input" && ["text", "number"].includes(e.target.type)) || tag === "textarea") return;
+  if (e.code === "KeyZ" || e.code === "KeyX") { root = Math.min(115, Math.max(12, root + (e.code === "KeyZ" ? -12 : 12))); drawAll(); if (!live) bankSoon(true); e.preventDefault(); return; }
+  const d = KEYMAP[e.code]; if (d === undefined) return; e.preventDefault();
+  if (live) { const key = kbBase() + d; if (key > 127) return; keyOff(e.code); noteOn(key, kbVel); sounding[e.code] = { live: true, key }; drawAll(); return; }
+  if (!bank) return; const key = kbBase() + d, off = bank.at[key]; if (off === undefined) return;
+  if (P && !isRack() && P.voice && P.voice.mono && !Array.isArray(cur.layers)) Object.keys(sounding).forEach((c) => keyOff(c, true));
+  keyOff(e.code, true);
+  const src = actx.createBufferSource(), gain = actx.createGain(); src.buffer = bank.buf; src.connect(gain).connect(actx.destination); src.start(0, off, SLOT - 0.05);
+  sounding[e.code] = { src, gain, key }; drawAll();
+});
+document.addEventListener("keyup", (e) => { if (sounding[e.code]) { keyOff(e.code); drawAll(); } });
+window.addEventListener("blur", () => Object.keys(sounding).forEach((c) => keyOff(c)));
+
+// —— 机架：旋钮 ——
+function rot(obj, key, label, min, max, def, o = {}) {
+  const log = o.log ?? (min > 0 && max / min >= 100), size = o.small ? 30 : 38, r = size / 2 - 4, c = size / 2;
+  const get = () => Number(obj[key] ?? def ?? min), norm = (v) => Math.min(1, Math.max(0, log ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min))), from = (n) => (log ? min * Math.pow(max / min, n) : min + n * (max - min));
+  const arc = (n) => { const a0 = Math.PI * 0.75, a1 = a0 + n * Math.PI * 1.5; return `M ${c + r * Math.cos(a0)} ${c + r * Math.sin(a0)} A ${r} ${r} 0 ${n > 2 / 3 ? 1 : 0} 1 ${c + r * Math.cos(a1)} ${c + r * Math.sin(a1)}`; };
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("width", size); svg.setAttribute("height", size);
+  svg.innerHTML = `<path d="${arc(1)}" fill="none" stroke="var(--line-hi)" stroke-width="3" stroke-linecap="round"/><path class="v" fill="none" stroke="${o.colour || "var(--accent)"}" stroke-width="3" stroke-linecap="round"/><circle cx="${c}" cy="${c}" r="${r - 4}" fill="var(--button, #171b29)" stroke="var(--line-hi)"/><line class="p" x1="${c}" y1="${c}" stroke="var(--text)" stroke-width="2" stroke-linecap="round"/>`;
+  const val = el("div", { class: "val" }), fmt = (v) => (o.int ? String(Math.round(v)) : Math.abs(v) >= 100 ? String(Math.round(v)) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2));
+  const show = () => { const n = norm(get()), a = Math.PI * 0.75 + n * Math.PI * 1.5; svg.querySelector(".v").setAttribute("d", n > 0.002 ? arc(n) : ""); const p = svg.querySelector(".p"); p.setAttribute("x2", c + (r - 5) * Math.cos(a)); p.setAttribute("y2", c + (r - 5) * Math.sin(a)); val.textContent = fmt(get()); };
+  const set = (v) => { v = Math.min(max, Math.max(min, v)); obj[key] = o.int ? Math.round(v) : Math.round(v * 10000) / 10000; show(); o.after && o.after(); };
+  svg.onpointerdown = (e) => { if (ro()) return; svg.setPointerCapture(e.pointerId); const y0 = e.clientY, n0 = norm(get()); svg.onpointermove = (m) => { set(from(Math.min(1, Math.max(0, n0 + (y0 - m.clientY) / (m.shiftKey ? 600 : 150))))); touched(false); }; svg.onpointerup = () => { svg.onpointermove = null; touched(); }; };
+  svg.ondblclick = () => { if (ro() || def === undefined) return; set(def); touched(); };
+  rots.push(show); show();
+  return el("div", { class: "rot" + (o.small ? " sm" : ""), title: `${label}${o.unit ? " (" + o.unit + ")" : ""}` }, svg, el("div", { class: "lab" }, label), val);
+}
+function unit(o) {
+  // o: { id, badge, name, what, folded, setFold, main: [旋钮], more: [旋钮和别的], wires: [小标签], detail, buttons }
+  const fold = el("button", { class: "fold", onclick: () => { o.setFold(!o.folded); paintEditor(); } }, o.folded ? "▸" : "▾");
+  const top = el("div", { class: "top" }, fold, o.name, o.badge ? el("span", { class: "badge " + o.badge }, o.badgeText || o.badge) : null, o.what ? el("span", { class: "what", title: o.what }, o.what) : null,
+    o.folded ? el("div", { class: "knobs" }, o.main) : null, el("span", { class: "grow" }), o.buttons || null, o.detail ? el("button", { class: "small", onclick: o.detail }, t("detail")) : null);
+  return el("div", { class: "unit", "data-id": o.id }, top, o.folded ? null : el("div", { class: "body" }, el("div", { class: "knobs" }, o.main, o.more)), o.wires && o.wires.length ? el("div", { class: "wires" }, o.wires) : null);
+}
+function openDrawer(d) { drawer = d; paintDrawer(); }
+function paintDrawer() {
+  const box = $("drawer"); box.classList.toggle("open", !!drawer); if (!drawer) { box.replaceChildren(); return; }
+  const body = drawer.build(); if (ro()) body.forEach((b) => b && b.classList && b.classList.add("edit"));
+  box.className = (ro() ? "ro " : "") + "open"; box.replaceChildren(el("div", { class: "row", style: "margin-top:0" }, el("b", {}, drawer.title), el("span", { class: "grow" }), el("button", { class: "small", onclick: () => openDrawer(null) }, "✕")), ...body);
+  drawAll();
+}
+
+// —— 一件波表音色，摆成机架：每一部分一格 ——
+let folds = {}; try { folds = JSON.parse(localStorage.getItem("muser-synth-folds") || "{}"); } catch (_) {}
+const setFold = (k) => (v) => { folds[k] = v; try { localStorage.setItem("muser-synth-folds", JSON.stringify(folds)); } catch (_) {} };
+function synthRack() {
+  const S = (k) => rot(...k), sm = { small: true };
+  const osc = (i) => { const o = P.osc[i], v = P.tables[o.table];
+    return unit({ id: "osc" + i, badge: "instrument", badgeText: "OSC", name: el("span", { class: "name" }, `${t("sOsc")} ${i + 1}`), what: typeof v === "string" ? v.replace("yinse:wavetable/", "") : t("inFile"), folded: folds["osc" + i] ?? (i === 1), setFold: setFold("osc" + i),
+      main: [rot(o, "position", t("position"), 0, 1, 0), rot(o, "level", t("level"), 0, 1, 0.8)],
+      more: [rot(o, "octave", t("octave"), -3, 3, 0, { int: true }), rot(o, "semi", t("semi"), -12, 24, 0, { int: true }), rot(o, "fine", t("fine"), -50, 50, 0), rot(o, "pan", t("pan"), -1, 1, 0), rot(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), rot(o.unison, "detune", t("detune"), 0, 1, 0.2), rot(o.unison, "spread", t("spread"), 0, 1, 0.6),
+        rot(o.warp, "amount", t("warp"), 0, 1, 0), rot(o, "fm", "FM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "am", "AM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "ring", "RING", 0, 1, 0, { colour: "var(--accent-2)" })],
+      detail: () => openDrawer({ title: `${t("sOsc")} ${i + 1}`, build: () => [oscCard(i)] }) }); };
+  const E = P.env, F = P.filter;
+  const units = [osc(0), P.osc[1] ? osc(1) : null,
+    unit({ id: "filter", badge: "effect", badgeText: "FILTER", name: el("span", { class: "name" }, t("sFilter")), what: F.model, folded: folds.filter ?? false, setFold: setFold("filter"),
+      main: [rot(F, "cutoff", t("cutoff"), 20, 20000, 20000, { log: true }), rot(F, "resonance", t("resonance"), 0, 1, 0)],
+      more: [rot(F, "drive_db", t("drive"), 0, 36, 0), rot(F, "keytrack", t("keytrack"), 0, 1, 0), rot(P.sub, "level", t("subLevel"), 0, 1, 0), rot(P.noise, "level", t("noise"), 0, 1, 0), rot(P.voice, "glide", t("glide"), 0, 2, 0), rot(P, "level_db", t("levelDb"), -36, 18, 0)],
+      detail: () => openDrawer({ title: t("sFilter"), build: () => [restCard()] }) }),
+    unit({ id: "env", badge: "lfo", badgeText: "ENV", name: el("span", { class: "name" }, t("sEnv")), folded: folds.env ?? true, setFold: setFold("env"),
+      main: [rot(E.amp, "attack", t("attack"), 0.001, 4, 0.003, { log: true }), rot(E.amp, "decay", t("decay"), 0.001, 6, 0.2, { log: true }), rot(E.amp, "sustain", t("sustain"), 0, 1, 1), rot(E.amp, "release", t("release"), 0.001, 8, 0.08, { log: true })],
+      more: ["env2", "env3"].flatMap((k) => [rot(E[k], "attack", k + " A", 0.001, 4, 0.003, { log: true, colour: "var(--warn)" }), rot(E[k], "decay", k + " D", 0.001, 6, 0.2, { log: true, colour: "var(--warn)" }), rot(E[k], "sustain", k + " S", 0, 1, 1, { colour: "var(--warn)" }), rot(E[k], "release", k + " R", 0.001, 8, 0.08, { log: true, colour: "var(--warn)" })]),
+      detail: () => openDrawer({ title: t("sEnv"), build: () => [envCard()] }) }),
+    unit({ id: "lfo", badge: "lfo", badgeText: "LFO", name: el("span", { class: "name" }, t("sLfo")), what: `×${P.lfo.length}`, folded: folds.lfo ?? true, setFold: setFold("lfo"),
+      main: P.lfo.map((l, i) => (l.beats != null ? rot(l, "beats", `${i + 1} ${t("beats")}`, 0.0625, 32, 1, { log: true, colour: "var(--warn)" }) : rot(l, "rate", `${i + 1} Hz`, 0.01, 40, 2, { log: true, colour: "var(--warn)" }))), more: [],
+      detail: () => openDrawer({ title: t("sLfo"), build: () => [lfoCard()] }) }),
+    unit({ id: "mod", badge: "mix", badgeText: "MOD", name: el("span", { class: "name" }, t("sMod")), what: `${P.mod.length} →`, folded: folds.mod ?? false, setFold: setFold("mod"),
+      main: P.macros.filter((m) => m.name).map((m) => rot(m, "value", m.name, 0, 1, 0, { colour: "var(--accent-2)" })), more: [],
+      wires: P.mod.map((m) => el("span", { class: "chip ctl" }, `${m.source} → ${m.target} ${m.amount}`)),
+      detail: () => openDrawer({ title: t("sMod"), build: () => [modCard()] }) })];
+  const flip = el("div", { class: "row" }, el("b", {}, t("rackTitle")), el("span", { class: "tabs" }, ["front", "back"].map((k) => el("button", { class: side === k ? "on" : "", onclick: () => { side = k; pick1 = null; selCable = -1; paintEditor(); } }, t(k)))), side === "back" ? el("span", { class: "muted small" }, t("backHintSynth")) : null);
+  if (side !== "back") return el("div", {}, flip, el("div", { class: "rack", id: "rackBox" }, units));
+  // 背面：调制就是线。出口在右（包络 2、3，各个 LFO，宏，力度、音高、调制轮、随机），入口在左（每一格里能被管的东西）
+  const back = (id, title, badge, ins, outs) => el("div", { class: "unit", "data-id": id }, el("div", { class: "top" }, el("span", { class: "name" }, title), el("span", { class: "badge " + badge[0] }, badge[1])),
+    el("div", { class: "jacks" }, el("div", {}, ins.map(([jid, lab]) => jack("in ctl", jid, lab))), el("div", {}, outs.map(([jid, lab]) => jack("out ctl", jid, lab)))));
+  const oscIns = (n) => ["position", "warp", "level", "pitch", "pan", "detune", "fm", "ring"].map((k) => [`osc${n}.${k}`, k]);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.id = "cables";
+  return el("div", {}, flip, el("div", { class: "rack back", id: "rackBox" },
+    back("osc0", `${t("sOsc")} 1`, ["instrument", "OSC"], oscIns(1), []), P.osc[1] ? back("osc1", `${t("sOsc")} 2`, ["instrument", "OSC"], oscIns(2), []) : null,
+    back("filter", t("sFilter"), ["effect", "FILTER"], [["filter.cutoff", "cutoff"], ["filter.resonance", "resonance"], ["sub.level", "sub"], ["noise.level", "noise"], ["pitch", "pitch"], ["level", "level"]], []),
+    back("env", t("sEnv"), ["lfo", "ENV"], [], [["env2", "env2"], ["env3", "env3"]]),
+    back("lfo", t("sLfo"), ["lfo", "LFO"], [], P.lfo.map((_, i) => ["lfo" + (i + 1), "lfo" + (i + 1)])),
+    back("mod", t("sMod"), ["mix", "MOD"], [], [...P.macros.filter((m) => m.name).map((m) => [m.name, m.name]), ["velocity", "velocity"], ["key", "key"], ["wheel", "wheel"], ["random", "random"]]), svg));
+}
+
+// —— 一台机架 ——
+const storeOf = (d) => (d.type === "instrument" ? (d.params = d.params || {}) : d.type === "effect" ? d.effect : d);
+const devOf = (id) => R.devices.find((d) => d.id === id);
+const soundsOut = (d) => d && !["lfo", "follower"].includes(d.type);
+function deviceKnobs(d, limit) {
+  const info = (cur.info || {})[d.id] || { knobs: [] }, st = storeOf(d);
+  let ks = info.knobs.filter((k) => !(d.type === "lfo" && (k.name === "beats") !== (d.beats != null)));
+  if (limit) ks = ks.slice(0, limit);
+  const out = ks.map((k) => rot(st, k.name, k.name, k.min, k.max, k.default, { unit: k.unit, colour: d.type === "effect" ? "var(--accent-2)" : d.type === "instrument" ? "var(--accent)" : "var(--warn)" }));
+  if (d.type === "instrument" && !limit) out.push(rot(d, "gain_db", t("gainDb"), -36, 18, 0, { colour: "var(--dim)" }), rot(d, "transpose", t("transpose"), -36, 36, 0, { int: true, colour: "var(--dim)" }));
+  return out;
+}
+function rackView() {
+  const ed = !ro();
+  const add = el("select", {}, el("option", { value: "" }, t("addDevice")),
+    el("optgroup", { label: t("gInst") }, [...L.mine, ...L.library].filter((i) => i.spec !== cur.spec).map((i) => el("option", { value: "i:" + i.spec }, i.spec.replace("yinse:", "")))),
+    el("optgroup", { label: t("gFx") }, (CAT ? CAT.effects : []).map((e) => el("option", { value: "e:" + e.name, title: e.summary }, e.name))),
+    el("optgroup", { label: t("gUtil") }, ["mix", "math", "lfo", "follower"].map((k) => el("option", { value: "u:" + k }, k))),
+    el("optgroup", { label: t("gBuiltin") }, (CAT ? CAT.builtin : []).map((n) => el("option", { value: "i:" + n }, n))));
+  add.onchange = async () => { const [k, v] = [add.value[0], add.value.slice(2)]; if (!v) return; const base = (k === "i" ? v.split("/").pop().split(".").pop() : v).replace(/[^a-zA-Z0-9_-]/g, "") || "dev"; let id = base, n = 2; while (devOf(id) || R.macros.some((m) => m.name === id) || ["out", "in", "notes"].includes(id)) id = base + n++;
+    const d = k === "i" ? { id, type: "instrument", instrument: v } : k === "e" ? { id, type: "effect", effect: { type: v } } : v === "math" ? { id, type: "math", op: "multiply" } : v === "lfo" ? { id, type: "lfo", shape: "sine", rate: 2 } : v === "follower" ? { id, type: "follower", attack: 0.005, release: 0.15 } : { id, type: "mix", gain_db: 0 };
+    R.devices.push(d); if (k === "i") R.cables.push({ from: id, to: "out" }); cur.info[id] = await api("/api/device", d); touched(); paintEditor(); };
+  const flip = el("span", { class: "tabs" }, ["front", "back"].map((k) => el("button", { class: side === k ? "on" : "", onclick: () => { side = k; pick1 = null; selCable = -1; paintEditor(); } }, t(k))));
+  const macros = el("div", { class: "unit", "data-id": "@macros" }, el("div", { class: "top" }, el("span", { class: "name" }, t("macros")), el("div", { class: "knobs", style: "flex-wrap:wrap" }, R.macros.map((m) => rot(m, "value", m.name, 0, 1, 0, { colour: "var(--accent-2)" }))), el("span", { class: "grow" }),
+    ed ? el("button", { class: "small", onclick: () => { const name = (prompt(t("macroName"), "macro" + (R.macros.length + 1)) || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, ""); if (!name || devOf(name) || R.macros.some((m) => m.name === name)) return; R.macros.push({ name, value: 0 }); touched(); paintEditor(); } }, t("add")) : null),
+    side === "back" ? el("div", { class: "jacks" }, el("div", {}), el("div", {}, R.macros.map((m) => jack("out ctl", m.name, m.name)))) : null);
+  const units = R.devices.map((d, i) => side === "front" ? frontUnit(d, i) : backUnit(d));
+  const outUnit = side === "back" ? el("div", { class: "unit", "data-id": "out" }, el("div", { class: "top" }, el("span", { class: "name" }, "OUT"), el("span", { class: "badge" }, t("toOut"))), el("div", { class: "jacks" }, el("div", {}, jack("in", "out", "in")), el("div", {}))) : null;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.id = "cables";
+  return el("div", {}, el("div", { class: "row" }, el("b", {}, t("rackTitle")), flip, ed ? add : null, side === "back" ? el("span", { class: "muted small" }, t("backHint")) : null),
+    el("div", { class: "rack" + (side === "back" ? " back" : ""), id: "rackBox" }, macros, units, outUnit, side === "back" ? svg : null));
+}
+function whatOf(d) { return d.type === "instrument" ? String(d.instrument).replace("yinse:", "") : d.type === "effect" ? d.effect.type : d.type === "math" ? d.op : d.type === "lfo" ? d.shape + (d.beats != null ? ` · ${d.beats} ${t("beats")}` : ` · ${d.rate} Hz`) : ""; }
+function rename(d, to) {
+  to = to.trim().replace(/[^a-zA-Z0-9_-]/g, ""); if (!to || to === d.id || devOf(to) || R.macros.some((m) => m.name === to) || ["out", "in", "notes"].includes(to)) return false;
+  for (const c of R.cables) { if (c.from === d.id) c.from = to; if (c.to === d.id) c.to = to; else if (c.to.startsWith(d.id + ".")) c.to = to + c.to.slice(d.id.length); }
+  cur.info[to] = cur.info[d.id]; delete cur.info[d.id]; d.id = to; return true;
+}
+function removeDevice(d) { R.cables = R.cables.filter((c) => c.from !== d.id && c.to !== d.id && !c.to.startsWith(d.id + ".")); R.devices = R.devices.filter((x) => x !== d); delete cur.info[d.id]; }
+function frontUnit(d, i) {
+  const ed = !ro(), name = el("input", { type: "text", class: "name", value: d.id, disabled: !ed }); name.onchange = () => { if (rename(d, name.value)) touched(); paintEditor(); };
+  const outs = R.cables.filter((c) => c.from === d.id), ins = R.cables.filter((c) => c.to.startsWith(d.id + ".") && !(d.type === "math" && /\.(a|b)$/.test(c.to)));
+  const wires = [...outs.map((c) => el("span", { class: "chip" + (soundsOut(d) ? "" : " ctl") }, `→ ${c.to === "out" ? t("toOut") : c.to}${c.gain_db ? ` ${c.gain_db > 0 ? "+" : ""}${c.gain_db} dB` : ""}${c.amount ? ` ×${c.amount}` : ""}`)),
+    ...ins.map((c) => el("span", { class: "chip ctl" }, `${c.from} → ${c.to.slice(d.id.length + 1)} ×${c.amount}`))];
+  if (!outs.length) wires.push(el("span", { class: "chip warn" }, t("notWired")));
+  const move = (by) => { const j = i + by; if (j < 0 || j >= R.devices.length) return; [R.devices[i], R.devices[j]] = [R.devices[j], R.devices[i]]; touched(); paintEditor(); };
+  return unit({ id: d.id, badge: d.type, name, what: whatOf(d), folded: !!d.folded, setFold: (v) => { d.folded = v; if (ed) { dirty = true; paintHead(); } },
+    main: deviceKnobs(d, 4), more: deviceKnobs(d).slice(4), wires, detail: () => openDrawer({ title: d.id, build: () => [deviceCard(d)] }),
+    buttons: ed ? [el("button", { class: "small", onclick: () => move(-1) }, "↑"), el("button", { class: "small", onclick: () => move(1) }, "↓"), el("button", { class: "small", onclick: () => { removeDevice(d); touched(); paintEditor(); } }, "✕")] : null });
+}
+function deviceCard(d) {
+  const info = (cur.info || {})[d.id] || { knobs: [] }, st = storeOf(d), rows = [];
+  if (d.type === "instrument") {
+    const all = [...new Set([d.instrument, ...L.mine.map((i) => i.spec), ...L.library.map((i) => i.spec), ...(CAT ? CAT.builtin : [])])].filter((x) => x !== cur.spec);
+    const sel = el("select", {}, all.map((x) => el("option", { value: x, selected: x === d.instrument }, x.replace("yinse:", ""))));
+    sel.onchange = async () => { d.instrument = sel.value; d.params = {}; R.cables = R.cables.filter((c) => !c.to.startsWith(d.id + ".")); cur.info[d.id] = await api("/api/device", d); touched(); paintEditor(); };
+    rows.push(el("div", { class: "k2" }, el("label", {}, t("instrumentIs")), sel));
+    if (/^yinse:(synth|rack)\//.test(d.instrument)) rows.push(el("div", { class: "row" }, el("button", { class: "small", onclick: () => openOne(d.instrument) }, t("openIt"))));
+    if (!d.keys) d.keys = [0, 127];
+    rows.push(knob(d, "gain_db", t("gainDb"), -36, 18, 0.5), knob(d, "transpose", t("transpose"), -36, 36, 1, { int: true }), knob(d.keys, 0, t("keysLo"), 0, 127, 1, { int: true }), knob(d.keys, 1, t("keysHi"), 0, 127, 1, { int: true }));
+  }
+  if (d.type === "effect" && info.summary) rows.push(el("div", { class: "muted small", style: "margin-bottom:6px" }, info.summary));
+  for (const c of info.choices || []) rows.push(pick(st, c.name, c.name, c.choices, { after: paintEditor }));
+  if (d.type === "lfo") { const by = el("input", { type: "checkbox", checked: d.beats != null }); by.onchange = () => { if (by.checked) d.beats = 1; else delete d.beats; touched(); paintEditor(); }; rows.push(el("div", { class: "row" }, el("label", { class: "muted" }, by, " ", t("inBeats")), tick(d, "bipolar", t("bipolar")))); if (d.bipolar === undefined) d.bipolar = true; }
+  for (const k of info.knobs) { if (d.type === "lfo" && (k.name === "beats") !== (d.beats != null)) continue; if (st[k.name] === undefined) { const tmp = { [k.name]: k.default }, row = knob(tmp, k.name, k.name + (k.unit ? ` ${k.unit}` : ""), k.min, k.max, (k.max - k.min) / 1000, { log: k.min > 0 && k.max / k.min >= 100, after: () => { st[k.name] = tmp[k.name]; row.style.opacity = ""; } }); row.style.opacity = ".55"; rows.push(row); } else rows.push(knob(st, k.name, k.name + (k.unit ? ` ${k.unit}` : ""), k.min, k.max, (k.max - k.min) / 1000, { log: k.min > 0 && k.max / k.min >= 100 })); }
+  return el("div", { class: "card edit" }, el("h2", {}, el("span", { class: "badge " + d.type }, d.type), whatOf(d)), rows);
+}
+
+// —— 背面：口和线 ——
+function jack(cls, id, label) {
+  const j = el("div", { class: "jack " + cls + (pick1 && pick1.id === id ? " sel" : ""), "data-jack": id }, el("i"), label);
+  j.onclick = () => clickJack(cls, id); return j;
+}
+function backUnit(d) {
+  const left = [], right = [];
+  if (d.type === "math") left.push(jack("in", d.id + ".a", "a"), jack("in", d.id + ".b", "b")); else if (d.type !== "instrument" && d.type !== "lfo") left.push(jack("in", d.id, "in"));
+  if (d.type !== "follower") left.push(jack("in ctl", d.id + ".*", t("mod").toLowerCase() === "modulation" ? "knobs" : "旋钮"));
+  right.push(jack(soundsOut(d) ? "out" : "out ctl", d.id, "out"));
+  return el("div", { class: "unit", "data-id": d.id }, el("div", { class: "top" }, el("span", { class: "name" }, d.id), el("span", { class: "badge " + d.type }, d.type), el("span", { class: "what" }, whatOf(d))), el("div", { class: "jacks" }, el("div", {}, left), el("div", {}, right)));
+}
+function clickJack(cls, id) {
+  if (ro()) return; closePop();
+  if (cls.startsWith("out")) { pick1 = pick1 && pick1.id === id ? null : { id, ctl: cls.includes("ctl") }; paintEditor(); return; }
+  if (!pick1) return;
+  const from = pick1.id, ctl = pick1.ctl; pick1 = null;
+  if (!isRack()) { if (!P.mod.some((m) => m.source === from && m.target === id)) { P.mod.push({ source: from, target: id, amount: id.endsWith("cutoff") ? 2 : id.endsWith("pitch") ? 12 : 0.5 }); touched(); } paintEditor(); return; }
+  if (id.endsWith(".*")) {
+    if (!ctl) { paintEditor(); return; }
+    const dev = devOf(id.slice(0, -2)), info = cur.info[dev.id] || { knobs: [] }, names = info.knobs.map((k) => k.name);
+    if (!names.length) { paintEditor(); return; }
+    const sel = el("select", {}, el("option", { value: "" }, t("pickKnob")), names.map((n) => el("option", { value: n }, n)));
+    sel.onchange = () => { const k = info.knobs.find((x) => x.name === sel.value); if (!k) return; if (dev.type === "effect" && dev.effect[k.name] === undefined) dev.effect[k.name] = k.default; if (dev.type !== "effect" && dev.type !== "instrument" && dev[k.name] === undefined) dev[k.name] = k.default;
+      R.cables.push({ from, to: `${dev.id}.${k.name}`, amount: Math.round((k.max - k.min) * 0.25 * 1000) / 1000 }); closePop(); touched(); paintEditor(); };
+    showPop(document.querySelector(`[data-jack="${CSS.escape(id)}"]`), [sel]); return;
+  }
+  if (ctl) { paintEditor(); return; }
+  if (from !== id.split(".")[0] && !R.cables.some((c) => c.from === from && c.to === id)) { R.cables.push({ from, to: id }); touched(); }
+  paintEditor();
+}
+function closePop() { const p = $("cablePop"); if (p) p.remove(); }
+function showPop(anchor, kids) { closePop(); const box = $("rackBox"); if (!box || !anchor) return; const a = anchor.getBoundingClientRect(), b = box.getBoundingClientRect(); const p = el("div", { id: "cablePop", style: `left:${Math.max(8, a.left - b.left - 40)}px;top:${a.bottom - b.top + 6}px` }, kids); box.append(p); }
+function cableList() {
+  if (isRack()) return R.cables.map((c, n) => { const src = devOf(c.from), ctl = !src || !soundsOut(src), toDev = devOf(c.to.split(".")[0]), isKnob = c.to !== "out" && c.to.includes(".") && !(toDev && toDev.type === "math");
+    return { from: c.from, to: isKnob ? c.to.split(".")[0] + ".*" : c.to, label: `${c.from} → ${c.to}`, ctl, obj: c, key: ctl ? "amount" : "gain_db", del: () => R.cables.splice(n, 1) }; });
+  if (!P) return [];
+  const src = (s) => { const m = /^macro([1-4])$/.exec(s); return m && P.macros[m[1] - 1] && P.macros[m[1] - 1].name ? P.macros[m[1] - 1].name : s; };
+  return P.mod.map((m, n) => ({ from: src(m.source), to: m.target, label: `${m.source} → ${m.target}`, ctl: true, obj: m, key: "amount", del: () => P.mod.splice(n, 1) }));
+}
+function drawCables() {
+  const svg = $("cables"), box = $("rackBox"); if (!svg || !box) return; const b = box.getBoundingClientRect();
+  svg.setAttribute("width", b.width); svg.setAttribute("height", b.height); svg.replaceChildren();
+  const at = (id) => { const j = box.querySelector(`[data-jack="${CSS.escape(id)}"] i`); if (!j) return null; const r = j.getBoundingClientRect(); return [r.left - b.left + r.width / 2, r.top - b.top + r.height / 2]; };
+  cableList().forEach((c, n) => {
+    const p0 = at(c.from), p1 = at(c.to); if (!p0 || !p1) return;
+    const sag = 30 + Math.abs(p1[1] - p0[1]) * 0.25 + Math.abs(p1[0] - p0[0]) * 0.08, path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", `M ${p0[0]} ${p0[1]} C ${p0[0] - 10} ${p0[1] + sag}, ${p1[0] + 10} ${p1[1] + sag}, ${p1[0]} ${p1[1]}`); path.setAttribute("stroke", ["#72e5c2", "#ffc46b", "#ff7c8b", "#7cc4ff", "#c7f26b", "#c39bff"][n % 6]);
+    if (c.ctl) path.setAttribute("stroke-dasharray", "1 0"); if (n === selCable) path.classList.add("sel");
+    const title = document.createElementNS("http://www.w3.org/2000/svg", "title"); title.textContent = `${c.label}  ${c.obj[c.key] ?? 0}`; path.append(title);
+    path.onclick = (e) => { if (ro()) return; selCable = n; const inp = el("input", { type: "number", step: c.key === "amount" ? 0.05 : 0.5, value: c.obj[c.key] ?? 0 }); inp.onchange = () => { c.obj[c.key] = Number(inp.value) || 0; touched(); };
+      const p = el("div", { id: "cablePop", style: `left:${e.clientX - b.left + 8}px;top:${e.clientY - b.top + 8}px` }, el("div", { class: "small", style: "margin-bottom:6px" }, c.label), el("div", { class: "row", style: "margin:0" }, el("span", { class: "muted" }, c.key === "amount" ? t("cableAmount") : t("cableGain")), inp, el("button", { class: "small", onclick: () => { c.del(); selCable = -1; touched(); paintEditor(); } }, t("del")), el("button", { class: "small", onclick: () => { selCable = -1; closePop(); drawCables(); } }, "✕")));
+      closePop(); box.append(p); drawCables(); };
+    svg.append(path);
+  });
+}
+
+// —— 试听 ——
+const clean = () => { const p = JSON.parse(JSON.stringify(P)); for (const k of Object.keys(p.tables)) if (!p.osc.some((o) => o.table === k)) delete p.tables[k]; return p; };
+async function play(notes) {
+  say("…");
+  try {
+    const body = { notes, tempo: Number($("tempo").value) || 120 };
+    withSound(body);
+    const r = await fetch("/api/play", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error((await r.json()).error);
+    if (audio) audio.pause(); audio = new Audio(URL.createObjectURL(await r.blob())); audio.play(); say("");
+  } catch (e) { say(e.message, "err"); }
+}
+function playCard() {
+  const [lo, hi] = cur.range || (P && P.range) || [36, 84], vel = () => Number(velIn.value);
+  const velIn = el("input", { type: "range", min: 0.1, max: 1, step: 0.05, value: 0.8, style: "width:90px" });
+  const white = [0, 2, 4, 5, 7, 9, 11], keys = []; for (let k = lo; k <= hi; k++) keys.push(k);
+  const whites = keys.filter((k) => white.includes(k % 12));
+  const kb = el("canvas", { height: 110 }); kb.style.height = "55px";
+  const layout = (W) => { const w = W / whites.length, out = []; whites.forEach((k, i) => out.push({ k, x: i * w, w, black: false })); keys.filter((k) => !white.includes(k % 12)).forEach((k) => { const i = whites.indexOf(k - 1); if (i >= 0) out.push({ k, x: (i + 1) * w - w * 0.3, w: w * 0.6, black: true }); }); return out; };
+  const drawKb = () => { kb.width = kb.clientWidth * 2; const g = kb.getContext("2d"); g.setTransform(2, 0, 0, 2, 0, 0); const W = kb.clientWidth; for (const q of layout(W)) { const held = Object.values(sounding).some((s) => s.key === q.k), mapped = kbOn && q.k >= kbBase() && q.k < kbBase() + 18; g.fillStyle = held ? color("--accent-2") : q.k === root && !kbOn ? color("--accent") : q.black ? (mapped ? "#2a3350" : "#10131c") : mapped ? "#f4f6fb" : kbOn ? "#9097a8" : "#d9dde8"; g.fillRect(q.x + 0.5, 0, q.w - 1, q.black ? 33 : 55); if (!q.black && q.k % 12 === 0) { g.fillStyle = "#555"; g.font = "9px sans-serif"; g.fillText("C" + (q.k / 12 - 1), q.x + 2, 51); } } };
+  kb.onpointerdown = (e) => { const r = kb.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, all = layout(r.width); const hit = all.filter((q) => q.black && y < 33 && x >= q.x && x < q.x + q.w)[0] || all.filter((q) => !q.black && x >= q.x && x < q.x + q.w)[0]; if (!hit) return; if (live) { kb.setPointerCapture(e.pointerId); noteOn(hit.k, vel()); sounding.mouse = { live: true, key: hit.k }; drawKb(); kb.onpointerup = kb.onpointercancel = () => { keyOff("mouse"); drawKb(); }; return; } const before = kbBase(); root = hit.k; drawKb(); play([[root, 0, 2, vel()]]); if (kbBase() !== before) bankSoon(true); };
+  kb._draw = drawKb; kb.className = "draw"; kb.style.cursor = "pointer";
+  velIn.value = kbVel; velIn.onchange = () => { kbVel = vel(); if (!live) bankSoon(true); };
+  const sw = el("input", { type: "checkbox", checked: kbOn });
+  sw.onchange = async () => { kbOn = sw.checked; if (kbOn) await kbStart(); else kbStop(); hint.hidden = !kbOn; hint.textContent = t("keysHint") + (kbOn && !live ? " " + t("keysOld") : ""); sw.blur(); drawKb(); };
+  const hint = el("div", { class: "muted small", hidden: !kbOn }, t("keysHint") + (kbOn && !live ? " " + t("keysOld") : ""));
+  const phrase = () => play([[root, 0, 1], [root, 1, 0.5], [root + 7, 1.5, 0.5], [root + 12, 2, 1], [root + 10, 3, 0.5], [root + 7, 3.5, 0.5], [root, 4, 2]].map((n) => [...n, vel()]));
+  const checkBtn = el("button", { onclick: async () => { report = t("checking"); $("report").textContent = report; try { const body = withSound({ tempo: Number($("tempo").value) || 120, pitch: root }); report = (await api("/api/check", body)).text; } catch (e) { report = e.message; } $("report").textContent = report; } }, t("check"));
+  return el("div", { class: "card" }, el("h2", {}, t("play")), kb,
+    el("div", { class: "row" }, el("button", { class: "primary", onclick: phrase }, t("phrase")), el("button", { onclick: () => play([[root, 0, 8, vel()]]) }, t("hold")),
+      el("button", { onclick: () => play([0, 3, 7, 10].map((d) => [root + d, 0, 4, vel()])) }, t("chord")), el("span", { class: "muted" }, t("vel")), velIn, el("label", { style: "margin-left:10px;font-weight:650" }, sw, " ", t("keys")), el("span", { class: "grow" }), checkBtn), hint,
+    Array.isArray(cur.layers) || !P ? null : el("div", { class: "small " + (P.voice.mono ? "" : "muted"), style: P.voice.mono ? "color:var(--warn)" : "" }, P.voice.mono ? t("monoNote") : t("polyNote", P.voice.polyphony)),
+    el("pre", { id: "report" }, report));
+}
+
+// —— 顶上：名字、保存 ——
+function paintHead() {
+  const b = $("saveBtn"); if (b) { b.disabled = !dirty; b.textContent = t("save") + (dirty ? " •" : ""); }
+}
+async function save() {
+  try {
+    const r = await api("/api/save", isRack() ? { spec: cur.spec, rack: R, zh: $("zh").value, description: $("desc").value } : { spec: cur.spec, patch: clean(), zh: $("zh").value, description: $("desc").value });
+    dirty = false; say(r.how === "changes" ? t("savedChanges") : t("savedWhole"), "ok"); await loadList(); await openOne(cur.spec, true); say(r.how === "changes" ? t("savedChanges") : t("savedWhole"), "ok");
+  } catch (e) { say(e.message, "err"); }
+}
+async function makeOwn(from, kind) {
+  const suggestion = from ? from.split("/").pop() + "-mine" : kind === "rack" ? "my-rack" : "my-sound";
+  const name = prompt(from ? t("ownName") : kind === "rack" ? t("newRackName") : t("newName"), suggestion); if (!name) return;
+  try { const r = await api("/api/create", from ? { name: name.trim(), from } : { name: name.trim(), kind }); await loadList(); await openOne(r.spec, true); } catch (e) { say(e.message, "err"); }
+}
+function paintEditor() {
+  const box = $("editor");
+  if (!cur) { box.replaceChildren(el("div", { class: "card muted" }, t("empty"))); return; }
+  const layered = Array.isArray(cur.layers), editable = cur.editable;
+  box.className = ro() ? "ro" : "";
+  const zh = el("input", { type: "text", id: "zh", value: cur.zh || "", placeholder: "中文名", style: "width:120px", disabled: !editable }), desc = el("input", { type: "text", id: "desc", value: cur.description || "", placeholder: "description", disabled: !editable });
+  zh.oninput = desc.oninput = () => { if (editable) { dirty = true; paintHead(); } };
+  const head = el("div", { class: "card", id: "head" }, el("div", { class: "row", style: "margin:0" }, el("b", { style: "font-size:16px" }, cur.spec.replace("yinse:synth/", "").replace("yinse:", "")),
+    cur.base ? el("span", { class: "muted small" }, `${t("based")} ${String(cur.base).replace("yinse:synth/", "")}`) : null, zh, desc,
+    editable ? el("button", { class: "primary", id: "saveBtn", onclick: save }, t("save")) : null, el("button", { onclick: () => makeOwn(cur.spec) }, t("own"))),
+    el("div", { class: "muted small", style: "margin-top:6px" }, cur.summary));
+  const kids = [head];
+  if (!editable) kids.push(el("div", { class: "note" }, t("readonly")));
+  if (layered) {
+    kids.push(el("div", { class: "note" }, t("layered")), el("div", { class: "card" }, el("h2", {}, `${cur.layers.length} × ${t("layer")}`), cur.layers.map((l, i) => el("div", { class: "row" }, `${i + 1}.`,
+      l.base ? el("button", { class: "small", onclick: () => openOne(l.base) }, String(l.base).replace("yinse:synth/", "")) : el("span", { class: "muted" }, t("inFile")),
+      el("span", { class: "muted small" }, [l.transpose ? `${l.transpose > 0 ? "+" : ""}${l.transpose} st` : "", l.gain_db ? `${l.gain_db} dB` : "", l.keys ? `keys ${l.keys.join("–")}` : "", l.velocities ? `vel ${l.velocities.join("–")}` : ""].filter(Boolean).join(" · "))))), playCard());
+  } else if (isRack()) {
+    kids.push(playCard(), rackView());
+  } else {
+    kids.push(playCard(), synthRack());
+  }
+  rots = []; box.replaceChildren(...kids); paintDrawer(); paintHead(); drawAll(); rots.forEach((f) => f()); requestAnimationFrame(drawCables);
+}
+function paintAll() {
+  $("language").textContent = lang === "zh" ? "English" : "中文"; $("find").placeholder = t("find"); $("new").textContent = t("newOne"); $("newRack").textContent = t("newRack");
+  if (L) paintList(); paintEditor();
+}
+$("language").onclick = () => { lang = lang === "zh" ? "en" : "zh"; try { localStorage.setItem("muser-synth-language", lang); } catch (_) {} paintAll(); };
+$("tempo").onchange = () => bankSoon(true); $("find").oninput = paintList; $("new").onclick = () => makeOwn(null, "synth"); $("newRack").onclick = () => makeOwn(null, "rack");
+window.addEventListener("resize", drawAll);
+window.addEventListener("pagehide", () => { if (live) navigator.sendBeacon("/api/live/off", new Blob(["{}"], { type: "application/json" })); });
+window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+document.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "s" && cur && cur.editable && !Array.isArray(cur.layers)) { e.preventDefault(); if (dirty) save(); } });
+api("/api/catalog").then((c) => { CAT = c; }).catch(() => {});
+window.addEventListener("resize", () => requestAnimationFrame(drawCables));
+loadList().then(() => { paintAll(); const first = L.mine[0] || L.library[0]; if (first) openOne(first.spec); }).catch((e) => say(e.message, "err"));
+</script>
+</body>
+</html>

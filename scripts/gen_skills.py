@@ -477,7 +477,7 @@ muser instruments yinse:pluck/freepats/electric-guitar-di   # range, techniques,
 muser yinse remove amp/freepats/clean
 ```
 
-`install` puts the files in this machine's library (`~/.config/muser/yinse`, shown by `muser yinse list`). A whole library can also be used
+`install` puts the files in this machine's library (`$MUSER_HOME/yinse`, by default `~/.local/share/muser/yinse`; shown by `muser yinse list`). A whole library can also be used
 as a folder: clone the repository and put its path in `MUSER_YINSE_PATH` (several, separated like `PATH`); those are found first.
 `--repo owner/name[@branch]`, a URL or a local folder searches and installs from another library.
 

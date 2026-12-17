@@ -22,6 +22,8 @@ pub mod loop_library;
 // Phoneme and modal tables: one entry per line would bury them (percussion.rs is also written by the fitting scripts).
 #[rustfmt::skip]
 pub mod english;
+#[cfg(feature = "devices")]
+pub mod keys;
 pub mod lyric;
 pub mod midi;
 pub mod migrate;
@@ -172,15 +174,21 @@ pub fn trace(msg: impl FnOnce() -> String) {
 mod accordion;
 pub mod amp;
 mod chinese;
+pub mod drum_machine;
 mod electric;
 pub mod fx_library;
 pub mod japanese;
 pub mod modal;
 pub mod pedals;
 pub mod presets;
+pub mod rack;
 pub mod sfz;
+pub mod slice;
 pub mod stand_in;
+pub mod synth_check;
 pub mod voice_record;
+pub mod wavetable_make;
+pub mod yinse_synth;
 pub mod yssinger;
 pub mod yssinger_align;
 pub mod ysvocal;

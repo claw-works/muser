@@ -29,10 +29,12 @@ pub fn roots() -> Vec<PathBuf> {
         Some(rest) => std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(rest),
         None => PathBuf::from(p),
     };
-    match std::env::var_os("MUSER_YSSINGER_PATH") {
-        Some(v) => std::env::split_paths(&v).filter(|r| !r.as_os_str().is_empty()).map(|r| home(&r.to_string_lossy())).collect(),
-        None => vec![home("~/Music/singers")],
+    // 没设环境变量：`~/Music/singers`；两种情况最后都再看 `$MUSER_HOME/singers`
+    let mut roots = crate::profile::library_roots("MUSER_YSSINGER_PATH", "singers");
+    if std::env::var_os("MUSER_YSSINGER_PATH").is_none() {
+        roots.insert(0, home("~/Music/singers"));
     }
+    roots
 }
 
 /// 模型文件：`yssinger:` 后面写的是文件、歌手的目录，或者只是名字（到 [`roots`] 里找）。

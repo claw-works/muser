@@ -166,13 +166,7 @@ pub fn resolve_ir(path: &str) -> std::path::PathBuf {
     if direct.exists() {
         return direct;
     }
-    std::env::var_os("MUSER_IR_PATH")
-        .map(|v| std::env::split_paths(&v).collect::<Vec<_>>())
-        .unwrap_or_default()
-        .into_iter()
-        .map(|root| root.join(p))
-        .find(|f| f.exists())
-        .unwrap_or(direct)
+    crate::profile::library_roots("MUSER_IR_PATH", "ir").into_iter().map(|root| root.join(p)).find(|f| f.exists()).unwrap_or(direct)
 }
 
 /// 箱体的脉冲响应：读 wav（多声道的取平均）、换到渲染的采样率、去掉开头的空白、至多留 0.5 秒、

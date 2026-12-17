@@ -404,6 +404,43 @@ pub fn config_dir() -> PathBuf {
         .join("muser")
 }
 
+/// muser 自己的文件夹：`$MUSER_HOME`，没设就是 `~/.local/share/muser`（Windows 上 `%LOCALAPPDATA%\muser`）——安装脚本把各个版本放在这里。
+/// 各种音色库没在环境变量里指明的时候，最后到它下面找：`yinse/`、`sfz/`、`voices/`、`singers/`、`ir/`。
+pub fn muser_home() -> PathBuf {
+    std::env::var_os("MUSER_HOME").filter(|h| !h.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
+        if cfg!(windows) {
+            std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("muser")
+        } else {
+            crate::plugin::home_dir().map_or_else(std::env::temp_dir, |h| h.join(".local").join("share")).join("muser")
+        }
+    })
+}
+
+/// 一种音色库到哪些文件夹里找：环境变量 `var` 里的（路径分隔符隔开，`~/` 认），再是 [`muser_home`] 下面的 `sub`。
+pub fn library_roots(var: &str, sub: &str) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = std::env::var_os(var)
+        .map(|v| {
+            std::env::split_paths(&v).filter(|r| !r.as_os_str().is_empty()).map(|r| PathBuf::from(&*crate::plugin::expand_home(&r.to_string_lossy()))).collect()
+        })
+        .unwrap_or_default();
+    let last = muser_home().join(sub);
+    if !roots.contains(&last) {
+        roots.push(last);
+    }
+    roots
+}
+
+/// 各种音色库：（名字、环境变量、找的文件夹）。`muser sounds paths` 用。
+pub fn libraries() -> Vec<(&'static str, &'static str, Vec<PathBuf>)> {
+    vec![
+        ("yinse (instruments, wavetables, effect models)", "MUSER_YINSE_PATH", crate::modal::roots()),
+        ("SFZ sample libraries", "MUSER_SFZ_PATH", library_roots("MUSER_SFZ_PATH", "sfz")),
+        ("voicebanks (ysvocal: recorded syllables, UTAU)", "MUSER_YSVOCAL_PATH", crate::ysvocal::roots()),
+        ("trained singers (yssinger)", "MUSER_YSSINGER_PATH", crate::yssinger::roots()),
+        ("impulse responses (cabinets, rooms)", "MUSER_IR_PATH", library_roots("MUSER_IR_PATH", "ir")),
+    ]
+}
+
 /// 用户画像目录：[`config_dir`] 下的 `plugins`。
 pub fn user_dir() -> PathBuf {
     config_dir().join("plugins")

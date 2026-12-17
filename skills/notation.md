@@ -29,6 +29,8 @@ and grid, loop and drummer loop within that length.
 - Row names: drum pieces (`kick` `snare` `clap` `rim` `hat` `open_hat` `pedal_hat` `crash` `ride` `tom_high` `tom_mid` `tom_low` `floor_tom`
   `shaker` `cowbell` ...), MIDI numbers (`"36"`), or note names (`"c2"` `"eb3"`, C4 = 60, for pitched instruments such as bass lines).
 - `x` hit (0.8), `X` accent (1.0), `o` soft / ghost note (0.45), `1`-`9` velocity 0.1-0.9; `=` or `~` extends the previous note by one step; `.` `-` rest; spaces and `|` are ignored.
+- `[ ]` puts several hits into one step: `[xx]` two (a thirty-second-note roll on a sixteenth grid), `[xxx]` a triplet, `[3579]` four rising in loudness, `[x.x]` -
+  the hi-hat rolls of trap: `"hat": "x.x.x.x.[xx]x.x.x.x.x.[xxx]x[xx]"`.
 
 ## Loop library: rhythm patterns and motifs
 

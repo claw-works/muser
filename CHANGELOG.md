@@ -3,6 +3,43 @@
 Each release's notes on GitHub are the section for its tag below (the release workflow copies it).
 Write the next version's section here before tagging; the heading must be `## vX.Y.Z`.
 
+## v0.10.0
+
+In progress. A synthesizer of muser's own - wavetable instruments, racks, drum machines, slices - whose sounds are small files in the yinse library, and the tools to make them without ears.
+
+### Wavetable instruments (`yinse:synth/…`)
+
+- **A wavetable synthesizer.** Two oscillators reading wavetables (position, unison up to 16 voices, six warp modes, FM, AM, ring modulation and sync between the two), sub, noise, filter, three envelopes, four LFOs (named shapes or drawn, in Hz or beats), a modulation matrix, four named macros, mono / legato / glide; up to four layers in one instrument. An instrument is a small JSON file; one based on another (`"base"`) holds only what differs. Wavetables are files of their own (`yinse:wavetable/<owner>/<name>`) and can be swapped in a project (`"table1"`).
+- **`muser yinse check`** holds a note and reports in words what the sound does, macro by macro - for agents designing sounds without hearing them.
+- **`muser yinse wavetable make`** builds tables from words (harmonics, formulas, two tables combined) or from recordings of held notes (`--from-recording`: a table of your own vowels).
+- **In the library:** fifteen instruments (supersaw, reese, wobble and growl basses, pluck, pad, sync lead, FM and ring bells, three 808 basses …), seven tables written for muser and the 4358 single-cycle waves of AKWF (CC0) as 65 tables sorted from dull to bright.
+
+### Racks (`yinse:rack/…`)
+
+- **Devices wired together and played as one instrument:** any muser instrument (also another rack), any effect, mixers, math on two sounds, LFOs, followers; cables carry sound between devices and control signals to knobs. Macros and every device's knobs can be set and automated from a project. Three racks in the library.
+
+### Drum machines, 808s, slices
+
+- **Drum machines as synthesis recipes (`yinse:drum/…`).** Every piece is a few decaying tones, pulse oscillators through filters (the metal of hats and cymbals, with jitter and hiss) and filtered noise; `<piece>.tune`, `.decay`, `.level_db` per piece. `606` and `808` are in the library, measured against recordings of the machines.
+- **`grid` rolls:** `[xx]`, `[xxx]`, `[3579]` put several hits into one step.
+- **`muser yinse slice`** cuts a recording at its hits and makes an instrument with a slice on every key (`yinse:slice/…`): rearrange the notes to chop it; `stretch` fits slices to the tempo without changing pitch.
+
+### The Synth page and playing live
+
+- **A page for sound design** (`muser yinse edit`, the Synth tab of `muser studio`): instruments and racks as racks of units with knobs, a drawer for details, a back side with cables.
+- **Played live:** computer keyboard, on-screen keys or a MIDI keyboard through this machine's sound card, following every change. In the engine this is `keys`: one instrument on the sound card, notes at any time.
+
+### Libraries and projects
+
+- **Where libraries are found:** every kind has its variable with several folders, and falls back to `$MUSER_HOME/<kind>`; `muser sounds paths` shows them. A `yinse/` folder next to a project is searched first.
+- **`muser export-project`** copies a project with every yinse sound it uses into one folder.
+- `muser yinse install` brings what a synth or rack needs; sounds in other people's repositories can be registered in the library.
+
+### Upgrading
+
+- This machine's yinse library moved from `~/.config/muser/yinse` to `$MUSER_HOME/yinse` (`~/.local/share/muser/yinse`). The old folder is still searched; nothing has to be moved.
+- Unison voices of wavetable instruments are evenly spaced by default (`"jitter": 0`).
+
 ## v0.9.0
 
 AI voice: a singer trained on your own voice. Chant a song's lines flat, a syllable a beat (no singing needed), and a small model of your voice sings the song - recorded, checked and trained from a page of the studio, and sung inside muser's engine. Besides that: Peking-opera percussion written in its own syllables, a track that is free over the others and an accompaniment that follows a singer, and more than sixty new instruments in the yinse library.

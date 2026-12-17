@@ -150,6 +150,25 @@ Your own singing voicebank (a folder in the UTAU voicebank format that `"instrum
 - `level <folder>`: brings every recording of the voicebank to the same loudness (vowels at -20 dBFS, less if a take would clip); the recorder does it when a session ends.
 - `list [--for <project>]…`: prints the recording list.
 
+### `muser yinse edit|check|wavetable|slice|install|search|list|remove|extract`
+
+The yinse library: instruments as small files (`"instrument": "yinse:<family>/<owner>/<name>"`). Details in [skills/yinse.md](skills/yinse.md),
+[skills/synth-design.md](skills/synth-design.md) and [skills/beats.md](skills/beats.md).
+- `edit [--project <project>] [--port 8747] [--open]`: the Synth page (also a tab of `muser studio`). Wavetable instruments and racks as a rack of units: folded to a strip, unfolded to knobs, "details" in a drawer (wavetable picture, envelopes to drag, LFOs to draw); the back shows the cables (modulations inside one instrument, sound and control cables in a rack) and connects them by clicking two jacks. Plays from the computer keyboard, the on-screen keys or a MIDI keyboard through this machine's sound card as the sound is changed. Library sounds can be looked at and played; "make my own" writes `yinse:synth/local/<name>` into this machine's library, keeping only what differs from the one it is based on.
+- `check <yinse:synth/… | yinse:rack/…> [--params JSON] [--pitch N] [--tempo T] [--beats B] [--project P] [--json]`: holds a note and says in words what the sound does - loudness, brightness and how it moves (period in beats), attack and tail, width, pitch, energy beside the harmonics, what each macro changes; lines starting with `!` are warnings.
+- `wavetable make <description | --from-recording a.wav …> --name [owner/]name [--project P | --library DIR | -o file.wav]`: a wavetable from words (wave names, harmonics, formulas, two tables combined) or from recordings of held notes; `wavetable show <table>` lists its frames and their brightness.
+- `slice <audio> [--slices N] [--beats B | --bpm X] [--sensitivity 0…1] [--name N] [--project P]`: cuts a recording at its hits (or into equal parts) and makes `yinse:slice/local/<name>`, a slice on every key from C2; prints the slices and a clip that replays them where they were.
+- `install <family>/<owner>/<name>`: a synth or a rack brings its wavetables and the instruments it is built on; sounds kept in other people's repositories and registered in the library are fetched from there. `search` also lists wavetables.
+- Families added in 0.10: `synth` (wavetable instruments), `rack` (devices wired together), `drum` (drum machines made of synthesis recipes: `yinse:drum/cloudbeer/606`, `…/808`), `slice`; `yinse:wavetable/<owner>/<name>` are the tables.
+
+### `muser export-project <project> [-o <folder>] [--force]`
+
+The project as a folder that can be moved to another machine: the project file, every `yinse:` sound it uses (with what those are built on) copied into `<folder>/yinse/`, and the files it refers to by relative path. Lists what stays behind (plugins, voicebanks, trained singers, absolute paths).
+
+### `muser sounds paths [--json]`
+
+Where each kind of sound library is looked for: its environment variable (several folders, `:` between them, `;` on Windows) and the folders in search order, ending with the one under `$MUSER_HOME` (`yinse/`, `sfz/`, `voices/`, `singers/`, `ir/`).
+
 ### `muser poly edit|list|show|schema`
 
 The poly synth's full sound (oscillators, sub / noise, two filters, four envelopes, three LFOs, a 16-slot modulation matrix).

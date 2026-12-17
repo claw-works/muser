@@ -54,6 +54,8 @@ pub(crate) trait Playable {
     fn inhale(&mut self, _frames: u64) {}
     /// 调律（工程的 `tuning`）。默认忽略（鼓组、插件）。
     fn set_tuning(&mut self, _tuning: &manguebyte::dsp::Tuning) {}
+    /// 工程的速度（每分钟几拍）：按拍子走的 LFO 用（波表合成器）。默认忽略。
+    fn set_tempo(&mut self, _bpm: f64) {}
     /// 古琴逐音奏法，在同帧起音前按通道和键位交给对应音符。
     fn technique(&mut self, _note: NoteRef, _technique: crate::zither::NoteTag) {}
     /// 上一块送到总线的各路直接输出（插件的 `@outputs` 写了 `bus` 的项，按顺序）。默认没有。
@@ -152,6 +154,10 @@ impl TrackInstrument {
     }
     pub fn set_param(&mut self, name: &str, value: f64) {
         self.inner.set_param(name, value);
+    }
+    /// 工程的速度：按拍子走的 LFO 用。
+    pub fn set_tempo(&mut self, bpm: f64) {
+        self.inner.set_tempo(bpm);
     }
     /// 调律：有音高的内置乐器与 SFZ 采样器照着它发音；鼓组、插件不变。
     pub fn set_tuning(&mut self, tuning: &manguebyte::dsp::Tuning) {
@@ -648,6 +654,14 @@ enum Patch {
     Ysvocal(std::path::PathBuf, crate::ysvocal::YsvocalParams),
     /// 训练出来的歌手（`yssinger:<歌手>`，见 [`crate::yssinger`]）：整条轨一次唱完，当整轨的干声铺进去，不走逐音演奏。
     YsSinger(crate::yssinger::Params),
+    /// 波表合成器的一件音色（`yinse:wave/…`，见 [`crate::wave`]）。
+    YinseSynth(&'static crate::yinse_synth::Instrument, crate::yinse_synth::Params),
+    /// 一台机架（`yinse:rack/…`，见 [`crate::rack`]）：几台设备用线连起来。
+    Rack(&'static crate::rack::Rack, crate::rack::Params),
+    /// 一套切片（`yinse:slice/…`，见 [`crate::slice`]）：一段录音切成一片一片，每片一个键。
+    Slice(&'static crate::slice::Loaded, crate::slice::Params),
+    /// 一台鼓机（`yinse:drum/…`，见 [`crate::drum_machine`]）：每个鼓件是一小段合成的配方。
+    DrumMachine(&'static crate::drum_machine::Loaded, crate::drum_machine::Params),
 }
 
 impl Patch {
@@ -695,6 +709,10 @@ impl Patch {
             }
             Patch::Drums(kit) => apply_drum_params(kit, params),
             Patch::Held(_, p) => params::apply(params::HELD, p, params),
+            Patch::YinseSynth(inst, p) => p.apply(inst, params),
+            Patch::Rack(rack, p) => p.apply(rack, params),
+            Patch::Slice(_, p) => p.apply(params),
+            Patch::DrumMachine(l, p) => p.apply(l, params),
             Patch::Sfz(_, cc) => {
                 *cc = crate::sfz::parse_params(params)?;
                 Ok(())
@@ -779,6 +797,30 @@ impl Patch {
                     ),
                 )
             }
+            Patch::YinseSynth(inst, _) => (
+                Vec::new(),
+                crate::yinse_synth::PARAMS.iter().map(|(k, lo, hi, d)| format!("{k} ({lo} – {hi}): {d}")).collect::<Vec<_>>().join("; ")
+                    + "; table1, table2: another wavetable for oscillator 1 / 2 (yinse:wavetable/<owner>/<name> or a wav file)"
+                    + &if inst.macro_names().is_empty() { String::new() } else { format!("; macros (0 – 1): {}", inst.macro_names().join(", ")) }
+                    + if inst.layers.len() > 1 { "; `2.<name>` reaches one layer only" } else { "" },
+            ),
+            Patch::DrumMachine(l, _) => (
+                Vec::new(),
+                format!("per piece: <piece>.tune (semitones), <piece>.decay (a multiple of its own), <piece>.level_db; pieces and keys: {}", l.pieces_text()),
+            ),
+            Patch::Slice(l, _) => (
+                Vec::new(),
+                crate::slice::PARAMS.iter().map(|(k, lo, hi, d)| format!("{k} ({lo} – {hi}): {d}")).collect::<Vec<_>>().join("; ")
+                    + &format!("; key {} plays slice 1, key {} the whole recording", l.file.first_key, l.file.first_key.saturating_sub(1)),
+            ),
+            Patch::Rack(rack, _) => (
+                Vec::new(),
+                format!(
+                    "macros (0 – 1): {}; a device's knob: <device>.<parameter> (devices: {})",
+                    if rack.macro_names().is_empty() { "none".to_string() } else { rack.macro_names().join(", ") },
+                    rack.file.devices.iter().map(|d| format!("{} ({})", d.id, d.kind.name())).collect::<Vec<_>>().join(", ")
+                ),
+            ),
             Patch::Held(table, p) => (
                 params::describe(params::HELD, p, params::NEXT_HELD),
                 if table.mono {
@@ -817,6 +859,10 @@ impl Patch {
             }
             Patch::Drums(kit) => TrackInstrument::new(DrumsTunable { synth: Synth::new(DrumKitVoice::voices(24, kit)), kit }, 9),
             Patch::Held(table, p) => TrackInstrument::new(crate::held::Held::new(table, p), 0),
+            Patch::YinseSynth(inst, p) => TrackInstrument::new(crate::yinse_synth::Layered::new(inst, p), 0),
+            Patch::Rack(rack, p) => TrackInstrument::new(crate::rack::Playing::new(rack, &p), 0),
+            Patch::Slice(l, p) => TrackInstrument::new(crate::slice::Slicer::new(l, p), 0),
+            Patch::DrumMachine(l, p) => TrackInstrument::new(crate::drum_machine::Machine::new(l, p), 9),
             Patch::Poly(p) => tunable(Synth::with_voices(16, move || PolySynthVoice::new(p)), p, params::POLY, |v, p| v.set_params(p)),
             Patch::Fm(p) => tunable(Synth::with_voices(16, move || FmVoice::new(p)), p, params::FM, |v, p| v.set_params(p)),
             Patch::String(p, n) => tunable(Synth::with_voices(n, move || PluckedString::new(p)), p, params::STRING, |v, p| v.set_params(p)),
@@ -870,6 +916,7 @@ pub fn moved_to_library(name: &str) -> Option<&'static str> {
 pub fn drum_kit_keys(name: &str) -> Option<Vec<u8>> {
     match lookup(name)?.1 {
         Patch::Drums(kit) => Some(kit.keys().collect()),
+        Patch::DrumMachine(l, _) => Some(l.keys()),
         Patch::Kit(kit, fallback) => {
             let mut keys = kit.kit.keys();
             keys.extend(fallback.iter().flat_map(DrumKit::keys).filter(|k| !kit.kit.keys().contains(k)));
@@ -1204,6 +1251,95 @@ fn lookup(name: &str) -> Option<(InstrumentInfo, Patch)> {
             Patch::Kit(crate::kit::KitPatch::new(kit), fallback),
         ));
     }
+    if let Some(path) = trimmed.strip_prefix("yinse:").filter(|p| crate::yinse_synth::is_synth(p)) {
+        let inst = crate::yinse_synth::load(path).ok()?;
+        return Some((
+            InstrumentInfo {
+                name: trimmed.to_string(),
+                family: "yinse".into(),
+                notes: NoteConvention::Pitched,
+                range: inst.range.unwrap_or((12, 108)),
+                polyphony: inst.polyphony(),
+                description: format!(
+                    "{}{} (yinse synth: {}: {})",
+                    inst.name,
+                    if inst.description.is_empty() { String::new() } else { format!(": {}", inst.description) },
+                    inst.summary(),
+                    inst.path.display()
+                ),
+                params: Vec::new(),
+                params_note: String::new(),
+            },
+            Patch::YinseSynth(inst, crate::yinse_synth::Params::of(inst)),
+        ));
+    }
+    if let Some(path) = trimmed.strip_prefix("yinse:").filter(|p| crate::drum_machine::is_drum(p)) {
+        let l = crate::drum_machine::load(path).ok()?;
+        let keys = l.keys();
+        return Some((
+            InstrumentInfo {
+                name: trimmed.to_string(),
+                family: "drums".into(),
+                notes: NoteConvention::GmDrums,
+                range: (keys.first().copied().unwrap_or(35), keys.last().copied().unwrap_or(81)),
+                polyphony: 48,
+                description: format!(
+                    "{}{} (yinse drum machine, {} pieces: {})",
+                    l.file.name,
+                    if l.file.description.is_empty() { String::new() } else { format!(": {}", l.file.description) },
+                    l.file.pieces.len(),
+                    l.path.display()
+                ),
+                params: Vec::new(),
+                params_note: String::new(),
+            },
+            Patch::DrumMachine(l, crate::drum_machine::Params::default()),
+        ));
+    }
+    if let Some(path) = trimmed.strip_prefix("yinse:").filter(|p| crate::slice::is_slice(p)) {
+        let l = crate::slice::load(path).ok()?;
+        return Some((
+            InstrumentInfo {
+                name: trimmed.to_string(),
+                family: "yinse".into(),
+                notes: NoteConvention::Pitched,
+                range: l.range(),
+                polyphony: 32,
+                description: format!(
+                    "{}{} ({}: {})",
+                    l.file.name,
+                    if l.file.description.is_empty() { String::new() } else { format!(": {}", l.file.description) },
+                    l.summary(),
+                    l.path.display()
+                ),
+                params: Vec::new(),
+                params_note: String::new(),
+            },
+            Patch::Slice(l, crate::slice::Params::default()),
+        ));
+    }
+    if let Some(path) = trimmed.strip_prefix("yinse:").filter(|p| crate::rack::is_rack(p)) {
+        let rack = crate::rack::load(path).ok()?;
+        return Some((
+            InstrumentInfo {
+                name: trimmed.to_string(),
+                family: "yinse".into(),
+                notes: NoteConvention::Pitched,
+                range: rack.file.range.unwrap_or((12, 108)),
+                polyphony: rack.polyphony(),
+                description: format!(
+                    "{}{} ({}: {})",
+                    rack.file.name,
+                    if rack.file.description.is_empty() { String::new() } else { format!(": {}", rack.file.description) },
+                    rack.summary(),
+                    rack.path.display()
+                ),
+                params: Vec::new(),
+                params_note: String::new(),
+            },
+            Patch::Rack(rack, crate::rack::Params::default()),
+        ));
+    }
     if let Some(path) = trimmed.strip_prefix("yinse:").filter(|p| crate::held::is_held(p)) {
         let table = crate::held::load(path).ok()?;
         let (lo, hi) = table.range();
@@ -1349,6 +1485,14 @@ pub fn check(name: &str, params: &InstrumentParams) -> Result<(), InstrumentErro
                     detail: format!("'{}': fallback '{}' is not a built-in drum kit (drums.*)", kit.path.display(), f.instrument),
                 });
             }
+        } else if crate::drum_machine::is_drum(path) {
+            crate::drum_machine::load(path).map_err(|detail| InstrumentError::Load { detail })?;
+        } else if crate::slice::is_slice(path) {
+            crate::slice::load(path).map_err(|detail| InstrumentError::Load { detail })?;
+        } else if crate::rack::is_rack(path) {
+            crate::rack::load(path).map_err(|detail| InstrumentError::Load { detail })?;
+        } else if crate::yinse_synth::is_synth(path) {
+            crate::yinse_synth::load(path).map_err(|detail| InstrumentError::Load { detail })?;
         } else if crate::held::is_held(path) {
             crate::held::load(path).map_err(|detail| InstrumentError::Load { detail })?;
         } else {
@@ -1441,6 +1585,32 @@ pub(crate) fn automation_param(
             }
         }
         Patch::Held(_, p) => find(params::HELD, p, param, params::NEXT_HELD),
+        Patch::DrumMachine(l, p) => {
+            let (value, min, max) =
+                p.value(l, param).ok_or_else(|| format!("unknown parameter '{param}' of this drum machine (<piece>.tune, <piece>.decay, <piece>.level_db)"))?;
+            let name: &'static str = Box::leak(param.to_string().into_boxed_str());
+            let spec = params::InstParamSpec { name, kind: params::ParamKind::Number { min, max, unit: "", integer: false, names: &[] }, description: "" };
+            Ok((spec, params::Automatable::NextNote, value))
+        }
+        Patch::Slice(_, p) => {
+            let (value, min, max) = p.value(param).ok_or_else(|| format!("unknown parameter '{param}' of a slice instrument"))?;
+            let name: &'static str = Box::leak(param.to_string().into_boxed_str());
+            let spec = params::InstParamSpec { name, kind: params::ParamKind::Number { min, max, unit: "", integer: false, names: &[] }, description: "" };
+            Ok((spec, params::Automatable::Live, value))
+        }
+        Patch::Rack(rack, _) => {
+            let (value, min, max) = rack.knob(param).ok_or_else(|| format!("unknown parameter '{param}' of this rack (a macro, or <device>.<parameter>)"))?;
+            let name: &'static str = Box::leak(param.to_string().into_boxed_str());
+            let spec = params::InstParamSpec { name, kind: params::ParamKind::Number { min, max, unit: "", integer: false, names: &[] }, description: "" };
+            Ok((spec, params::Automatable::Live, value))
+        }
+        Patch::YinseSynth(inst, p) => {
+            let (value, min, max) = p.value(inst, param).ok_or_else(|| format!("unknown parameter '{param}' of this synth"))?;
+            // 名字要活得够久：自动化的名字是什么就留什么（工程里的名字不多，漏掉的这点内存不要紧）
+            let name: &'static str = Box::leak(param.to_string().into_boxed_str());
+            let spec = params::InstParamSpec { name, kind: params::ParamKind::Number { min, max, unit: "", integer: false, names: &[] }, description: "" };
+            Ok((spec, params::Automatable::Live, value))
+        }
         Patch::Drums(kit) => {
             let (piece, field) =
                 param.split_once('.').ok_or_else(|| format!("drum kit parameters are written as `piece.param`, e.g. \"kick.tune\", got '{param}'"))?;
@@ -1538,6 +1708,8 @@ fn trim_of(info: &InstrumentInfo, patch: &Patch, params: &InstrumentParams) -> f
         // 音色库里的一套鼓：校准写在文件里。
         Patch::Kit(kit, _) => return kit.kit.file.level_db.clamp(-30.0, 30.0),
         Patch::Held(table, _) => return table.level_db.clamp(-30.0, 30.0),
+        // 波表音色：音量写在文件里（level_db），这里不另外校准
+        Patch::YinseSynth(..) | Patch::Rack(..) | Patch::Slice(..) | Patch::DrumMachine(..) => return 0.0,
         // 音色库里录音提取的拨弦 / 敲击乐器：校准写在文件里（内置的古琴、古筝也是这种表，它们照名字查下面的表）
         Patch::Zither(p) if info.family == "yinse" => return p.table.map_or(0.0, |t| t.level_db.clamp(-30.0, 30.0)),
         _ => Some(info.name.clone()),

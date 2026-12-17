@@ -53,7 +53,7 @@ pub fn library() -> Vec<(String, std::path::PathBuf)> {
             }
         }
     }
-    let roots = std::env::var_os("MUSER_SFZ_PATH").map(|v| std::env::split_paths(&v).collect::<Vec<_>>()).unwrap_or_default();
+    let roots = crate::profile::library_roots("MUSER_SFZ_PATH", "sfz");
     let mut out = Vec::new();
     for r in roots.iter().filter(|r| !r.as_os_str().is_empty()) {
         walk(r, r, 0, &mut out);
@@ -69,7 +69,7 @@ pub fn resolve(raw: &str) -> std::path::PathBuf {
     if path.is_absolute() || path.is_file() {
         return path;
     }
-    let roots = std::env::var_os("MUSER_SFZ_PATH").map(|v| std::env::split_paths(&v).collect::<Vec<_>>()).unwrap_or_default();
+    let roots = crate::profile::library_roots("MUSER_SFZ_PATH", "sfz");
     let mut level: Vec<std::path::PathBuf> = roots.into_iter().filter(|r| !r.as_os_str().is_empty()).collect();
     for depth in 0..3 {
         if let Some(found) = level.iter().map(|d| d.join(&path)).find(|p| p.is_file()) {

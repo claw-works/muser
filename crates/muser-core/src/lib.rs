@@ -93,6 +93,28 @@ fn default_schema_version() -> u32 {
     1
 }
 
+static LOCAL_YINSE: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// 记下一个工程旁边的音色库（`<工程所在目录>/yinse`）。最近记的排在最前面。文件夹现在不在也记着（之后可能做出来）。
+pub fn note_local_yinse(dir: &std::path::Path) {
+    let mut list = LOCAL_YINSE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    list.retain(|d| d != dir);
+    list.insert(0, dir.to_path_buf());
+    list.truncate(16);
+}
+
+/// 打开过的工程旁边的音色库（存在的那些），最近的在前。
+pub fn local_yinse() -> Vec<std::path::PathBuf> {
+    let mut out: Vec<std::path::PathBuf> =
+        LOCAL_YINSE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().filter(|d| d.is_dir()).cloned().collect();
+    // 运行的这个目录里的 `yinse/` 也算（在工程的文件夹里查乐器、做波表的时候）
+    let here = std::path::PathBuf::from("yinse");
+    if here.is_dir() && !out.iter().any(|d| d.canonicalize().ok() == here.canonicalize().ok()) {
+        out.push(here);
+    }
+    out
+}
+
 impl Project {
     /// 创建一个空工程。
     pub fn new(name: impl Into<String>, tempo: f64) -> Self {
@@ -278,7 +300,18 @@ impl Project {
             for t in &mut self.tracks {
                 fix(&mut t.instrument_params);
                 fx(&mut t.effects);
+                // 波表合成器换的波表（`table1` / `table2`）写的是 wav 的相对路径时，也相对工程所在目录
+                for key in ["table1", "table2"] {
+                    if let Some(serde_json::Value::String(st)) = t.instrument_params.get_mut(key) {
+                        let p = std::path::Path::new(st.as_str());
+                        if !st.starts_with("yinse:") && !st.starts_with('~') && p.is_relative() {
+                            *st = dir.join(p).display().to_string();
+                        }
+                    }
+                }
             }
+            // 工程旁边的 `yinse/`：这个工程自带的乐器和波表，找的时候排在最前面
+            note_local_yinse(&dir.join("yinse"));
             for b in &mut self.buses {
                 fx(&mut b.effects);
             }

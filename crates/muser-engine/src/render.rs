@@ -255,7 +255,8 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
         |text: &str, key: u8| if ysvocal { crate::ysvocal::lead_seconds(&track.instrument, text, key, sr) } else { crate::singer::lead_seconds(text) };
     // 0.4 只唱元音（哼唱）：辅音的模拟听起来像另一个声音，默认关；`"@consonants"` 给正数时打开（实验）。
     let consonants = track.instrument_params.get("@consonants").and_then(serde_json::Value::as_f64).unwrap_or(0.0) > 0.0;
-    let held = track.instrument.strip_prefix("yinse:").is_some_and(crate::held::is_held);
+    // 波表音色的弯音轮也是 ±24 半音：和提取的长音乐器一起算
+    let held = track.instrument.strip_prefix("yinse:").is_some_and(|p| crate::held::is_held(p) || crate::yinse_synth::is_synth(p));
     for (ci, clip) in track.clips.iter().enumerate() {
         // notes 加上 abc、grid、drummer 展开的音符（工程校验时已检查过写法）。
         let mut all = crate::clip_notes(project, ti, ci).unwrap_or_default();
@@ -849,6 +850,7 @@ fn build_instrument(project: &Project, ti: usize, cx: &Ctx) -> Result<instrument
     if let Some(t) = crate::tuning::build(project).map_err(invalid)? {
         inst.set_tuning(&t);
     }
+    inst.set_tempo(project.tempo_map().bpm_at(0.0));
     inst.prepare(&cx.spec);
     Ok(inst)
 }
@@ -1278,7 +1280,18 @@ fn instrument_key(project: &Project, ti: usize, cx: &Ctx) -> u64 {
         .trim()
         .strip_prefix("ysvocal:")
         .map(crate::ysvocal::version)
-        .or_else(|| t.instrument.trim().strip_prefix("yssinger:").map(crate::yssinger::version));
+        .or_else(|| t.instrument.trim().strip_prefix("yssinger:").map(crate::yssinger::version))
+        // 波表合成器：模式的文件、它的 base、它用的波表，哪个变了都算
+        .or_else(|| t.instrument.trim().strip_prefix("yinse:").filter(|p| crate::rack::is_rack(p)).map(crate::rack::version))
+        .or_else(|| t.instrument.trim().strip_prefix("yinse:").filter(|p| crate::slice::is_slice(p)).map(crate::slice::version))
+        .or_else(|| t.instrument.trim().strip_prefix("yinse:").filter(|p| crate::drum_machine::is_drum(p)).map(crate::drum_machine::version))
+        .or_else(|| {
+            t.instrument.trim().strip_prefix("yinse:").filter(|p| crate::yinse_synth::is_synth(p)).map(|p| {
+                let swapped: Vec<String> =
+                    ["table1", "table2"].iter().filter_map(|k| t.instrument_params.get(*k)?.as_str().map(crate::yinse_synth::wavetable_version)).collect();
+                format!("{}|{}", crate::yinse_synth::version(p), swapped.join("|"))
+            })
+        });
     let ts = project.time_signature;
     let key = serde_json::json!({ "am": audio_mtimes, "vb": voicebank,
         "i": t.instrument, "p": t.instrument_params, "c": t.clips, "h": t.humanize, "a": autos.iter().map(|(i, a)| serde_json::json!([i, a])).collect::<Vec<_>>(),

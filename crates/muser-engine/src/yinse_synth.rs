@@ -1,0 +1,2093 @@
+//! 波表合成器。库里有两种东西：
+//! - **模式**（`yinse:synth/<作者>/<名字>`，格式 `muser-yinse-synth`）：那一套参数——两个波表振荡器（位置、齐奏、扭曲）、副振荡器、
+//!   噪声、滤波器、三个包络、四个能画形状的 LFO、调制矩阵、四个宏。它写着默认用哪几张波表。
+//! - **波表**（`yinse:wavetable/<作者>/<名字>`）：一个 wav，一帧接一帧的单周期波形（Serum / Vital 通用的那种），旁边的 `meta.json` 写每帧多长。
+//!
+//! 两样分开存，所以模式只要一份：工程里 `"instrument_params": { "table1": "yinse:wavetable/…" }` 换一张波表就是另一件乐器；
+//! 用户自己的乐器文件写 `"base": "yinse:synth/…"`，只带自己的 wav 和要改的几样。`synth.poly` 的波表是写死在程序里的十二张，做不到这些。
+//!
+//! 声音是怎么来的：
+//! - 波表由 manguebyte 的 [`Wavetable`] 存成按八度分层、限了带宽的表，读的时候不混叠。
+//! - 扭曲（warp）改的是读表的相位（硬同步、弯曲、挤压、镜像、量化），会生出表里没有的高频；振荡器之间还可以调相、调幅。
+//!   所以整台琴在两倍采样率上算，再滤掉一半降回来。
+//! - 调制（包络、LFO、力度、键位、宏……）每 16 个样本算一次。
+
+use std::collections::HashMap;
+use std::f64::consts::{PI, TAU};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use manguebyte::dsp::wavetable::Wavetable;
+use manguebyte::midi::MidiMessage;
+use manguebyte::prelude::{AudioBuffer, NoteRef, ProcessSpec};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::instrument::Playable;
+
+pub const FORMAT: &str = "muser-yinse-synth";
+/// `yinse:` 后面这样开头的是一张波表。
+pub const WAVETABLE: &str = "wavetable/";
+pub const VERSION: u32 = 1;
+/// 弯音轮满偏几个半音（和提取的乐器一样：音符的 `bend` 最多两个八度）。
+pub const BEND_RANGE: f64 = 24.0;
+/// 调制多久算一次（两倍采样率下的样本数）。
+const CONTROL: usize = 16;
+const MAX_UNISON: usize = 16;
+
+// —— 音色文件 ——
+
+fn one() -> f64 {
+    1.0
+}
+fn half() -> f64 {
+    0.5
+}
+
+/// 齐奏：几个声部、音高散多开（半音，最外面两个声部各偏这么多）、散开的声部和中间的声部各占多少、左右摆多开。
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Unison {
+    pub voices: usize,
+    pub detune: f64,
+    pub blend: f64,
+    pub spread: f64,
+    /// 声部排得多不齐（0 = 匀着排：拍频是规则的，有一点镶边 / 移相的转动感，经典的 supersaw；大一点 = 各偏各的，更散、更平）。
+    pub jitter: f64,
+}
+
+impl Default for Unison {
+    fn default() -> Self {
+        Self { voices: 1, detune: 0.2, blend: 0.75, spread: 0.6, jitter: 0.0 }
+    }
+}
+
+/// 扭曲：读表的时候怎么加工相位（`mode`），多少（`amount`，0…1）。
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Warp {
+    pub mode: String,
+    pub amount: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Osc {
+    /// `tables` 里的名字。
+    pub table: String,
+    /// 读表的位置，0 = 第一帧，1 = 最后一帧。`reverse`：倒着读（这张表是从亮到暗排的时候）。
+    pub position: f64,
+    pub reverse: bool,
+    pub level: f64,
+    pub pan: f64,
+    pub octave: f64,
+    pub semi: f64,
+    /// 音分。
+    pub fine: f64,
+    pub unison: Unison,
+    pub warp: Warp,
+    /// 起音时的相位（0…1）和它随机多少（0 = 每次一样，1 = 完全随机）。
+    pub phase: f64,
+    pub random_phase: f64,
+    /// 另一个振荡器来调它的相位（调频，弧度 / 2π）、调它的幅度（0…1）。
+    pub fm: f64,
+    pub am: f64,
+    /// 和另一个振荡器相乘（环形调制，0…1 是原样和乘出来的各占多少）：两边的频率加出来、减出来的那些音，金属、钟。
+    pub ring: f64,
+    /// 另一个振荡器每转完一圈，把这个振荡器拉回起点（振荡器同步）：音高跟着那一个走，这一个的音高只管音色。
+    pub sync: bool,
+}
+
+impl Default for Osc {
+    fn default() -> Self {
+        Self {
+            table: String::new(),
+            position: 0.0,
+            reverse: false,
+            level: 0.0,
+            pan: 0.0,
+            octave: 0.0,
+            semi: 0.0,
+            fine: 0.0,
+            unison: Unison::default(),
+            warp: Warp::default(),
+            phase: 0.0,
+            random_phase: 1.0,
+            fm: 0.0,
+            am: 0.0,
+            ring: 0.0,
+            sync: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Sub {
+    /// sine / triangle / square / saw。
+    pub wave: String,
+    pub level: f64,
+    pub octave: f64,
+}
+
+impl Default for Sub {
+    fn default() -> Self {
+        Self { wave: "sine".into(), level: 0.0, octave: -1.0 }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Noise {
+    pub level: f64,
+    /// white / pink。
+    pub color: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Filter {
+    /// off / lp12 / lp24 / hp12 / hp24 / bp12 / notch。
+    pub model: String,
+    pub cutoff: f64,
+    /// 0…1。
+    pub resonance: f64,
+    /// 进滤波器之前推多少 dB（软削）。
+    pub drive_db: f64,
+    /// 截止频率跟着键位走多少（1 = 高一个八度截止也高一个八度；以 C4 为准）。
+    pub keytrack: f64,
+}
+
+impl Default for Filter {
+    fn default() -> Self {
+        Self { model: "off".into(), cutoff: 20_000.0, resonance: 0.0, drive_db: 0.0, keytrack: 0.0 }
+    }
+}
+
+/// 包络：起、落、持、收（秒，持是 0…1）；`curve` 越大落和收的弧越陡（0 = 直线）。
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Env {
+    pub attack: f64,
+    pub hold: f64,
+    pub decay: f64,
+    pub sustain: f64,
+    pub release: f64,
+    pub curve: f64,
+}
+
+impl Default for Env {
+    fn default() -> Self {
+        Self { attack: 0.003, hold: 0.0, decay: 0.2, sustain: 1.0, release: 0.08, curve: 3.0 }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Envs {
+    pub amp: Env,
+    pub env2: Env,
+    pub env3: Env,
+}
+
+/// LFO 的形状：名字（sine / triangle / saw_up / saw_down / square），或者一圈里的几个点 `[[x, y], …]`（x、y 都是 0…1，连直线）。
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum Shape {
+    Name(String),
+    Points(Vec<[f64; 2]>),
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Lfo {
+    pub shape: Shape,
+    /// 一秒几圈；写了 `beats` 就按拍子（一圈几拍）。
+    pub rate: f64,
+    pub beats: Option<f64>,
+    /// 每个音从头走（不然所有音共用一条、一直走着）。
+    pub retrigger: bool,
+    /// 只走一圈（当一条自己画的包络用）。
+    pub once: bool,
+    /// 起音后等多久开始、多久长到全幅（秒）。
+    pub delay: f64,
+    pub rise: f64,
+    /// 输出 -1…1（不然 0…1）。
+    pub bipolar: bool,
+    pub phase: f64,
+}
+
+impl Default for Lfo {
+    fn default() -> Self {
+        Self { shape: Shape::Name("sine".into()), rate: 2.0, beats: None, retrigger: true, once: false, delay: 0.0, rise: 0.0, bipolar: true, phase: 0.0 }
+    }
+}
+
+/// 调制矩阵的一行：谁（`source`）去动什么（`target`）、动多少（`amount`，单位随目标）。
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mod {
+    pub source: String,
+    pub target: String,
+    pub amount: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VoiceSetup {
+    pub polyphony: usize,
+    /// 一次只响一个音；`legato`：连着的音不重新起包络；`glide`：滑到新的音高要几秒。
+    pub mono: bool,
+    pub legato: bool,
+    pub glide: f64,
+}
+
+impl Default for VoiceSetup {
+    fn default() -> Self {
+        Self { polyphony: 8, mono: false, legato: false, glide: 0.0 }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Macro {
+    pub name: String,
+    pub value: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SynthPatch {
+    pub format: String,
+    #[serde(default)]
+    pub version: u32,
+    pub name: String,
+    #[serde(default)]
+    pub zh: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub license: String,
+    /// 这件乐器合适的音域（MIDI 音）。
+    #[serde(default)]
+    pub range: Option<(u8, u8)>,
+    /// 波表：名字 → 怎么来的（见 [`build_table`]）。
+    pub tables: serde_json::Map<String, Value>,
+    pub osc: Vec<Osc>,
+    #[serde(default)]
+    pub sub: Sub,
+    #[serde(default)]
+    pub noise: Noise,
+    #[serde(default)]
+    pub filter: Filter,
+    #[serde(default)]
+    pub env: Envs,
+    #[serde(default)]
+    pub lfo: Vec<Lfo>,
+    #[serde(default, rename = "mod")]
+    pub mods: Vec<Mod>,
+    #[serde(default)]
+    pub macros: Vec<Macro>,
+    #[serde(default)]
+    pub voice: VoiceSetup,
+    #[serde(default)]
+    pub level_db: f64,
+    /// 力度管多少音量（0 = 不管，1 = 力度 0.5 轻 6 dB 左右）。
+    #[serde(default = "half")]
+    pub velocity: f64,
+    #[serde(default = "one")]
+    pub pitch_bend: f64,
+}
+
+/// 一张读好的波表。
+pub struct TableData {
+    pub table: Arc<Wavetable>,
+    /// 它的文件（写在音色文件里的没有）和读的时候文件的样子（大小、修改时间）。
+    pub path: Option<PathBuf>,
+    pub stamp: String,
+}
+
+/// 读好、建好表的一件音色。
+pub struct Loaded {
+    pub patch: SynthPatch,
+    tables: Vec<&'static TableData>,
+    /// 每个振荡器用第几张表。
+    osc_table: Vec<usize>,
+    mods: Vec<(Source, Target, f64)>,
+    pub path: PathBuf,
+    /// 它是从哪些文件来的（自己、`base`、波表的 wav 和 meta）：哪个变了都要重读。
+    deps: Vec<(PathBuf, String)>,
+}
+
+fn stamp(path: &Path) -> String {
+    std::fs::metadata(path).ok().map_or_else(|| "missing".into(), |m| format!("{}:{:?}", m.len(), m.modified().ok()))
+}
+
+static CACHE: Mutex<Option<HashMap<PathBuf, &'static Instrument>>> = Mutex::new(None);
+static TABLES: Mutex<Option<HashMap<PathBuf, &'static TableData>>> = Mutex::new(None);
+
+/// `yinse:` 后面的路径是不是一个波表合成器的模式（只看文件头）。
+pub fn is_synth(path: &str) -> bool {
+    use std::io::Read;
+    if path.starts_with(WAVETABLE) {
+        return false;
+    }
+    let mut head = [0u8; 256];
+    let n = std::fs::File::open(crate::modal::resolve(path)).and_then(|mut f| f.read(&mut head)).unwrap_or(0);
+    String::from_utf8_lossy(&head[..n]).contains(FORMAT)
+}
+
+/// 库里的一张波表（`wavetable/<作者>/<名字>`，`yinse:` 后面的部分）在哪：各个库的 `wavetables/<作者>/<名字>/<名字>.wav`，取先找到的。
+pub fn wavetable_path(rel: &str) -> PathBuf {
+    let rel = rel.trim().trim_start_matches("yinse:").trim_start_matches(WAVETABLE).trim_matches('/');
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    let file = Path::new("wavetables").join(rel).join(format!("{name}.wav"));
+    let roots = crate::modal::roots();
+    roots.iter().map(|r| r.join(&file)).find(|p| p.is_file()).unwrap_or_else(|| roots.first().cloned().unwrap_or_default().join(file))
+}
+
+/// 一张波表里所有的帧一起调到一样的响度：最响的那一帧均方根 0.5。帧和帧之间谁响谁轻不动。换一张表音量不会跳。
+fn level(frames: &mut [Vec<f32>]) {
+    let rms = |f: &Vec<f32>| (f.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / f.len().max(1) as f64).sqrt();
+    let top = frames.iter().map(rms).fold(0.0f64, f64::max);
+    if top > 1e-9 {
+        let g = (0.5 / top) as f32;
+        frames.iter_mut().flatten().for_each(|v| *v *= g);
+    }
+}
+
+/// 读一个 wav 当波表（同一文件没改过就不再读）。`frame`：每帧几个样本；没给就看旁边的 `meta.json`（`"frame"`），再没有是 2048。
+pub fn load_wavetable(path: &Path, frame: Option<usize>) -> Result<&'static TableData, String> {
+    let meta = path.with_file_name("meta.json");
+    let now = format!("{}|{}|{frame:?}", stamp(path), stamp(&meta));
+    let mut cache = TABLES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let cache = cache.get_or_insert_with(HashMap::new);
+    if let Some(t) = cache.get(path).filter(|t| t.stamp == now) {
+        return Ok(t);
+    }
+    let mut frames = crate::wavetable_make::from_wav(path, frame)?;
+    level(&mut frames);
+    let table = Wavetable::new(&frames).map_err(|e| format!("wavetable '{}': {e:?}", path.display()))?;
+    let data: &'static TableData = Box::leak(Box::new(TableData { table: Arc::new(table), path: Some(path.to_path_buf()), stamp: now }));
+    cache.insert(path.to_path_buf(), data);
+    Ok(data)
+}
+
+/// 写在工程里（或音色文件里）的一张波表：`yinse:wavetable/<作者>/<名字>`，或者一个 wav 的路径（相对 `dir`）。
+pub fn wavetable_of(spec: &str, dir: &Path) -> Result<&'static TableData, String> {
+    let spec = spec.trim();
+    match spec.strip_prefix("yinse:") {
+        Some(rel) if rel.starts_with(WAVETABLE) => {
+            let path = wavetable_path(rel);
+            if !path.is_file() {
+                return Err(format!(
+                    "wavetable '{spec}' is not in the yinse libraries on this machine (looked for {}); install it: `muser yinse install {rel}`",
+                    path.display()
+                ));
+            }
+            load_wavetable(&path, None)
+        }
+        Some(_) => Err(format!("'{spec}' is not a wavetable (wavetables are written yinse:wavetable/<owner>/<name>)")),
+        None => load_wavetable(&dir.join(&*crate::plugin::expand_home(spec)), None),
+    }
+}
+
+/// 读一件（`yinse:` 后面的路径）。它自己、它的 `base`、它用的波表都没改过就不再读。
+pub fn load(path: &str) -> Result<&'static Instrument, String> {
+    let path = crate::modal::resolve(path);
+    {
+        let mut cache = CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(l) = cache.get_or_insert_with(HashMap::new).get(&path).filter(|l| l.deps.iter().all(|(p, s)| stamp(p) == *s)) {
+            return Ok(l);
+        }
+    }
+    let mut deps = Vec::new();
+    let doc = document(&path, &mut deps, 0)?;
+    let inst: &'static Instrument = Box::leak(Box::new(instrument_from(doc, &path, deps)?));
+    CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(HashMap::new).insert(path, inst);
+    Ok(inst)
+}
+
+/// 工程里换上的一张波表现在的版本。
+pub fn wavetable_version(spec: &str) -> String {
+    let spec = spec.trim();
+    match spec.strip_prefix("yinse:") {
+        Some(rel) => stamp(&wavetable_path(rel)),
+        None => stamp(Path::new(&*crate::plugin::expand_home(spec))),
+    }
+}
+
+/// 这件音色现在的版本（它依赖的文件的样子）：渲染缓存用。
+pub fn version(path: &str) -> String {
+    load(path).map_or_else(|e| e, |l| l.deps.iter().map(|(p, _)| stamp(p)).collect::<Vec<_>>().join(";"))
+}
+
+/// 读一个音色文件成 JSON，照 `base` 一层层叠好。
+fn document(path: &Path, deps: &mut Vec<(PathBuf, String)>, depth: usize) -> Result<Value, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read yinse synth '{}': {e}", path.display()))?;
+    deps.push((path.to_path_buf(), stamp(path)));
+    document_of(&text, path, deps, depth)
+}
+
+/// 表里相对的 wav 路径改成完整的（叠了以后就不知道是谁的了），再叠到它的 `base` 上。
+fn document_of(text: &str, path: &Path, deps: &mut Vec<(PathBuf, String)>, depth: usize) -> Result<Value, String> {
+    let doc: Value = serde_json::from_str(text).map_err(|e| format!("'{}' is not a yinse synth: {e}", path.display()))?;
+    document_value(doc, path, deps, depth)
+}
+
+fn document_value(mut doc: Value, path: &Path, deps: &mut Vec<(PathBuf, String)>, depth: usize) -> Result<Value, String> {
+    let origin = path.display().to_string();
+    let dir = path.parent().unwrap_or(Path::new("."));
+    for t in doc.get_mut("tables").and_then(Value::as_object_mut).into_iter().flat_map(|m| m.values_mut()) {
+        if let Some(w) = t.get("wav").and_then(Value::as_str).map(|w| dir.join(&*crate::plugin::expand_home(w))) {
+            t["wav"] = Value::String(w.display().to_string());
+        }
+    }
+    let Some(base) = doc.get("base").and_then(Value::as_str).map(str::to_string) else { return Ok(doc) };
+    if depth >= 8 {
+        return Err(format!("'{origin}': `base` goes more than eight levels deep (a loop?)"));
+    }
+    let rel = base.trim().strip_prefix("yinse:").ok_or_else(|| format!("'{origin}': base '{base}' must be a library synth (yinse:synth/<owner>/<name>)"))?;
+    let file = crate::modal::resolve(rel);
+    if !file.is_file() {
+        return Err(format!("'{origin}': its base '{base}' is not in the yinse libraries on this machine; install it: `muser yinse install {rel}`"));
+    }
+    let mut out = document(&file, deps, depth + 1)?;
+    // 库里那一件的说明、来源是它自己的：这一件没写就空着
+    for k in ["zh", "description", "source", "license"] {
+        if let Some(o) = out.as_object_mut() {
+            o.remove(k);
+        }
+    }
+    if let Some(o) = doc.as_object_mut() {
+        o.remove("base");
+    }
+    merge(&mut out, doc);
+    Ok(out)
+}
+
+/// 把 `over` 叠到 `base` 上：对象一项一项叠；`osc`、`lfo` 这样的对象列表按位置叠（只写要改的那几样）；别的列表、数、字整个换。
+/// `macros` 可以写成 `{ "名字": 值 }`：只改那几个宏的初始值。
+fn merge(base: &mut Value, over: Value) {
+    match (base, over) {
+        (Value::Object(b), Value::Object(o)) => {
+            for (k, v) in o {
+                if k == "macros" && v.is_object() {
+                    for (name, value) in v.as_object().into_iter().flatten() {
+                        if let Some(m) = b.get_mut("macros").and_then(Value::as_array_mut).and_then(|a| a.iter_mut().find(|m| m["name"] == *name)) {
+                            m["value"] = value.clone();
+                        }
+                    }
+                } else if let Some(slot) = b.get_mut(&k) {
+                    merge(slot, v);
+                } else {
+                    b.insert(k, v);
+                }
+            }
+        }
+        (Value::Array(b), Value::Array(o)) if !o.is_empty() && o.len() <= b.len() && o.iter().chain(b.iter()).all(Value::is_object) => {
+            for (slot, v) in b.iter_mut().zip(o) {
+                merge(slot, v);
+            }
+        }
+        (b, o) => *b = o,
+    }
+}
+
+/// 从文字读一件音色（测试、还没存盘的音色用）：`path` 是它算在哪个文件上（表里引用的 wav 相对它找）。
+pub fn parse(text: &str, path: &Path) -> Result<Instrument, String> {
+    let mut deps = Vec::new();
+    let doc = document_of(text, path, &mut deps, 0)?;
+    instrument_from(doc, path, deps)
+}
+
+fn build(doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>) -> Result<Loaded, String> {
+    let origin = path.display().to_string();
+    let patch: SynthPatch = serde_json::from_value(doc).map_err(|e| format!("'{origin}' is not a yinse synth: {e}"))?;
+    if patch.format != FORMAT {
+        return Err(format!("'{origin}' is not a yinse synth (format {FORMAT})"));
+    }
+    if patch.version > VERSION {
+        return Err(format!("'{origin}' was written by a newer muser (version {}, this muser reads up to {VERSION}): update muser", patch.version));
+    }
+    if patch.osc.is_empty() || patch.osc.len() > 2 {
+        return Err(format!("'{origin}': `osc` needs one or two oscillators"));
+    }
+    let names: Vec<&String> = patch.tables.keys().collect();
+    let mut tables = Vec::new();
+    for (name, spec) in &patch.tables {
+        let t = build_table(spec, path.parent().unwrap_or(Path::new("."))).map_err(|e| format!("'{origin}': table '{name}': {e}"))?;
+        if let Some(p) = &t.path {
+            deps.push((p.clone(), stamp(p)));
+            deps.push((p.with_file_name("meta.json"), stamp(&p.with_file_name("meta.json"))));
+        }
+        tables.push(t);
+    }
+    let mut osc_table = Vec::new();
+    for (i, o) in patch.osc.iter().enumerate() {
+        let at = names.iter().position(|n| **n == o.table).ok_or_else(|| {
+            format!("'{origin}': osc[{i}].table '{}' is not in `tables` ({})", o.table, names.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", "))
+        })?;
+        osc_table.push(at);
+        if !WARPS.contains(&o.warp.mode.as_str()) {
+            return Err(format!("'{origin}': osc[{i}].warp.mode '{}' (there are: {})", o.warp.mode, WARPS[1..].join(", ")));
+        }
+        if o.unison.voices == 0 || o.unison.voices > MAX_UNISON {
+            return Err(format!("'{origin}': osc[{i}].unison.voices must be 1 … {MAX_UNISON}"));
+        }
+    }
+    if !FILTERS.contains(&patch.filter.model.as_str()) {
+        return Err(format!("'{origin}': filter.model '{}' (there are: {})", patch.filter.model, FILTERS.join(", ")));
+    }
+    if patch.lfo.len() > 4 || patch.macros.len() > 4 {
+        return Err(format!("'{origin}': at most four LFOs and four macros"));
+    }
+    for (i, l) in patch.lfo.iter().enumerate() {
+        match &l.shape {
+            Shape::Name(n) if !["sine", "triangle", "saw_up", "saw_down", "square"].contains(&n.as_str()) => {
+                return Err(format!("'{origin}': lfo[{i}].shape '{n}' (sine, triangle, saw_up, saw_down, square, or a list of [x, y] points)"));
+            }
+            Shape::Points(p) if p.len() < 2 || p.windows(2).any(|w| w[1][0] < w[0][0]) || p.iter().any(|q| !(0.0..=1.0).contains(&q[0])) => {
+                return Err(format!("'{origin}': lfo[{i}].shape: two or more [x, y] points with x rising from 0 to 1"));
+            }
+            _ => {}
+        }
+    }
+    let mut mods = Vec::new();
+    for (i, m) in patch.mods.iter().enumerate() {
+        let s = Source::parse(&m.source, &patch).ok_or_else(|| format!("'{origin}': mod[{i}].source '{}' (there are: {})", m.source, SOURCES))?;
+        let t = Target::parse(&m.target, patch.osc.len()).ok_or_else(|| format!("'{origin}': mod[{i}].target '{}' (there are: {})", m.target, TARGETS))?;
+        mods.push((s, t, m.amount));
+    }
+    Ok(Loaded { patch, tables, osc_table, mods, path: path.to_path_buf(), deps })
+}
+
+pub const WARPS: &[&str] = &["", "sync", "bend", "squeeze", "mirror", "quantize", "asym"];
+pub const FILTERS: &[&str] = &["off", "lp12", "lp24", "hp12", "hp24", "bp12", "notch"];
+const SOURCES: &str = "env2, env3, lfo1 … lfo4, velocity, key, wheel, random, macro1 … macro4 (or a macro's name)";
+const TARGETS: &str =
+    "osc1.position, osc1.warp, osc1.level, osc1.pitch, osc1.pan, osc1.detune, osc1.fm, osc1.ring (and osc2.…), pitch, filter.cutoff, filter.resonance, sub.level, noise.level, level";
+
+/// 一张波表怎么来：库里的一张（`"yinse:wavetable/<作者>/<名字>"`）、一个 wav（`{ "wav": … }`），或者一份文字的描述
+///（帧、式子、两张表合成一张——见 [`crate::wavetable_make`]）。
+pub fn build_table(spec: &Value, dir: &Path) -> Result<&'static TableData, String> {
+    match spec {
+        Value::String(s) if s.trim().starts_with("yinse:") => return wavetable_of(s, dir),
+        Value::Object(o) if o.contains_key("wav") => {
+            let file = o["wav"].as_str().ok_or("wav: a file name")?;
+            return load_wavetable(&dir.join(&*crate::plugin::expand_home(file)), o.get("frame").and_then(Value::as_u64).map(|n| n as usize));
+        }
+        _ => {}
+    }
+    let mut frames = crate::wavetable_make::frames(spec, dir)?;
+    level(&mut frames);
+    let table = Wavetable::new(&frames).map_err(|e| format!("{e:?}"))?;
+    Ok(Box::leak(Box::new(TableData { table: Arc::new(table), path: None, stamp: String::new() })))
+}
+
+/// 给页面画一张表：最多 `max_frames` 帧（匀着取），每帧 `points` 个点。
+pub fn table_shape(spec: &Value, dir: &Path, points: usize, max_frames: usize) -> Result<Vec<Vec<f32>>, String> {
+    let table = &build_table(spec, dir)?.table;
+    let n = table.num_frames().clamp(1, max_frames.max(1));
+    Ok((0..n)
+        .map(|f| {
+            let position = if n == 1 { 0.0 } else { f as f64 / (n - 1) as f64 };
+            (0..points).map(|i| ((table.read(0, position, i as f64 / points as f64) * 1000.0).round() / 1000.0) as f32).collect()
+        })
+        .collect())
+}
+
+/// 一件音色读好以后各样东西的值（没写的都是默认值）：编辑页用。带层的只给第一层的。
+pub fn patch_value(inst: &Instrument) -> Value {
+    serde_json::to_value(&inst.layers[0].loaded.patch).unwrap_or(Value::Null)
+}
+
+// —— 调制 ——
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Source {
+    Env(usize),
+    Lfo(usize),
+    Velocity,
+    Key,
+    Wheel,
+    Random,
+    Macro(usize),
+}
+
+impl Source {
+    fn parse(s: &str, patch: &SynthPatch) -> Option<Self> {
+        let num = |pre: &str, max: usize| s.strip_prefix(pre)?.parse::<usize>().ok().filter(|n| (1..=max).contains(n)).map(|n| n - 1);
+        Some(match s {
+            "env2" => Self::Env(1),
+            "env3" => Self::Env(2),
+            "velocity" => Self::Velocity,
+            "key" => Self::Key,
+            "wheel" => Self::Wheel,
+            "random" => Self::Random,
+            _ => {
+                if let Some(i) = num("lfo", patch.lfo.len()) {
+                    Self::Lfo(i)
+                } else if let Some(i) = num("macro", 4) {
+                    Self::Macro(i)
+                } else {
+                    Self::Macro(patch.macros.iter().position(|m| !m.name.is_empty() && m.name == s)?)
+                }
+            }
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Target {
+    Position(usize),
+    WarpAmount(usize),
+    OscLevel(usize),
+    OscPitch(usize),
+    OscPan(usize),
+    Detune(usize),
+    Fm(usize),
+    Ring(usize),
+    Pitch,
+    Cutoff,
+    Resonance,
+    SubLevel,
+    NoiseLevel,
+    Level,
+}
+
+impl Target {
+    fn parse(s: &str, oscs: usize) -> Option<Self> {
+        if let Some((o, what)) = s.split_once('.') {
+            let i = match o {
+                "osc1" => Some(0),
+                "osc2" if oscs > 1 => Some(1),
+                _ => None,
+            };
+            return Some(match (i, o, what) {
+                (Some(i), _, "position") => Self::Position(i),
+                (Some(i), _, "warp") => Self::WarpAmount(i),
+                (Some(i), _, "level") => Self::OscLevel(i),
+                (Some(i), _, "pitch") => Self::OscPitch(i),
+                (Some(i), _, "pan") => Self::OscPan(i),
+                (Some(i), _, "detune") => Self::Detune(i),
+                (Some(i), _, "fm") => Self::Fm(i),
+                (Some(i), _, "ring") => Self::Ring(i),
+                (None, "filter", "cutoff") => Self::Cutoff,
+                (None, "filter", "resonance") => Self::Resonance,
+                (None, "sub", "level") => Self::SubLevel,
+                (None, "noise", "level") => Self::NoiseLevel,
+                _ => return None,
+            });
+        }
+        match s {
+            "pitch" => Some(Self::Pitch),
+            "level" => Some(Self::Level),
+            _ => None,
+        }
+    }
+}
+
+/// 可调的参数（`instrument_params`，也能自动化）：四个宏，和几个常用的总量。
+#[derive(Clone, Copy)]
+pub struct SynthParams {
+    pub macros: [f64; 4],
+    /// 截止频率乘多少、共振加多少、两个振荡器的位置各加多少、总音量（dB）、滑音（秒，负数 = 用音色里的）。
+    pub cutoff: f64,
+    pub resonance: f64,
+    pub position: [f64; 2],
+    pub level_db: f64,
+    pub glide: f64,
+    /// 工程里给两个振荡器另换的波表（`table1` / `table2`）。
+    pub tables: [Option<&'static TableData>; 2],
+}
+
+impl SynthParams {
+    pub fn of(loaded: &Loaded) -> Self {
+        let mut macros = [0.0; 4];
+        for (i, m) in loaded.patch.macros.iter().enumerate() {
+            macros[i] = m.value;
+        }
+        Self { macros, cutoff: 1.0, resonance: 0.0, position: [0.0; 2], level_db: 0.0, glide: -1.0, tables: [None; 2] }
+    }
+}
+
+/// 参数表：(名字, 最小, 最大, 说明)。宏的名字另外是音色文件里起的。
+pub const PARAMS: &[(&str, f64, f64, &str)] = &[
+    ("macro1", 0.0, 1.0, "Macro 1 (what it moves is set in the instrument's file; it may also be written by its name)"),
+    ("macro2", 0.0, 1.0, "Macro 2"),
+    ("macro3", 0.0, 1.0, "Macro 3"),
+    ("macro4", 0.0, 1.0, "Macro 4"),
+    ("cutoff", 0.05, 8.0, "Filter cutoff, as a multiple of the instrument's own (0.5 = an octave darker)"),
+    ("resonance", -1.0, 1.0, "Added to the filter's resonance"),
+    ("position1", -1.0, 1.0, "Added to oscillator 1's wavetable position (0 … 1 is the whole table)"),
+    ("position2", -1.0, 1.0, "Added to oscillator 2's wavetable position"),
+    ("level_db", -24.0, 12.0, "Level"),
+    ("glide", -1.0, 2.0, "Glide time in seconds (mono instruments); -1 keeps the instrument's own"),
+];
+
+impl SynthParams {
+    pub(crate) fn slot(&mut self, loaded: &Loaded, name: &str) -> Option<(&mut f64, f64, f64)> {
+        if let Some(i) = loaded.patch.macros.iter().position(|m| !m.name.is_empty() && m.name == name) {
+            return Some((&mut self.macros[i], 0.0, 1.0));
+        }
+        let (_, lo, hi, _) = *PARAMS.iter().find(|p| p.0 == name)?;
+        Some((
+            match name {
+                "macro1" => &mut self.macros[0],
+                "macro2" => &mut self.macros[1],
+                "macro3" => &mut self.macros[2],
+                "macro4" => &mut self.macros[3],
+                "cutoff" => &mut self.cutoff,
+                "resonance" => &mut self.resonance,
+                "position1" => &mut self.position[0],
+                "position2" => &mut self.position[1],
+                "level_db" => &mut self.level_db,
+                _ => &mut self.glide,
+            },
+            lo,
+            hi,
+        ))
+    }
+
+    pub fn apply(&mut self, loaded: &Loaded, params: &muser_core::InstrumentParams) -> Result<(), String> {
+        for (k, v) in params.iter().filter(|(k, _)| !k.starts_with('@')) {
+            // 换波表：`"table1": "yinse:wavetable/…"`（或一个 wav 的路径）
+            if let Some(i) = ["table1", "table2"].iter().position(|n| n == k) {
+                let spec = v.as_str().ok_or_else(|| format!("parameter '{k}' is a wavetable: \"yinse:wavetable/<owner>/<name>\" or the path of a wav file"))?;
+                if i >= loaded.patch.osc.len() {
+                    return Err(format!("parameter '{k}': this instrument has only one oscillator"));
+                }
+                self.tables[i] = Some(wavetable_of(spec, Path::new(".")).map_err(|e| format!("parameter '{k}': {e}"))?);
+                continue;
+            }
+            let x = v.as_f64().ok_or_else(|| format!("parameter '{k}' must be a number"))?;
+            let names = || {
+                PARAMS
+                    .iter()
+                    .map(|p| p.0.to_string())
+                    .chain(["table1".to_string(), "table2".to_string()])
+                    .chain(loaded.patch.macros.iter().filter(|m| !m.name.is_empty()).map(|m| m.name.clone()))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let (slot, lo, hi) = self.slot(loaded, k).ok_or_else(|| format!("unknown parameter '{k}' (this instrument takes: {})", names()))?;
+            if x < lo || x > hi {
+                return Err(format!("parameter '{k}' = {x} is out of range ({lo} – {hi})"));
+            }
+            *slot = x;
+        }
+        Ok(())
+    }
+}
+
+// —— 发声 ——
+
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    Idle,
+    Attack,
+    Hold,
+    Decay,
+    Release,
+}
+
+#[derive(Clone, Copy)]
+struct EnvState {
+    stage: Stage,
+    level: f64,
+    t: f64,
+    from: f64,
+    /// 松开的那一刻走到哪儿了（紧接着又按下的话接回去）。
+    before: (Stage, f64),
+}
+
+impl EnvState {
+    const OFF: Self = Self { stage: Stage::Idle, level: 0.0, t: 0.0, from: 0.0, before: (Stage::Idle, 0.0) };
+    fn gate(&mut self, on: bool) {
+        if !on {
+            self.before = (self.stage, self.t);
+        }
+        (self.stage, self.t, self.from) = (if on { Stage::Attack } else { Stage::Release }, 0.0, self.level);
+    }
+    /// 往前走 dt 秒。
+    fn step(&mut self, e: &Env, dt: f64) -> f64 {
+        let bow = |x: f64| if e.curve.abs() < 1e-3 { x } else { (1.0 - (-e.curve * x).exp()) / (1.0 - (-e.curve).exp()) };
+        self.t += dt;
+        match self.stage {
+            Stage::Idle => self.level = 0.0,
+            Stage::Attack => {
+                let x = if e.attack <= 1e-5 { 1.0 } else { (self.t / e.attack).min(1.0) };
+                self.level = self.from + (1.0 - self.from) * x;
+                if x >= 1.0 {
+                    (self.stage, self.t) = (if e.hold > 0.0 { Stage::Hold } else { Stage::Decay }, 0.0);
+                }
+            }
+            Stage::Hold => {
+                self.level = 1.0;
+                if self.t >= e.hold {
+                    (self.stage, self.t) = (Stage::Decay, 0.0);
+                }
+            }
+            Stage::Decay => {
+                let x = if e.decay <= 1e-5 { 1.0 } else { (self.t / e.decay).min(1.0) };
+                self.level = 1.0 + (e.sustain - 1.0) * bow(x);
+            }
+            Stage::Release => {
+                let x = if e.release <= 1e-5 { 1.0 } else { (self.t / e.release).min(1.0) };
+                self.level = self.from * (1.0 - bow(x));
+                if x >= 1.0 {
+                    (self.stage, self.level) = (Stage::Idle, 0.0);
+                }
+            }
+        }
+        self.level
+    }
+}
+
+/// 零延迟的状态变量滤波器（一节 12 dB）。
+#[derive(Clone, Copy, Default)]
+struct Svf {
+    s1: f64,
+    s2: f64,
+}
+
+impl Svf {
+    /// 返回（低通、带通、高通）。g = tan(π·fc/fs)，k = 1/Q。
+    #[inline]
+    fn tick(&mut self, x: f64, g: f64, k: f64) -> (f64, f64, f64) {
+        let hp = (x - (k + g) * self.s1 - self.s2) / (1.0 + g * (g + k));
+        let bp = g * hp + self.s1;
+        let lp = g * bp + self.s2;
+        self.s1 = g * hp + bp;
+        self.s2 = g * bp + lp;
+        (lp, bp, hp)
+    }
+}
+
+#[derive(Clone)]
+struct OscState {
+    phase: [f64; MAX_UNISON],
+    /// 每个齐奏声部：音高偏多少（-1…1 乘 detune）、左右的增益。
+    offset: [f64; MAX_UNISON],
+    gain: [(f64, f64); MAX_UNISON],
+    /// 这一段调制里用的量。
+    inc: [f64; MAX_UNISON],
+    level_idx: usize,
+    position: f64,
+    warp: f64,
+    level: f64,
+    pan: (f64, f64),
+    fm: f64,
+    ring: f64,
+    /// 第一个声部这个样本转完了一圈：过了圈头多少（0…1 个样本）。给同步到它的那个振荡器看。
+    wrapped: Option<f64>,
+}
+
+struct Voice {
+    key: Option<u8>,
+    channel: u8,
+    held: bool,
+    order: u64,
+    /// 现在的音高（MIDI 音，滑音时在走）、要去的音高。
+    pitch: f64,
+    target: f64,
+    velocity: f64,
+    random: f64,
+    envs: [EnvState; 3],
+    lfo_phase: [f64; 4],
+    lfo_age: f64,
+    /// 松开键以后过了几秒（紧接着的下一个音算连着的）。
+    since_off: f64,
+    osc: Vec<OscState>,
+    sub_phase: f64,
+    filt: [[Svf; 2]; 2],
+    pink: [f64; 3],
+    rng: Rng,
+    /// 这一段调制里用的量。
+    sub_inc: f64,
+    sub_level: f64,
+    noise_level: f64,
+    g: f64,
+    k: f64,
+    amp: f64,
+    amp_prev: f64,
+    last: [f64; 2],
+}
+
+impl Voice {
+    fn sounding(&self) -> bool {
+        self.envs[0].stage != Stage::Idle
+    }
+}
+
+/// 一圈里 LFO 的值（0…1）。
+fn lfo_value(shape: &Shape, p: f64) -> f64 {
+    match shape {
+        Shape::Name(n) => match n.as_str() {
+            "triangle" => 1.0 - (2.0 * p - 1.0).abs(),
+            "saw_up" => p,
+            "saw_down" => 1.0 - p,
+            "square" => f64::from(p < 0.5),
+            _ => 0.5 - 0.5 * (TAU * p).cos(),
+        },
+        Shape::Points(pts) => {
+            let i = pts.partition_point(|q| q[0] <= p);
+            match (i.checked_sub(1).map(|k| pts[k]), pts.get(i)) {
+                (Some(a), Some(b)) if b[0] > a[0] => a[1] + (b[1] - a[1]) * (p - a[0]) / (b[0] - a[0]),
+                (Some(a), _) => a[1],
+                (None, Some(b)) => b[1],
+                (None, None) => 0.0,
+            }
+        }
+    }
+}
+
+/// 扭曲读表的相位（p 在 0…1）。返回新的相位和这个样本的增益（挤压模式里一圈的后半段没有声音）。
+#[inline]
+fn warp_phase(mode: u8, amount: f64, p: f64) -> (f64, f64) {
+    match mode {
+        // 硬同步：一圈里把表读 1…8 遍，圈尾有断口的时候用一个很短的窗压下去（不然断口是一声"咔"）
+        1 => {
+            let ratio = 1.0 + 7.0 * amount;
+            let q = p * ratio;
+            // 断口有多大：读的遍数离整数多远（正好整数遍时圈尾接得上，不用压）
+            let gap = (20.0 * (ratio - ratio.round()).abs()).min(1.0);
+            (q.fract(), if p > 0.97 { 1.0 - gap * (1.0 - (1.0 - p) / 0.03) } else { 1.0 })
+        }
+        // 弯曲：前半圈读得快、后半圈读得慢（amount 0.5 是不弯；往两边各弯）
+        2 => {
+            let e = 4f64.powf(2.0 * amount - 1.0);
+            (p.powf(e), 1.0)
+        }
+        // 挤压：整张表挤在一圈的前一段里，后面是静的（像改脉宽）
+        3 => {
+            let w = 1.0 - 0.9 * amount;
+            if p < w {
+                (p / w, 1.0)
+            } else {
+                (0.0, 0.0)
+            }
+        }
+        // 镜像：读到中间往回读
+        4 => {
+            let q = p * (1.0 + amount);
+            (if q > 1.0 { 2.0 - q } else { q }.clamp(0.0, 1.0), 1.0)
+        }
+        // 量化：相位一格一格走（台阶状，数码味）
+        5 => {
+            let steps = (256.0 * (1.0 - amount).powi(3)).max(2.0);
+            ((p * steps).floor() / steps, 1.0)
+        }
+        // 不对称：圈的前一段拉长
+        6 => {
+            let m = 0.5 + 0.45 * amount;
+            (if p < m { 0.5 * p / m } else { 0.5 + 0.5 * (p - m) / (1.0 - m) }, 1.0)
+        }
+        _ => (p, 1.0),
+    }
+}
+
+/// 半带低通（降一半采样率之前用）：63 个抽头，窗函数法（阻带约 -75 dB）。
+fn halfband() -> [f64; 63] {
+    let mut h = [0.0; 63];
+    let mut sum = 0.0;
+    for (i, v) in h.iter_mut().enumerate() {
+        let n = i as f64 - 31.0;
+        let sinc = if n == 0.0 { 0.5 } else { (PI * n * 0.5).sin() / (PI * n) };
+        let w = 0.42 - 0.5 * (TAU * i as f64 / 62.0).cos() + 0.08 * (2.0 * TAU * i as f64 / 62.0).cos();
+        *v = sinc * w;
+        sum += *v;
+    }
+    h.iter_mut().for_each(|v| *v /= sum);
+    h
+}
+
+pub struct YinseSynth {
+    loaded: &'static Loaded,
+    params: SynthParams,
+    sr: f64,
+    bpm: f64,
+    voices: Vec<Voice>,
+    order: u64,
+    wheel: f64,
+    bend: [f64; 16],
+    /// 不重新起的 LFO：所有音共用的相位。
+    free_lfo: [f64; 4],
+    warp_mode: Vec<u8>,
+    fir: [f64; 63],
+    /// 降采样用的历史（左、右）和写到哪了。
+    hist: [[f64; 64]; 2],
+    hist_at: usize,
+    seed: u64,
+}
+
+impl YinseSynth {
+    pub fn new(loaded: &'static Loaded, params: SynthParams) -> Self {
+        let warp_mode = loaded.patch.osc.iter().map(|o| WARPS.iter().position(|w| *w == o.warp.mode).unwrap_or(0) as u8).collect();
+        Self {
+            loaded,
+            params,
+            sr: 48_000.0,
+            bpm: 120.0,
+            voices: Vec::new(),
+            order: 0,
+            wheel: 0.0,
+            bend: [0.0; 16],
+            free_lfo: [0.0; 4],
+            warp_mode,
+            fir: halfband(),
+            hist: [[0.0; 64]; 2],
+            hist_at: 0,
+            seed: 0x9E37_79B9_7F4A_7C15,
+        }
+    }
+
+    pub fn polyphony(loaded: &Loaded) -> usize {
+        if loaded.patch.voice.mono {
+            1
+        } else {
+            loaded.patch.voice.polyphony.clamp(1, 32)
+        }
+    }
+
+    fn new_voice(&self, seed: u64) -> Voice {
+        let osc = self
+            .loaded
+            .patch
+            .osc
+            .iter()
+            .map(|_| OscState {
+                phase: [0.0; MAX_UNISON],
+                offset: [0.0; MAX_UNISON],
+                gain: [(0.0, 0.0); MAX_UNISON],
+                inc: [0.0; MAX_UNISON],
+                level_idx: 0,
+                position: 0.0,
+                warp: 0.0,
+                level: 0.0,
+                pan: (0.7, 0.7),
+                fm: 0.0,
+                ring: 0.0,
+                wrapped: None,
+            })
+            .collect();
+        Voice {
+            key: None,
+            channel: 0,
+            held: false,
+            order: 0,
+            pitch: 60.0,
+            target: 60.0,
+            velocity: 0.0,
+            random: 0.0,
+            envs: [EnvState::OFF; 3],
+            lfo_phase: [0.0; 4],
+            lfo_age: 0.0,
+            since_off: 0.0,
+            osc,
+            sub_phase: 0.0,
+            filt: [[Svf::default(); 2]; 2],
+            pink: [0.0; 3],
+            rng: Rng(seed | 1),
+            sub_inc: 0.0,
+            sub_level: 0.0,
+            noise_level: 0.0,
+            g: 0.0,
+            k: 1.0,
+            amp: 0.0,
+            amp_prev: 0.0,
+            last: [0.0; 2],
+        }
+    }
+
+    /// 这一段（CONTROL 个样本）开头：走包络和 LFO，照调制矩阵算出每样东西的值。
+    fn control(&mut self, vi: usize) {
+        let (p, loaded) = (&self.loaded.patch, self.loaded);
+        let sr2 = self.sr * 2.0;
+        let dt = CONTROL as f64 / sr2;
+        let v = &mut self.voices[vi];
+        let envs = [&p.env.amp, &p.env.env2, &p.env.env3];
+        let mut env = [0.0; 3];
+        for i in 0..3 {
+            env[i] = v.envs[i].step(envs[i], dt);
+        }
+        // 滑音
+        let glide = if self.params.glide >= 0.0 { self.params.glide } else { p.voice.glide };
+        if glide > 1e-4 && (v.pitch - v.target).abs() > 1e-4 {
+            let k = 1.0 - (-dt / (glide * 0.35)).exp();
+            v.pitch += (v.target - v.pitch) * k;
+        } else {
+            v.pitch = v.target;
+        }
+        // LFO
+        let mut lfo = [0.0; 4];
+        for (i, l) in p.lfo.iter().enumerate() {
+            let rate = l.beats.filter(|b| *b > 0.0).map_or(l.rate, |b| self.bpm / 60.0 / b);
+            let ph = if l.retrigger { v.lfo_phase[i] } else { self.free_lfo[i] };
+            let ph = if l.once { ph.min(0.999_999) } else { ph.fract() };
+            let mut x = lfo_value(&l.shape, (ph + l.phase).fract().min(if l.once { 0.999_999 } else { 1.0 }));
+            if l.bipolar {
+                x = 2.0 * x - 1.0;
+            }
+            let fade = if v.lfo_age < l.delay {
+                0.0
+            } else if l.rise > 1e-4 {
+                ((v.lfo_age - l.delay) / l.rise).min(1.0)
+            } else {
+                1.0
+            };
+            lfo[i] = x * fade;
+            v.lfo_phase[i] += rate * dt;
+        }
+        v.lfo_age += dt;
+        v.since_off += dt;
+        // 调制矩阵
+        let mut add = [0.0f64; 32];
+        let slot = |t: Target| -> usize {
+            match t {
+                Target::Position(i) => i,
+                Target::WarpAmount(i) => 2 + i,
+                Target::OscLevel(i) => 4 + i,
+                Target::OscPitch(i) => 6 + i,
+                Target::OscPan(i) => 8 + i,
+                Target::Detune(i) => 10 + i,
+                Target::Fm(i) => 12 + i,
+                Target::Ring(i) => 20 + i,
+                Target::Pitch => 14,
+                Target::Cutoff => 15,
+                Target::Resonance => 16,
+                Target::SubLevel => 17,
+                Target::NoiseLevel => 18,
+                Target::Level => 19,
+            }
+        };
+        for (s, t, amount) in &loaded.mods {
+            let x = match *s {
+                Source::Env(i) => env[i],
+                Source::Lfo(i) => lfo[i],
+                Source::Velocity => v.velocity,
+                Source::Key => (v.pitch - 60.0) / 12.0,
+                Source::Wheel => self.wheel,
+                Source::Random => v.random,
+                Source::Macro(i) => self.params.macros[i],
+            };
+            add[slot(*t)] += x * amount;
+        }
+        let bend = self.bend[usize::from(v.channel.min(15))] * p.pitch_bend;
+        let base = v.pitch + bend + add[14];
+        for (i, o) in p.osc.iter().enumerate() {
+            let st = &mut v.osc[i];
+            let table = &self.params.tables[i].unwrap_or(loaded.tables[loaded.osc_table[i]]).table;
+            let pitch = base + 12.0 * o.octave + o.semi + o.fine / 100.0 + add[6 + i];
+            let detune = (o.unison.detune + add[10 + i]).max(0.0);
+            let n = o.unison.voices;
+            let mut top = 0.0f64;
+            for u in 0..n {
+                let hz = 440.0 * 2f64.powf((pitch + st.offset[u] * detune - 69.0) / 12.0);
+                st.inc[u] = (hz / sr2).min(0.45);
+                top = top.max(st.inc[u]);
+            }
+            let at = (o.position + self.params.position[i] + add[i]).clamp(0.0, 1.0);
+            st.position = (if o.reverse { 1.0 - at } else { at }) * (table.num_frames() - 1) as f64;
+            st.warp = (o.warp.amount + add[2 + i]).clamp(0.0, 1.0);
+            // 取哪一层表：表里最高的泛音不能过原采样率的一半（所以按两倍的步长查）。扭曲把表读得更快，泛音跟着往上搬，
+            // 照最快的地方快了几倍来算——高音上扭得狠的时候声音会暗一些，这是不混叠的代价。
+            let a = st.warp;
+            let faster = match self.warp_mode[i] {
+                1 => 1.0 + 7.0 * a,
+                2 => 4f64.powf((2.0 * a - 1.0).abs()),
+                3 => 1.0 / (1.0 - 0.9 * a),
+                4 => 1.0 + a,
+                6 => 0.5 / (0.5 - 0.45 * a),
+                _ => 1.0,
+            };
+            // 被另一个振荡器调相：瞬时的频率最多高出 2π × 深度 ×（对方的频率 / 自己的频率）倍
+            let fm = (o.fm + add[12 + i]).max(0.0);
+            let ratio = if p.osc.len() > 1 { 2f64.powf((12.0 * (p.osc[1 - i].octave - o.octave) + p.osc[1 - i].semi - o.semi) / 12.0) } else { 0.0 };
+            // 同步到另一个振荡器、而且比它高：和硬同步一样，表读得快了那么多倍
+            let synced = if o.sync && ratio > 0.0 && ratio < 1.0 { 1.0 / ratio } else { 1.0 };
+            // 和另一个振荡器相乘：每个泛音旁边多出"加上对方的频率"的一个，最高的那些会过界——给它们留出地方
+            let room = if o.ring > 0.0 || o.am > 0.0 || add[20 + i] > 0.0 { 1.0 / (1.0 - 4.0 * top * ratio).max(0.2) } else { 1.0 };
+            st.level_idx = table.level_for(2.0 * top * faster * synced * room * (1.0 + TAU * fm * ratio));
+            st.ring = (o.ring + add[20 + i]).clamp(0.0, 1.0);
+            st.level = (o.level + add[4 + i]).max(0.0);
+            let pan = (o.pan + add[8 + i]).clamp(-1.0, 1.0);
+            st.pan = (((1.0 - pan) * PI / 4.0).sin() * std::f64::consts::SQRT_2, ((1.0 + pan) * PI / 4.0).sin() * std::f64::consts::SQRT_2);
+            st.fm = (o.fm + add[12 + i]).max(0.0);
+        }
+        v.sub_inc = 440.0 * 2f64.powf((base + 12.0 * p.sub.octave - 69.0) / 12.0) / sr2;
+        v.sub_level = (p.sub.level + add[17]).max(0.0);
+        v.noise_level = (p.noise.level + add[18]).max(0.0);
+        // 滤波器
+        let cutoff = p.filter.cutoff * self.params.cutoff * 2f64.powf(add[15] + p.filter.keytrack * (v.pitch + bend - 60.0) / 12.0);
+        v.g = (PI * cutoff.clamp(20.0, sr2 * 0.45) / sr2).tan();
+        let res = (p.filter.resonance + self.params.resonance + add[16]).clamp(0.0, 0.98);
+        v.k = 2.0 * (1.0 - res).powf(1.6).max(0.02);
+        // 音量：包络 × 力度 × 总量
+        let vel = 1.0 - p.velocity + p.velocity * v.velocity * v.velocity * 1.6;
+        v.amp_prev = v.amp;
+        v.amp = env[0] * vel.max(0.0) * (1.0 + add[19]).max(0.0);
+    }
+
+    /// 算一个音的一段（两倍采样率下的 n 个样本），加到 out 里。
+    fn render_voice(&mut self, vi: usize, out: &mut [[f64; 2]]) {
+        let (p, loaded) = (&self.loaded.patch, self.loaded);
+        let filter = FILTERS.iter().position(|f| *f == p.filter.model).unwrap_or(0);
+        let drive = 10f64.powf(p.filter.drive_db / 20.0);
+        let sub_wave = match p.sub.wave.as_str() {
+            "triangle" => 1,
+            "square" => 2,
+            "saw" => 3,
+            _ => 0,
+        };
+        let pink = p.noise.color == "pink";
+        let modes = self.warp_mode.clone();
+        let swapped = self.params.tables;
+        let v = &mut self.voices[vi];
+        let n = out.len();
+        let two = p.osc.len() > 1;
+        for (j, frame) in out.iter_mut().enumerate() {
+            let (mut l, mut r) = (0.0f64, 0.0f64);
+            // 两个振荡器互相调：用对方上一个样本的输出
+            let prev = v.last;
+            for i in 0..p.osc.len() {
+                let o = &p.osc[i];
+                let st = &mut v.osc[i];
+                if st.level <= 0.0 && !(two && (p.osc[1 - i].fm > 0.0 || p.osc[1 - i].am > 0.0 || p.osc[1 - i].ring > 0.0 || p.osc[1 - i].sync)) {
+                    for u in 0..o.unison.voices {
+                        st.phase[u] = (st.phase[u] + st.inc[u]).fract();
+                    }
+                    continue;
+                }
+                let table = &swapped[i].unwrap_or(loaded.tables[loaded.osc_table[i]]).table;
+                let other = if two { prev[1 - i] } else { 0.0 };
+                let master = if two && o.sync { v.osc[1 - i].wrapped } else { None };
+                let st = &mut v.osc[i];
+                if let Some(past) = master {
+                    // 另一个振荡器刚转完一圈：从那一刻起重新读（过了多少个样本，就走了多少相位）
+                    for u in 0..o.unison.voices {
+                        st.phase[u] = past * st.inc[u];
+                    }
+                }
+                st.wrapped = None;
+                let pm = st.fm * other;
+                let (mut sl, mut sr, mut mono) = (0.0f64, 0.0f64, 0.0f64);
+                for u in 0..o.unison.voices {
+                    let ph = st.phase[u];
+                    let (q, gain) = warp_phase(modes[i], st.warp, ph);
+                    let s = table.read(st.level_idx, st.position, q + pm) * gain;
+                    sl += s * st.gain[u].0;
+                    sr += s * st.gain[u].1;
+                    mono += s;
+                    let next = ph + st.inc[u];
+                    if u == 0 && next >= 1.0 {
+                        st.wrapped = Some((next - 1.0) / st.inc[u].max(1e-12));
+                    }
+                    st.phase[u] = next.fract();
+                }
+                v.last[i] = mono / (o.unison.voices as f64).sqrt();
+                let am = if o.am > 0.0 { 1.0 - o.am + o.am * (0.5 + 0.5 * other) } else { 1.0 } * (1.0 - st.ring + st.ring * other * 1.6);
+                l += sl * st.level * st.pan.0 * am;
+                r += sr * st.level * st.pan.1 * am;
+            }
+            if v.sub_level > 0.0 {
+                let ph = v.sub_phase;
+                let s = match sub_wave {
+                    1 => 4.0 * (ph - 0.5).abs() - 1.0,
+                    2 => {
+                        // 方波的两个跳变各抹一下（不然低音上有混叠的毛刺）
+                        let d = v.sub_inc.max(1e-6);
+                        let blep = |t: f64| {
+                            if t < d {
+                                let x = t / d;
+                                2.0 * x - x * x - 1.0
+                            } else if t > 1.0 - d {
+                                let x = (t - 1.0) / d;
+                                x * x + 2.0 * x + 1.0
+                            } else {
+                                0.0
+                            }
+                        };
+                        (if ph < 0.5 { 1.0 } else { -1.0 }) + blep(ph) - blep((ph + 0.5).fract())
+                    }
+                    3 => {
+                        let d = v.sub_inc.max(1e-6);
+                        let blep = if ph < d {
+                            let x = ph / d;
+                            2.0 * x - x * x - 1.0
+                        } else if ph > 1.0 - d {
+                            let x = (ph - 1.0) / d;
+                            x * x + 2.0 * x + 1.0
+                        } else {
+                            0.0
+                        };
+                        2.0 * ph - 1.0 - blep
+                    }
+                    _ => (TAU * ph).sin(),
+                } * v.sub_level;
+                l += s;
+                r += s;
+                v.sub_phase = (ph + v.sub_inc).fract();
+            }
+            if v.noise_level > 0.0 {
+                let mut w = 2.0 * v.rng.next() - 1.0;
+                if pink {
+                    v.pink[0] = 0.997 * v.pink[0] + 0.029 * w;
+                    v.pink[1] = 0.985 * v.pink[1] + 0.032 * w;
+                    v.pink[2] = 0.950 * v.pink[2] + 0.048 * w;
+                    w = (v.pink[0] + v.pink[1] + v.pink[2] + 0.05 * w) * 3.0;
+                }
+                l += w * v.noise_level;
+                r += w * v.noise_level;
+            }
+            if filter != 0 {
+                for (c, x) in [&mut l, &mut r].into_iter().enumerate() {
+                    let mut s = *x * drive;
+                    if drive > 1.001 {
+                        s = s.tanh();
+                    }
+                    let (lp, bp, hp) = v.filt[c][0].tick(s, v.g, v.k);
+                    *x = match filter {
+                        1 => lp,
+                        2 => v.filt[c][1].tick(lp, v.g, v.k.max(1.0)).0,
+                        3 => hp,
+                        4 => v.filt[c][1].tick(hp, v.g, v.k.max(1.0)).2,
+                        5 => bp * v.k.max(0.5),
+                        _ => lp + hp,
+                    };
+                }
+            }
+            let a = v.amp_prev + (v.amp - v.amp_prev) * (j as f64 + 1.0) / n as f64;
+            frame[0] += l * a;
+            frame[1] += r * a;
+        }
+    }
+
+    fn start(&mut self, vi: usize, note: NoteRef, velocity: f64, legato: bool) {
+        let p = &self.loaded.patch;
+        self.order += 1;
+        let order = self.order;
+        let free = self.free_lfo;
+        let v = &mut self.voices[vi];
+        let key = f64::from(note.key);
+        (v.key, v.channel, v.held, v.order, v.velocity, v.target) = (Some(note.key), note.channel, true, order, velocity, key);
+        if legato {
+            // 上一个音刚松开（紧接着的）：包络回到按着的样子
+            for e in &mut v.envs {
+                if e.stage == Stage::Release {
+                    (e.stage, e.t) = e.before;
+                }
+            }
+            return;
+        }
+        // 这个声部还在响（单声部接下一个音、同一个键再按、抢来的）：波形接着走，不从头来——从头来就是一声"滋"
+        let running = v.sounding();
+        if !(p.voice.mono && p.voice.glide > 0.0 && running) {
+            v.pitch = key;
+        }
+        v.random = v.rng.next();
+        for e in &mut v.envs {
+            e.gate(true);
+        }
+        v.lfo_age = 0.0;
+        for (i, l) in p.lfo.iter().enumerate() {
+            v.lfo_phase[i] = if l.retrigger { 0.0 } else { free[i] };
+        }
+        for (i, o) in p.osc.iter().enumerate() {
+            let n = o.unison.voices;
+            for u in 0..n {
+                // 声部在 -1…1 之间匀着排；中间的（一个或两个）算"中间的声部"，别的是散开的
+                let x = if n == 1 { 0.0 } else { 2.0 * u as f64 / (n - 1) as f64 - 1.0 };
+                // 两个声部的时候没有"中间的"：两个都是散开的，各占一半（blend 管不着——不然 blend 写 1 就没声了）
+                let centre = n == 1 || (n > 2 && x.abs() < 1.0 / (n - 1) as f64 + 1e-9);
+                let side = n - if n % 2 == 1 { 1 } else { 2 };
+                let g = if n == 1 {
+                    1.0
+                } else if n == 2 {
+                    std::f64::consts::FRAC_1_SQRT_2
+                } else if centre {
+                    (1.0 - o.unison.blend).sqrt() / if n % 2 == 1 { 1.0 } else { std::f64::consts::SQRT_2 }
+                } else {
+                    o.unison.blend.sqrt() / (side.max(1) as f64).sqrt()
+                };
+                // 散得不匀一点（正中的不动）：完全匀的话拍频是规则的
+                let jitter = if centre { 0.0 } else { o.unison.jitter * (v.rng.next() - 0.5) };
+                v.osc[i].offset[u] = x.signum() * x.abs().powf(1.3) + jitter;
+                let pan = (x * o.unison.spread).clamp(-1.0, 1.0);
+                v.osc[i].gain[u] =
+                    (g * ((1.0 - pan) * PI / 4.0).sin() * std::f64::consts::SQRT_2, g * ((1.0 + pan) * PI / 4.0).sin() * std::f64::consts::SQRT_2);
+                if !running {
+                    v.osc[i].phase[u] = (o.phase + o.random_phase * v.rng.next()).fract();
+                }
+            }
+        }
+        if !running {
+            v.sub_phase = 0.0;
+            v.filt = [[Svf::default(); 2]; 2];
+            v.amp = 0.0;
+            v.amp_prev = 0.0;
+            v.last = [0.0; 2];
+        }
+    }
+}
+
+impl Playable for YinseSynth {
+    fn prepare(&mut self, spec: &ProcessSpec) {
+        self.sr = spec.sample_rate;
+        let n = Self::polyphony(self.loaded);
+        self.voices = (0..n).map(|i| self.new_voice(self.seed.wrapping_mul(i as u64 + 1) ^ 0xD1B5_4A32_D192_ED03)).collect();
+    }
+
+    fn set_tempo(&mut self, bpm: f64) {
+        if bpm > 0.0 {
+            self.bpm = bpm;
+        }
+    }
+
+    fn note_on(&mut self, note: NoteRef, velocity: f32, accent: bool) {
+        let velocity = (f64::from(velocity) * if accent { 1.2 } else { 1.0 }).clamp(0.0, 1.0);
+        let p = &self.loaded.patch;
+        if p.voice.mono {
+            // 连着的：上一个音还按着，或者刚松开（一个音紧接一个音写的谱，松开和按下在同一刻）
+            let legato = p.voice.legato && self.voices[0].sounding() && (self.voices[0].held || self.voices[0].since_off < 0.012);
+            self.start(0, note, velocity, legato);
+            return;
+        }
+        // 同一个键还在响：就地重新起；不然找空的，没有空的抢最早松开（或最早起）的
+        let same = self.voices.iter().position(|v| v.key == Some(note.key) && v.channel == note.channel && v.sounding());
+        let free = self.voices.iter().position(|v| !v.sounding());
+        let oldest = || (0..self.voices.len()).min_by_key(|&i| (self.voices[i].held, self.voices[i].order)).unwrap_or(0);
+        let vi = same.or(free).unwrap_or_else(oldest);
+        self.start(vi, note, velocity, false);
+    }
+
+    fn note_off(&mut self, note: NoteRef, _velocity: f32) {
+        for v in &mut self.voices {
+            if v.held && v.key == Some(note.key) && v.channel == note.channel {
+                v.held = false;
+                v.since_off = 0.0;
+                for e in &mut v.envs {
+                    if e.stage != Stage::Idle {
+                        e.gate(false);
+                    }
+                }
+            }
+        }
+    }
+
+    fn midi(&mut self, message: MidiMessage) {
+        match message {
+            MidiMessage::PitchBend { channel, value } => self.bend[usize::from(channel.min(15))] = f64::from(value) / 8192.0 * BEND_RANGE,
+            MidiMessage::ControlChange { controller: 1, value, .. } => self.wheel = f64::from(value) / 127.0,
+            _ => {}
+        }
+    }
+
+    fn set_param(&mut self, name: &str, value: f64) {
+        let loaded = self.loaded;
+        if let Some((slot, lo, hi)) = self.params.slot(loaded, name) {
+            *slot = value.clamp(lo, hi);
+        }
+    }
+
+    fn process(&mut self, buffer: &mut AudioBuffer<f32>) {
+        let frames = buffer.num_frames();
+        let gain = 10f64.powf((self.loaded.patch.level_db + self.params.level_db) / 20.0) * 0.35;
+        let mut over = vec![[0.0f64; 2]; frames * 2];
+        // 不重新起的 LFO 一直走着
+        let dt = frames as f64 / self.sr;
+        let mut at = 0;
+        while at < over.len() {
+            let n = CONTROL.min(over.len() - at);
+            for vi in 0..self.voices.len() {
+                if !self.voices[vi].sounding() {
+                    continue;
+                }
+                self.control(vi);
+                self.render_voice(vi, &mut over[at..at + n]);
+            }
+            at += n;
+        }
+        for (i, l) in self.loaded.patch.lfo.iter().enumerate() {
+            let rate = l.beats.filter(|b| *b > 0.0).map_or(l.rate, |b| self.bpm / 60.0 / b);
+            self.free_lfo[i] = (self.free_lfo[i] + rate * dt).fract();
+        }
+        // 降回原来的采样率：半带低通，隔一个取一个
+        for f in 0..frames {
+            let mut out = [0.0f64; 2];
+            for k in 0..2 {
+                let s = over[2 * f + k];
+                self.hist_at = (self.hist_at + 1) & 63;
+                self.hist[0][self.hist_at] = s[0];
+                self.hist[1][self.hist_at] = s[1];
+                if k == 1 {
+                    for (c, o) in out.iter_mut().enumerate() {
+                        let h = &self.hist[c];
+                        *o = self.fir.iter().enumerate().map(|(t, w)| w * h[(self.hist_at + 64 - t) & 63]).sum();
+                    }
+                }
+            }
+            for (c, o) in out.iter().enumerate().take(buffer.num_channels()) {
+                buffer.channel_mut(c)[f] = (o * gain) as f32;
+            }
+        }
+    }
+}
+
+// —— 层：几个模式叠成一件乐器 ——
+//
+// 文件里写 `"layers": [ { "base": …, … }, … ]`（最多四层）：每层是一个完整的模式（照 `base`，或者整个写出来），
+// 弹同一个音，声音加在一起——"或"。每层另外可以写：`gain_db`、`transpose`（半音）、`keys: [低, 高]`（只在这个音区响）、
+// `velocities: [轻, 重]`（只在这个力度范围响）。宏按名字跨层共用：一个名字同时动所有有这个宏的层。
+// 不写 `layers` 的文件就是一层。
+
+pub const MAX_LAYERS: usize = 4;
+
+pub struct Layer {
+    pub loaded: Loaded,
+    pub gain_db: f64,
+    pub transpose: i32,
+    pub keys: (u8, u8),
+    pub velocities: (f64, f64),
+}
+
+/// 一件乐器：一层或几层。
+pub struct Instrument {
+    pub name: String,
+    pub description: String,
+    pub range: Option<(u8, u8)>,
+    pub layers: Vec<Layer>,
+    pub path: PathBuf,
+    deps: Vec<(PathBuf, String)>,
+}
+
+impl Instrument {
+    pub fn polyphony(&self) -> usize {
+        self.layers.iter().map(|l| YinseSynth::polyphony(&l.loaded)).max().unwrap_or(1)
+    }
+
+    /// 各层的宏的名字（同名的只算一次）。
+    pub fn macro_names(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for m in self.layers.iter().flat_map(|l| &l.loaded.patch.macros).filter(|m| !m.name.is_empty()) {
+            if !out.contains(&m.name.as_str()) {
+                out.push(&m.name);
+            }
+        }
+        out
+    }
+
+    /// 一句话：几层、几个振荡器、几张表。
+    pub fn summary(&self) -> String {
+        let p = |f: fn(&SynthPatch) -> usize| self.layers.iter().map(|l| f(&l.loaded.patch)).sum::<usize>();
+        format!(
+            "{}{} oscillator(s), {} table(s), {} LFO(s), {} modulation(s)",
+            if self.layers.len() > 1 { format!("{} layers, ", self.layers.len()) } else { String::new() },
+            p(|x| x.osc.len()),
+            p(|x| x.tables.len()),
+            p(|x| x.lfo.len()),
+            p(|x| x.mods.len())
+        )
+    }
+}
+
+fn instrument_from(mut doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>) -> Result<Instrument, String> {
+    let origin = path.display().to_string();
+    let whole = (0u8, 127u8);
+    let Some(list) = doc.get_mut("layers").map(Value::take) else {
+        let loaded = build(doc, path, deps)?;
+        let p = &loaded.patch;
+        return Ok(Instrument {
+            name: p.name.clone(),
+            description: p.description.clone(),
+            range: p.range,
+            path: path.to_path_buf(),
+            deps: loaded.deps.clone(),
+            layers: vec![Layer { loaded, gain_db: 0.0, transpose: 0, keys: whole, velocities: (0.0, 1.0) }],
+        });
+    };
+    let list = list
+        .as_array()
+        .cloned()
+        .filter(|l| (1..=MAX_LAYERS).contains(&l.len()))
+        .ok_or_else(|| format!("'{origin}': `layers` is a list of one to {MAX_LAYERS} layers"))?;
+    if doc.get("osc").is_some() || doc.get("tables").is_some() {
+        return Err(format!("'{origin}': an instrument with `layers` keeps its oscillators and tables inside the layers"));
+    }
+    if doc["format"] != FORMAT {
+        return Err(format!("'{origin}' is not a yinse synth (format {FORMAT})"));
+    }
+    let name = doc["name"].as_str().ok_or_else(|| format!("'{origin}': needs a name"))?.to_string();
+    let pair = |v: &Value| -> Option<(f64, f64)> { Some((v.get(0)?.as_f64()?, v.get(1)?.as_f64()?)) };
+    // 整件的音量（`level_db`）加在每一层上
+    let overall = doc["level_db"].as_f64().unwrap_or(0.0);
+    let mut layers = Vec::new();
+    for (i, mut layer) in list.into_iter().enumerate() {
+        let o = layer.as_object_mut().ok_or_else(|| format!("'{origin}': layers[{i}] must be an object"))?;
+        let take = |o: &mut serde_json::Map<String, Value>, k: &str| o.remove(k).unwrap_or(Value::Null);
+        let (gain, transpose, keys, vels) = (take(o, "gain_db"), take(o, "transpose"), take(o, "keys"), take(o, "velocities"));
+        let bad = |what: &str| format!("'{origin}': layers[{i}].{what}");
+        let keys = match &keys {
+            Value::Null => whole,
+            v => pair(v)
+                .filter(|(a, b)| a <= b && *b <= 127.0 && *a >= 0.0)
+                .map(|(a, b)| (a as u8, b as u8))
+                .ok_or_else(|| bad("keys: [lowest, highest] MIDI keys"))?,
+        };
+        let velocities = match &vels {
+            Value::Null => (0.0, 1.0),
+            v => pair(v).filter(|(a, b)| a <= b && *b <= 1.0 && *a >= 0.0).ok_or_else(|| bad("velocities: [softest, hardest] between 0 and 1"))?,
+        };
+        o.entry("format").or_insert_with(|| Value::String(FORMAT.into()));
+        o.entry("name").or_insert_with(|| Value::String(format!("{name} #{}", i + 1)));
+        let mut own = Vec::new();
+        let merged = document_value(layer, path, &mut own, 0).map_err(|e| format!("layers[{i}]: {e}"))?;
+        let loaded = build(merged, path, own).map_err(|e| format!("layers[{i}]: {e}"))?;
+        deps.extend(loaded.deps.iter().cloned());
+        layers.push(Layer {
+            loaded,
+            gain_db: (gain.as_f64().unwrap_or(0.0) + overall).clamp(-60.0, 24.0),
+            transpose: transpose.as_i64().unwrap_or(0).clamp(-48, 48) as i32,
+            keys,
+            velocities,
+        });
+    }
+    Ok(Instrument {
+        name,
+        description: doc["description"].as_str().unwrap_or("").to_string(),
+        range: doc.get("range").and_then(pair).map(|(a, b)| (a.clamp(0.0, 127.0) as u8, b.clamp(0.0, 127.0) as u8)),
+        layers,
+        path: path.to_path_buf(),
+        deps,
+    })
+}
+
+/// 整件乐器的参数：每层一份。名字前面写 `2.` 只管第二层（`"2.cutoff"`、`"2.table1"`）；不写就是所有有这个参数的层
+///（`table1` / `table2` 不写是第一层）。
+#[derive(Clone, Copy)]
+pub struct Params {
+    pub layers: [SynthParams; MAX_LAYERS],
+}
+
+/// 一个参数名管哪几层、在层里叫什么。
+fn layers_of(count: usize, name: &str) -> (std::ops::Range<usize>, &str) {
+    if let Some((n, rest)) = name.split_once('.') {
+        if let Some(i) = n.parse::<usize>().ok().filter(|i| (1..=count).contains(i)) {
+            return (i - 1..i, rest);
+        }
+    }
+    if name == "table1" || name == "table2" {
+        return (0..1, name);
+    }
+    (0..count, name)
+}
+
+impl Params {
+    pub fn of(inst: &Instrument) -> Self {
+        let mut layers = [SynthParams::of(&inst.layers[0].loaded); MAX_LAYERS];
+        for (i, l) in inst.layers.iter().enumerate() {
+            layers[i] = SynthParams::of(&l.loaded);
+        }
+        Self { layers }
+    }
+
+    pub fn apply(&mut self, inst: &Instrument, params: &muser_core::InstrumentParams) -> Result<(), String> {
+        for (k, v) in params.iter().filter(|(k, _)| !k.starts_with('@')) {
+            let (which, name) = layers_of(inst.layers.len(), k);
+            let mut one = muser_core::InstrumentParams::new();
+            one.insert(name.to_string(), v.clone());
+            let mut hit = false;
+            for i in which {
+                let loaded = &inst.layers[i].loaded;
+                if name == "table1" || name == "table2" || self.layers[i].slot(loaded, name).is_some() {
+                    self.layers[i].apply(loaded, &one).map_err(|e| e.replace(&format!("'{name}'"), &format!("'{k}'")))?;
+                    hit = true;
+                }
+            }
+            if !hit {
+                let mut names: Vec<String> = PARAMS.iter().map(|p| p.0.to_string()).chain(["table1".to_string(), "table2".to_string()]).collect();
+                names.extend(inst.macro_names().iter().map(|m| (*m).to_string()));
+                return Err(format!(
+                    "unknown parameter '{k}' (this instrument takes: {}{})",
+                    names.join(", "),
+                    if inst.layers.len() > 1 { "; `2.<name>` for one layer only" } else { "" }
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// 一个参数现在的值和范围（几层都有的取头一层的）。
+    pub fn value(&self, inst: &Instrument, name: &str) -> Option<(f64, f64, f64)> {
+        let (which, short) = layers_of(inst.layers.len(), name);
+        let mut copy = *self;
+        which.into_iter().find_map(|i| copy.layers[i].slot(&inst.layers[i].loaded, short).map(|(v, lo, hi)| (*v, lo, hi)))
+    }
+}
+
+/// 演奏一件乐器：每层一台 [`YinseSynth`]，声音加在一起。
+pub struct Layered {
+    inst: &'static Instrument,
+    synths: Vec<YinseSynth>,
+    gains: Vec<f32>,
+    scratch: AudioBuffer<f32>,
+}
+
+impl Layered {
+    pub fn new(inst: &'static Instrument, params: Params) -> Self {
+        let synths = inst.layers.iter().enumerate().map(|(i, l)| YinseSynth::new(&l.loaded, params.layers[i])).collect();
+        let gains = inst.layers.iter().map(|l| 10f32.powf(l.gain_db as f32 / 20.0)).collect();
+        Self { inst, synths, gains, scratch: AudioBuffer::new(2, 1) }
+    }
+
+    /// 这个音在第 i 层弹哪个键（不在这一层的音区里就不弹）。
+    fn key_in(&self, i: usize, note: NoteRef) -> Option<NoteRef> {
+        let l = &self.inst.layers[i];
+        (l.keys.0..=l.keys.1).contains(&note.key).then(|| NoteRef { key: (i32::from(note.key) + l.transpose).clamp(0, 127) as u8, ..note })
+    }
+}
+
+impl Playable for Layered {
+    fn prepare(&mut self, spec: &ProcessSpec) {
+        self.synths.iter_mut().for_each(|s| s.prepare(spec));
+        self.scratch = AudioBuffer::new(2, spec.max_block_size.max(1));
+    }
+
+    fn set_tempo(&mut self, bpm: f64) {
+        self.synths.iter_mut().for_each(|s| s.set_tempo(bpm));
+    }
+
+    fn note_on(&mut self, note: NoteRef, velocity: f32, accent: bool) {
+        for i in 0..self.synths.len() {
+            let (lo, hi) = self.inst.layers[i].velocities;
+            if let Some(n) = self.key_in(i, note).filter(|_| (lo..=hi).contains(&f64::from(velocity))) {
+                self.synths[i].note_on(n, velocity, accent);
+            }
+        }
+    }
+
+    fn note_off(&mut self, note: NoteRef, velocity: f32) {
+        for i in 0..self.synths.len() {
+            if let Some(n) = self.key_in(i, note) {
+                self.synths[i].note_off(n, velocity);
+            }
+        }
+    }
+
+    fn midi(&mut self, message: MidiMessage) {
+        self.synths.iter_mut().for_each(|s| s.midi(message));
+    }
+
+    fn set_param(&mut self, name: &str, value: f64) {
+        let (which, short) = layers_of(self.synths.len(), name);
+        for i in which {
+            self.synths[i].set_param(short, value);
+        }
+    }
+
+    fn process(&mut self, buffer: &mut AudioBuffer<f32>) {
+        let frames = buffer.num_frames();
+        self.synths[0].process(buffer);
+        if self.gains[0] != 1.0 {
+            for c in 0..buffer.num_channels().min(2) {
+                buffer.channel_mut(c).iter_mut().for_each(|v| *v *= self.gains[0]);
+            }
+        }
+        if self.synths.len() == 1 {
+            return;
+        }
+        if self.scratch.num_frames() != frames {
+            self.scratch = AudioBuffer::new(2, frames);
+        }
+        for i in 1..self.synths.len() {
+            self.synths[i].process(&mut self.scratch);
+            for c in 0..buffer.num_channels().min(2) {
+                for (o, v) in buffer.channel_mut(c).iter_mut().zip(self.scratch.channel(c)) {
+                    *o += v * self.gains[i];
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const PATCH: &str = r#"{ "format": "muser-yinse-synth", "version": 1, "name": "test",
+      "tables": { "a": { "frames": ["sine", "saw"], "spread": 8 }, "b": "square" },
+      "osc": [ { "table": "a", "level": 0.8, "position": 0.2, "unison": { "voices": 5, "detune": 0.2 }, "warp": { "mode": "sync", "amount": 0.1 } },
+               { "table": "b", "level": 0.3, "octave": -1 } ],
+      "sub": { "level": 0.3 }, "filter": { "model": "lp24", "cutoff": 800, "resonance": 0.3, "keytrack": 0.5 },
+      "env": { "amp": { "attack": 0.005, "decay": 0.3, "sustain": 0.6, "release": 0.1 }, "env2": { "decay": 0.2, "sustain": 0 } },
+      "lfo": [ { "shape": [[0, 0], [0.25, 1], [1, 0]], "beats": 1 } ],
+      "mod": [ { "source": "env2", "target": "filter.cutoff", "amount": 3 }, { "source": "lfo1", "target": "osc1.position", "amount": 0.5 }, { "source": "wob", "target": "osc1.warp", "amount": 0.5 } ],
+      "macros": [ { "name": "wob", "value": 0.2 } ] }"#;
+
+    fn play(loaded: &'static Loaded, keys: &[u8], seconds: f64) -> Vec<[f32; 2]> {
+        let mut w = YinseSynth::new(loaded, SynthParams::of(loaded));
+        w.prepare(&ProcessSpec { sample_rate: 48_000.0, max_block_size: 480, num_channels: 2 });
+        for k in keys {
+            w.note_on(NoteRef { channel: 0, key: *k, id: None }, 0.8, false);
+        }
+        let mut out = Vec::new();
+        let blocks = (seconds * 100.0) as usize;
+        for b in 0..blocks {
+            if b == blocks / 2 {
+                for k in keys {
+                    w.note_off(NoteRef { channel: 0, key: *k, id: None }, 0.0);
+                }
+            }
+            let mut buf = AudioBuffer::<f32>::new(2, 480);
+            w.process(&mut buf);
+            out.extend((0..480).map(|i| [buf.channel(0)[i], buf.channel(1)[i]]));
+        }
+        out
+    }
+
+    #[test]
+    fn plays_a_patch_and_falls_silent() {
+        let inst: &'static Instrument = Box::leak(Box::new(parse(PATCH, Path::new("/tmp/test.yinse.json")).unwrap()));
+        let loaded = &inst.layers[0].loaded;
+        assert_eq!((loaded.tables.len(), loaded.tables[0].table.num_frames(), loaded.mods.len()), (2, 8, 3));
+        let y = play(loaded, &[48, 55], 1.0);
+        assert!(y.iter().all(|s| s[0].is_finite() && s[1].is_finite()));
+        let rms = |s: &[[f32; 2]]| (s.iter().map(|v| f64::from(v[0]).powi(2)).sum::<f64>() / s.len() as f64).sqrt();
+        assert!(rms(&y[2400..20_000]) > 0.01, "sounds while the keys are down");
+        assert!(rms(&y[40_000..]) < 1e-4, "silent after the release");
+        // 齐奏散开了：左右不一样
+        assert!(y[4800..9600].iter().any(|s| (s[0] - s[1]).abs() > 1e-3));
+    }
+
+    /// 一个 16 位单声道的 wav：`frames` 帧，每帧 `len` 个样本，第 k 帧是第 k+1 个泛音的正弦，幅度 `amp`。
+    fn wav(path: &Path, frames: usize, len: usize, amp: f64) {
+        let pcm: Vec<u8> = (0..frames * len)
+            .flat_map(|i| ((amp * (TAU * (i / len + 1) as f64 * (i % len) as f64 / len as f64).sin() * 32767.0) as i16).to_le_bytes())
+            .collect();
+        let mut out = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36 + pcm.len() as u32).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        for v in [16u32, 0x0001_0001, 48_000, 96_000, 0x0010_0002] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
+        out.extend_from_slice(&pcm);
+        std::fs::write(path, out).unwrap();
+    }
+
+    /// 用户的乐器：照库里的一个模式（base），换上自己的 wav，改一个宏的初始值和一样参数；工程里再换一张表。
+    #[test]
+    fn a_base_another_wavetable_and_a_swap_in_the_project() {
+        let dir = std::env::temp_dir().join(format!("muser-synth-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("mine")).unwrap();
+        std::fs::write(dir.join("base.yinse.json"), PATCH.replace("\"name\": \"test\"", "\"name\": \"test\", \"description\": \"the library's\"")).unwrap();
+        wav(&dir.join("mine/mine.wav"), 3, 2048, 0.9);
+        wav(&dir.join("quiet.wav"), 2, 600, 0.05);
+        std::fs::write(dir.join("quiet.json"), "{}").unwrap();
+        let mine = format!(
+            r#"{{ "format": "muser-yinse-synth", "name": "mine", "base": "yinse:{}", "tables": {{ "a": {{ "wav": "mine.wav" }} }},
+                 "osc": [ {{ "position": 0.5 }} ], "filter": {{ "cutoff": 1200 }}, "macros": {{ "wob": 0.7 }} }}"#,
+            dir.join("base.yinse.json").display()
+        );
+        std::fs::write(dir.join("mine/mine.yinse.json"), &mine).unwrap();
+        let inst = load(&dir.join("mine/mine.yinse.json").display().to_string()).unwrap();
+        let loaded = &inst.layers[0].loaded;
+        let p = &loaded.patch;
+        // 自己写的几样换了，别的还是 base 的
+        assert_eq!((p.name.as_str(), p.description.as_str(), p.osc.len(), p.osc[0].position, p.osc[0].unison.voices), ("mine", "", 2, 0.5, 5));
+        assert_eq!((p.filter.cutoff, p.filter.model.as_str(), p.macros[0].value, p.mods.len()), (1200.0, "lp24", 0.7, 3));
+        assert_eq!((loaded.tables[0].table.num_frames(), loaded.tables[0].path.as_deref()), (3, Some(dir.join("mine/mine.wav").as_path())));
+        // 它依赖的文件：自己、base、wav（和 wav 旁边的 meta）
+        assert!(loaded.deps.iter().any(|d| d.0.ends_with("base.yinse.json")) && loaded.deps.iter().any(|d| d.0.ends_with("mine.wav")));
+        // 工程里换表：一张很轻、每帧 600 个样本的表（meta 里没写帧长，默认 2048 就不够一帧——要给对）
+        let mut params = SynthParams::of(loaded);
+        let swap =
+            |file: &str| serde_json::from_value::<muser_core::InstrumentParams>(serde_json::json!({ "table1": dir.join(file).display().to_string() })).unwrap();
+        assert!(params.apply(loaded, &swap("quiet.wav")).unwrap_err().contains("shorter than one frame"));
+        std::fs::write(dir.join("meta.json"), r#"{ "frame": 600 }"#).unwrap();
+        params.apply(loaded, &swap("quiet.wav")).unwrap();
+        assert_eq!(params.tables[0].unwrap().table.num_frames(), 2);
+        // 响度对齐：幅度 0.9 的表和 0.05 的表读出来一样响
+        let rms = |t: &TableData| ((0..512).map(|i| t.table.read(0, 0.0, i as f64 / 512.0).powi(2)).sum::<f64>() / 512.0).sqrt();
+        assert!((rms(loaded.tables[0]) - rms(params.tables[0].unwrap())).abs() < 0.01 && (rms(loaded.tables[0]) - 0.5).abs() < 0.01);
+        assert!(params
+            .apply(loaded, &serde_json::from_value(serde_json::json!({ "table1": "yinse:synth/x/y" })).unwrap())
+            .unwrap_err()
+            .contains("not a wavetable"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 齐奏不管几个声部、blend 写多少，都得有声音，而且差不多一样响（两个声部、blend 1 的时候曾经是没声的）。
+    #[test]
+    fn unison_of_any_size_sounds() {
+        let rms = |voices: usize, blend: f64| {
+            let text = format!(
+                r#"{{ "format": "muser-yinse-synth", "name": "u", "tables": {{ "a": "saw" }},
+                     "osc": [ {{ "table": "a", "level": 0.8, "unison": {{ "voices": {voices}, "detune": 0.15, "blend": {blend} }} }} ] }}"#
+            );
+            let inst: &'static Instrument = Box::leak(Box::new(parse(&text, Path::new("/tmp/u.yinse.json")).unwrap()));
+            let loaded = &inst.layers[0].loaded;
+            let y = play(loaded, &[57], 1.0);
+            (y[4800..20_000].iter().map(|v| f64::from(v[0]).powi(2) + f64::from(v[1]).powi(2)).sum::<f64>() / 15_200.0).sqrt()
+        };
+        let one = rms(1, 0.75);
+        for (voices, blend) in [(2, 1.0), (2, 0.0), (3, 1.0), (3, 0.0), (4, 1.0), (4, 0.0), (7, 0.8), (16, 0.5)] {
+            let r = rms(voices, blend);
+            assert!(r > 0.5 * one && r < 2.0 * one, "{voices} voices, blend {blend}: {r} against {one} for one voice");
+        }
+    }
+
+    /// 几层叠成一件：各层按自己的音区、移调响；宏按名字跨层共用；`2.` 只管第二层。
+    #[test]
+    fn layers_sound_together() {
+        let layer = |table: &str, more: &str| {
+            format!(
+                r#"{{ "tables": {{ "a": "{table}" }}, "osc": [ {{ "table": "a", "level": 0.8 }} ], "macros": [ {{ "name": "open", "value": 0 }} ],
+            "filter": {{ "model": "lp12", "cutoff": 400 }}, "mod": [ {{ "source": "open", "target": "filter.cutoff", "amount": 4 }} ]{more} }}"#
+            )
+        };
+        let text = format!(
+            r#"{{ "format": "muser-yinse-synth", "name": "stack", "description": "two layers", "range": [36, 84],
+                 "layers": [ {}, {} ] }}"#,
+            layer("saw", ""),
+            layer("square", r#", "transpose": 12, "gain_db": -6, "keys": [0, 59]"#)
+        );
+        let inst: &'static Instrument = Box::leak(Box::new(parse(&text, Path::new("/tmp/stack.yinse.json")).unwrap()));
+        assert_eq!((inst.layers.len(), inst.name.as_str(), inst.range, inst.macro_names()), (2, "stack", Some((36, 84)), vec!["open"]));
+        assert_eq!((inst.layers[1].transpose, inst.layers[1].keys, inst.layers[1].loaded.patch.name.as_str()), (12, (0, 59), "stack #2"));
+        let run = |key: u8, params: serde_json::Value| -> f64 {
+            let mut p = Params::of(inst);
+            p.apply(inst, &serde_json::from_value(params).unwrap()).unwrap();
+            let mut w = Layered::new(inst, p);
+            w.prepare(&ProcessSpec { sample_rate: 48_000.0, max_block_size: 480, num_channels: 2 });
+            w.note_on(NoteRef { channel: 0, key, id: None }, 0.8, false);
+            let mut sum = 0.0;
+            for _ in 0..40 {
+                let mut buf = AudioBuffer::<f32>::new(2, 480);
+                w.process(&mut buf);
+                sum += buf.channel(0).iter().map(|v| f64::from(*v).powi(2)).sum::<f64>();
+            }
+            (sum / 19_200.0).sqrt()
+        };
+        let (low, high) = (run(48, json!({})), run(72, json!({})));
+        // 低音区两层都响，高音区只有第一层（同一个滤波器下，音越高越轻；这里只要"两层的比一层的响"在低音上成立）
+        let low_first_only = run(48, json!({ "2.level_db": -24 }));
+        assert!(low > 1.08 * low_first_only, "the second layer adds to the first below its top key ({low} against {low_first_only})");
+        assert!(high > 0.0);
+        // 宏一个名字动两层；`2.open` 只动第二层
+        let (both, second) = (run(48, json!({ "open": 1 })), run(48, json!({ "2.open": 1 })));
+        assert!(both > second && second > low, "{both} > {second} > {low}");
+        let mut p = Params::of(inst);
+        assert!(p.apply(inst, &serde_json::from_value(json!({ "nothing": 1 })).unwrap()).unwrap_err().contains("`2.<name>` for one layer only"));
+        assert_eq!(p.value(inst, "2.cutoff"), Some((1.0, 0.05, 8.0)));
+        // 写错的
+        let bad = |from: &str, to: &str| parse(&text.replace(from, to), Path::new("/tmp/stack.yinse.json")).err().unwrap_or_default();
+        assert!(bad(r#""keys": [0, 59]"#, r#""keys": [70, 59]"#).contains("layers[1].keys"));
+        assert!(bad(r#""layers": ["#, r#""osc": [], "layers": ["#).contains("inside the layers"));
+    }
+
+    /// 一个音紧接一个音（松开和按下在同一刻）：波形接着走，接缝上没有一声"滋"。单声部连奏的、单声部不连奏的、多声部同一个键再按，都一样。
+    #[test]
+    fn no_click_where_notes_join() {
+        for voice in [r#""voice": { "mono": true, "legato": true, "glide": 0.05 }"#, r#""voice": { "mono": true }"#, r#""voice": { "polyphony": 4 }"#] {
+            let text = format!(
+                r#"{{ "format": "muser-yinse-synth", "name": "j", "tables": {{ "a": "saw" }}, "osc": [ {{ "table": "a", "level": 0.8 }} ],
+                     "filter": {{ "model": "lp24", "cutoff": 400 }}, "env": {{ "amp": {{ "attack": 0.005, "decay": 0.1, "sustain": 0.9, "release": 0.1 }} }}, {voice} }}"#
+            );
+            let inst: &'static Instrument = Box::leak(Box::new(parse(&text, Path::new("/tmp/j.yinse.json")).unwrap()));
+            let mut w = YinseSynth::new(&inst.layers[0].loaded, SynthParams::of(&inst.layers[0].loaded));
+            w.prepare(&ProcessSpec { sample_rate: 48_000.0, max_block_size: 480, num_channels: 2 });
+            let mut out = Vec::new();
+            let same = voice.contains("polyphony");
+            for b in 0..60 {
+                if b == 0 {
+                    w.note_on(NoteRef { channel: 0, key: 40, id: None }, 0.8, false);
+                }
+                if b == 30 {
+                    w.note_off(NoteRef { channel: 0, key: 40, id: None }, 0.0);
+                    w.note_on(NoteRef { channel: 0, key: if same { 40 } else { 43 }, id: None }, 0.8, false);
+                }
+                let mut buf = AudioBuffer::<f32>::new(2, 480);
+                w.process(&mut buf);
+                out.extend_from_slice(buf.channel(0));
+            }
+            // 最大的一步（相邻两个样本差多少）：接缝前后和别处一样大
+            let step = |y: &[f32]| y.windows(2).map(|p| (p[1] - p[0]).abs()).fold(0.0f32, f32::max);
+            let (usual, join) = (step(&out[4800..14_000]), step(&out[14_300..14_700]));
+            assert!(join < 1.5 * usual, "{voice}: a jump of {join} where the notes join, {usual} elsewhere");
+        }
+    }
+
+    /// 环形调制和振荡器同步：出来的是另一种声音，而且同步以后音高跟着另一个振荡器。
+    #[test]
+    fn ring_and_oscillator_sync() {
+        let patch = |extra: &str| {
+            let text = format!(
+                r#"{{ "format": "muser-yinse-synth", "name": "r", "tables": {{ "a": "sine" }},
+                     "osc": [ {{ "table": "a", "level": 0.8, "random_phase": 0, "semi": 7{extra} }}, {{ "table": "a", "level": 0.0, "random_phase": 0 }} ] }}"#
+            );
+            let inst: &'static Instrument = Box::leak(Box::new(parse(&text, Path::new("/tmp/r.yinse.json")).unwrap()));
+            play(&inst.layers[0].loaded, &[57], 0.6)
+        };
+        // 一秒里过几次零（往上）：大致就是听到的最低的那个频率
+        let crossings = |y: &[[f32; 2]]| y[4800..14_400].windows(2).filter(|w| w[0][0] <= 0.0 && w[1][0] > 0.0).count() as f64 / 0.2;
+        let (plain, ring, sync) = (patch(""), patch(r#", "ring": 1.0"#), patch(r#", "sync": true"#));
+        // 原样：A3 上五度 = 329.6 Hz
+        assert!((crossings(&plain) - 329.6).abs() < 12.0, "{}", crossings(&plain));
+        // 同步到 220 Hz 的那个：每 1/220 秒从头来一遍，周期是 220 Hz
+        let period = (48_000.0f64 / 220.0).round() as usize;
+        let repeats = |y: &[[f32; 2]]| y[9600..14_400].iter().zip(&y[9600 + period..]).map(|(a, b)| f64::from((a[0] - b[0]).abs())).sum::<f64>() / 4800.0;
+        assert!(repeats(&sync) < 0.25 * repeats(&plain), "synced: repeats every 1/220 s ({} against {})", repeats(&sync), repeats(&plain));
+        // 环形调制：和原样不是一个波形，也有声音
+        let diff = plain.iter().zip(&ring).map(|(a, b)| f64::from((a[0] - b[0]).abs())).sum::<f64>() / plain.len() as f64;
+        assert!(diff > 0.01 && ring.iter().any(|v| v[0].abs() > 0.02));
+    }
+
+    #[test]
+    fn rejects_what_it_does_not_know() {
+        let bad = |from: &str, to: &str| parse(&PATCH.replace(from, to), Path::new("/tmp/x.yinse.json")).err().unwrap_or_default();
+        assert!(bad("\"table\": \"a\"", "\"table\": \"zz\"").contains("is not in `tables`"));
+        assert!(bad("\"sync\"", "\"twist\"").contains("warp.mode"));
+        assert!(bad("\"lp24\"", "\"lp48\"").contains("filter.model"));
+        assert!(bad("\"source\": \"wob\"", "\"source\": \"nobody\"").contains("mod[2].source"));
+        assert!(bad("\"target\": \"filter.cutoff\"", "\"target\": \"filter.color\"").contains("mod[0].target"));
+        assert!(bad("\"muser-yinse-synth\"", "\"muser-yinse-held\"").contains("not a yinse synth"));
+    }
+
+    #[test]
+    fn frames_and_warps() {
+        let saw = crate::wavetable_make::frame(&serde_json::json!("saw")).unwrap();
+        assert!(saw.len() == crate::wavetable_make::FRAME && saw.iter().fold(0.0f32, |m, v| m.max(v.abs())) > 0.99);
+        let tri = crate::wavetable_make::frame(&serde_json::json!({ "points": [[0, -1], [0.5, 1], [1, -1]] })).unwrap();
+        assert!((tri[crate::wavetable_make::FRAME / 2] - 1.0).abs() < 1e-3 && (tri[0] + 1.0).abs() < 1e-3);
+        let h = crate::wavetable_make::frame(&serde_json::json!({ "harmonics": [1, 0, 0.5] })).unwrap();
+        assert!(h.iter().all(|v| v.abs() <= 1.0001));
+        for mode in 1..=6u8 {
+            for i in 0..100 {
+                let (q, g) = warp_phase(mode, 0.7, i as f64 / 100.0);
+                assert!((0.0..=1.0).contains(&q) && (0.0..=1.0).contains(&g), "mode {mode}");
+            }
+        }
+        assert_eq!(warp_phase(0, 0.7, 0.3), (0.3, 1.0));
+        let shape = Shape::Points(vec![[0.0, 0.0], [0.5, 1.0], [1.0, 0.0]]);
+        assert!((lfo_value(&shape, 0.25) - 0.5).abs() < 1e-9 && (lfo_value(&Shape::Name("saw_up".into()), 0.3) - 0.3).abs() < 1e-9);
+    }
+}

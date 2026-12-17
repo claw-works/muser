@@ -1754,16 +1754,24 @@ pub struct LibraryEntry {
     pub path: PathBuf,
 }
 
-/// 本机的 yinse 音色库（`muser yinse install` 装到这里）：[`crate::profile::config_dir`] 下的 `yinse`。
+/// 本机的音色库：`muser yinse install` 装到这里，自己做的音色也存在这里。`$MUSER_HOME/yinse`（默认 `~/.local/share/muser/yinse`）。
 pub fn user_library() -> PathBuf {
+    crate::profile::muser_home().join("yinse")
+}
+
+/// 0.10 以前本机的音色库在配置目录里（`~/.config/muser/yinse`）：还到这里找，不再往里写。
+pub fn old_library() -> PathBuf {
     crate::profile::config_dir().join("yinse")
 }
 
-/// 找乐器的库：先 `$MUSER_YINSE_PATH` 里的（路径分隔符隔开），最后是本机的 [`user_library`]。
+/// 找乐器的库：先是打开的工程旁边的 `yinse/`（工程自带的），再是 `$MUSER_YINSE_PATH` 里的（路径分隔符隔开，可以好几个），
+/// 再是本机的 [`user_library`]（`$MUSER_HOME/yinse`），最后是以前的位置 [`old_library`]。
 pub fn roots() -> Vec<PathBuf> {
-    let mut roots: Vec<PathBuf> =
-        std::env::var_os("MUSER_YINSE_PATH").map(|v| std::env::split_paths(&v).filter(|r| !r.as_os_str().is_empty()).collect()).unwrap_or_default();
-    roots.push(user_library());
+    let mut roots: Vec<PathBuf> = muser_core::local_yinse();
+    // 环境变量里的，再是 muser 自己的文件夹下面的 yinse/，最后是本机装音色的地方
+    // library_roots 的最后一个就是本机的库（$MUSER_HOME/yinse）
+    roots.extend(crate::profile::library_roots("MUSER_YINSE_PATH", "yinse"));
+    roots.push(old_library());
     roots
 }
 

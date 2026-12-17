@@ -274,11 +274,9 @@ fn cache() -> &'static Mutex<HashMap<PathBuf, Cached>> {
     C.get_or_init(Default::default)
 }
 
-/// 放音源的文件夹：`$MUSER_YSVOCAL_PATH`（路径分隔符隔开）。里面每个子文件夹是一个音源，`ysvocal:<名字>` 就找得到。
+/// 放音源的文件夹：`$MUSER_YSVOCAL_PATH`（路径分隔符隔开），再是 `$MUSER_HOME/voices`。里面每个子文件夹是一个音源，`ysvocal:<名字>` 就找得到。
 pub fn roots() -> Vec<PathBuf> {
-    std::env::var_os("MUSER_YSVOCAL_PATH")
-        .map(|v| std::env::split_paths(&v).filter(|r| !r.as_os_str().is_empty()).map(|r| resolve_home(&r.to_string_lossy())).collect())
-        .unwrap_or_default()
+    crate::profile::library_roots("MUSER_YSVOCAL_PATH", "voices")
 }
 
 fn resolve_home(p: &str) -> PathBuf {

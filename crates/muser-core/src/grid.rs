@@ -134,64 +134,86 @@ impl Grid {
                     DRUM_PIECES.iter().map(|(a, _)| *a).collect::<Vec<_>>().join(" ")
                 )
             })?;
-            let cells: Vec<char> = row.chars().filter(|c| !matches!(c, ' ' | '|')).collect();
+            // 一格一个字；方括号里的几个字挤在一格里（`[xx]` 一格两下、`[xxx]` 一格三下——踩镲的滚奏）
+            let mut cells: Vec<Vec<char>> = Vec::new();
+            let mut group: Option<Vec<char>> = None;
+            for c in row.chars().filter(|c| !matches!(c, ' ' | '|')) {
+                match (c, &mut group) {
+                    ('[', None) => group = Some(Vec::new()),
+                    (']', Some(g)) => {
+                        if g.is_empty() {
+                            return Err(format!("grid.{key}: empty [ ]"));
+                        }
+                        cells.push(std::mem::take(g));
+                        group = None;
+                    }
+                    ('[', Some(_)) | (']', None) => return Err(format!("grid.{key}: [ ] cannot be nested or left open")),
+                    ('x' | 'X' | 'o' | '1'..='9' | '.' | '-', Some(g)) => g.push(c),
+                    ('=' | '~', Some(_)) => return Err(format!("grid.{key}: '{c}' cannot stand inside [ ] (it extends a whole step)")),
+                    ('x' | 'X' | 'o' | '1'..='9' | '=' | '~' | '.' | '-', None) => cells.push(vec![c]),
+                    _ => return Err(format!("grid.{key}: unrecognized character '{c}' (x X o 1-9 = ~ . - and [ ] around the hits of one step)")),
+                }
+            }
+            if group.is_some() {
+                return Err(format!("grid.{key}: [ ] cannot be nested or left open"));
+            }
             if cells.is_empty() {
                 continue;
-            }
-            if let Some(bad) = cells.iter().find(|c| !matches!(c, 'x' | 'X' | 'o' | '1'..='9' | '=' | '~' | '.' | '-')) {
-                return Err(format!("grid.{key}: unrecognized character '{bad}' (x X o 1-9 = ~ . -)"));
             }
             let steps = (length / step - 1e-9).ceil().max(0.0) as usize;
             let mut last: Option<usize> = None;
             for k in 0..steps {
-                let c = cells[k % cells.len()];
-                let velocity = match c {
-                    'x' => 0.8,
-                    'X' => 1.0,
-                    'o' => 0.45,
-                    '1'..='9' => f32::from(c as u8 - b'0') / 10.0,
-                    '=' | '~' => {
-                        if let Some(i) = last {
-                            let n: &mut Note = &mut notes[i];
-                            n.length = Beats(n.length.0 + step);
+                let cell = &cells[k % cells.len()];
+                let sub = step / cell.len() as f64;
+                for (j, &c) in cell.iter().enumerate() {
+                    let velocity = match c {
+                        'x' => 0.8,
+                        'X' => 1.0,
+                        'o' => 0.45,
+                        '1'..='9' => f32::from(c as u8 - b'0') / 10.0,
+                        '=' | '~' => {
+                            if let Some(i) = last {
+                                let n: &mut Note = &mut notes[i];
+                                n.length = Beats(n.length.0 + step);
+                            }
+                            continue;
                         }
-                        continue;
-                    }
-                    _ => {
-                        last = None;
-                        continue;
-                    }
-                };
-                notes.push(Note {
-                    pitch,
-                    start: Beats(k as f64 * step),
-                    length: Beats(step),
-                    velocity,
-                    accent: c == 'X',
-                    mute: false,
-                    tremolo: false,
-                    slide: false,
-                    slide_out: false,
-                    breath: false,
-                    damp: false,
-                    flutter: false,
-                    trill: 0,
-                    half_trill: false,
-                    grace: Vec::new(),
-                    mordent: 0,
-                    fermata: 0.0,
-                    scoop: 0.0,
-                    fall: 0.0,
-                    bend: Vec::new(),
-                    lyric: None,
-                    text: None,
-                    technique: None,
-                    harmonic: None,
-                    vibrato: None,
-                    swell: Vec::new(),
-                    articulation: None,
-                });
-                last = Some(notes.len() - 1);
+                        _ => {
+                            last = None;
+                            continue;
+                        }
+                    };
+                    notes.push(Note {
+                        pitch,
+                        start: Beats(k as f64 * step + j as f64 * sub),
+                        length: Beats(sub),
+                        velocity,
+                        accent: c == 'X',
+                        mute: false,
+                        tremolo: false,
+                        slide: false,
+                        slide_out: false,
+                        breath: false,
+                        damp: false,
+                        flutter: false,
+                        trill: 0,
+                        half_trill: false,
+                        grace: Vec::new(),
+                        mordent: 0,
+                        fermata: 0.0,
+                        scoop: 0.0,
+                        fall: 0.0,
+                        bend: Vec::new(),
+                        lyric: None,
+                        text: None,
+                        technique: None,
+                        harmonic: None,
+                        vibrato: None,
+                        swell: Vec::new(),
+                        articulation: None,
+                    });
+                    last = Some(notes.len() - 1);
+                }
             }
         }
         notes.sort_by(|a, b| a.start.0.total_cmp(&b.start.0).then(a.pitch.cmp(&b.pitch)));
@@ -251,6 +273,18 @@ mod tests {
 
     fn grid(rows: &[(&str, &str)]) -> Grid {
         Grid { step: None, rows: rows.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect() }
+    }
+
+    /// 方括号：一格里挤几下（踩镲的滚奏、三连音），力度照字。
+    #[test]
+    fn brackets_put_several_hits_in_one_step() {
+        let n = grid(&[("hat", "x.[xx]x[369].")]).expand(1.5).unwrap();
+        let at: Vec<(f64, f32)> = n.iter().map(|n| ((n.start.0 * 1000.0).round() / 1000.0, n.velocity)).collect();
+        assert_eq!(at, [(0.0, 0.8), (0.5, 0.8), (0.625, 0.8), (0.75, 0.8), (1.0, 0.3), (1.083, 0.6), (1.167, 0.9)]);
+        assert!((n[2].length.0 - 0.125).abs() < 1e-9 && (n[4].length.0 - 0.25 / 3.0).abs() < 1e-9);
+        for bad in ["x[x", "x]x", "[[x]]", "[]", "[x=]"] {
+            assert!(grid(&[("hat", bad)]).expand(4.0).is_err(), "{bad}");
+        }
     }
 
     #[test]
