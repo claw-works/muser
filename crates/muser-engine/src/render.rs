@@ -256,7 +256,8 @@ fn schedule(project: &Project, ti: usize, cx: &Ctx) -> Vec<(usize, Act)> {
     // 0.4 只唱元音（哼唱）：辅音的模拟听起来像另一个声音，默认关；`"@consonants"` 给正数时打开（实验）。
     let consonants = track.instrument_params.get("@consonants").and_then(serde_json::Value::as_f64).unwrap_or(0.0) > 0.0;
     // 波表音色的弯音轮也是 ±24 半音：和提取的长音乐器一起算
-    let held = track.instrument.strip_prefix("yinse:").is_some_and(|p| crate::held::is_held(p) || crate::yinse_synth::is_synth(p));
+    let held =
+        crate::instrument::behind_preset(&track.instrument).strip_prefix("yinse:").is_some_and(|p| crate::held::is_held(p) || crate::yinse_synth::is_synth(p));
     for (ci, clip) in track.clips.iter().enumerate() {
         // notes 加上 abc、grid、drummer 展开的音符（工程校验时已检查过写法）。
         let mut all = crate::clip_notes(project, ti, ci).unwrap_or_default();
@@ -1282,6 +1283,7 @@ fn instrument_key(project: &Project, ti: usize, cx: &Ctx) -> u64 {
         .map(crate::ysvocal::version)
         .or_else(|| t.instrument.trim().strip_prefix("yssinger:").map(crate::yssinger::version))
         // 波表合成器：模式的文件、它的 base、它用的波表，哪个变了都算
+        .or_else(|| t.instrument.trim().strip_prefix("yinse:").filter(|p| crate::instrument::preset_of(p).is_some()).map(crate::instrument::preset_version))
         .or_else(|| t.instrument.trim().strip_prefix("yinse:").filter(|p| crate::rack::is_rack(p)).map(crate::rack::version))
         .or_else(|| t.instrument.trim().strip_prefix("yinse:").filter(|p| crate::slice::is_slice(p)).map(crate::slice::version))
         .or_else(|| t.instrument.trim().strip_prefix("yinse:").filter(|p| crate::drum_machine::is_drum(p)).map(crate::drum_machine::version))

@@ -423,11 +423,54 @@ pub fn library_roots(var: &str, sub: &str) -> Vec<PathBuf> {
             std::env::split_paths(&v).filter(|r| !r.as_os_str().is_empty()).map(|r| PathBuf::from(&*crate::plugin::expand_home(&r.to_string_lossy()))).collect()
         })
         .unwrap_or_default();
+    // 自己加进来的文件夹（`muser yinse edit` 页面上"从文件夹载入"记下的）
+    for extra in added_libraries(sub) {
+        if !roots.contains(&extra) {
+            roots.push(extra);
+        }
+    }
     let last = muser_home().join(sub);
     if !roots.contains(&last) {
         roots.push(last);
     }
     roots
+}
+
+/// 自己加的音色库文件夹记在这个文件里：`$MUSER_HOME/libraries.json`，`{ "yinse": ["/一个/文件夹", …] }`。
+fn libraries_file() -> PathBuf {
+    muser_home().join("libraries.json")
+}
+
+/// 一种音色库里自己加进来的文件夹（不在了的不算）。
+pub fn added_libraries(sub: &str) -> Vec<PathBuf> {
+    let Some(doc) = std::fs::read_to_string(libraries_file()).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else { return Vec::new() };
+    doc[sub].as_array().into_iter().flatten().filter_map(|v| v.as_str()).map(PathBuf::from).filter(|p| p.is_dir()).collect()
+}
+
+/// 不再到这个文件夹里找（只是从清单里拿掉，文件夹还在）。
+pub fn remove_library(sub: &str, folder: &Path) -> Result<(), String> {
+    let file = libraries_file();
+    let Some(mut doc) = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else { return Ok(()) };
+    let text = folder.display().to_string();
+    let list: Vec<String> = doc[sub].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).filter(|p| *p != text).collect();
+    doc[sub] = serde_json::json!(list);
+    std::fs::write(&file, serde_json::to_string_pretty(&doc).unwrap_or_default()).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+/// 记下一个文件夹：以后这种音色库也到它里面找。
+pub fn add_library(sub: &str, folder: &Path) -> Result<(), String> {
+    let file = libraries_file();
+    let mut doc: serde_json::Value = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
+    let mut list: Vec<String> = doc[sub].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
+    let text = folder.display().to_string();
+    if !list.contains(&text) {
+        list.push(text);
+    }
+    doc[sub] = serde_json::json!(list);
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&file, serde_json::to_string_pretty(&doc).unwrap_or_default()).map_err(|e| format!("{}: {e}", file.display()))
 }
 
 /// 各种音色库：（名字、环境变量、找的文件夹）。`muser sounds paths` 用。

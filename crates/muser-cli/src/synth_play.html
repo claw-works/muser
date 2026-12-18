@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MUSER · INSTRUMENT</title>
+<link rel="icon" type="image/png" href="data:image/png;base64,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">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #101216; --panel: #191d22; --panel-2: #13171b; --surface: #21262b; --line: #30363c; --line-hi: #454d54;
+    --text: #f1f0e9; --dim: #abb0b2; --faint: #848b90; --accent: #ffb66b; --accent-2: #83cecb;
+    --warn: #e4b96f; --err: #ff8595; --ok: #7ec8a0; --button: #262b30; --button-hover: #32383d; --button-line: #677079;
+    --on-accent: #21170e; --radius: 12px; --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body { margin: 0; color: var(--text); background: var(--bg); font: 14px/1.45 Inter, system-ui, -apple-system, "PingFang SC", sans-serif; display: flex; flex-direction: column; }
+  button, select, input { font: inherit; }
+  button, input[type=text] { min-height: 32px; padding: 0 12px; color: var(--text); border: 1px solid var(--line-hi); border-radius: 6px; background: var(--button); }
+  button { cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--button-line); background: var(--button-hover); }
+  button.primary, button.on { color: var(--on-accent); border-color: var(--accent); background: var(--accent); font-weight: 650; }
+  button.small { min-height: 26px; padding: 0 8px; font-size: 12px; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .muted { color: var(--dim); } .small { font-size: 12px; }
+
+  /* 顶上：音色名和前后 */
+  /* 三栏：中间那一栏（音色名）的位置不跟着两边的东西变 */
+  header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 14px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
+  header .brand { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; color: var(--dim); font: 600 12px/1 var(--mono); letter-spacing: .13em; }
+  header .brand img { border-radius: 8px; margin-right: 3px; } header .brand b { color: var(--text); font: 800 18px/1 Inter, system-ui, sans-serif; letter-spacing: -.04em; } header .brand i { color: var(--accent); font-style: normal; }
+  .embedded header .brand, .embedded #language { display: none; }
+  .namebox { display: flex; align-items: center; justify-content: center; gap: 10px; min-width: 0; }
+  .namebox .name { width: 380px; flex: none; text-align: center; padding: 6px 18px; border: 1px solid var(--line-hi); border-radius: 8px; background: #0b0d10; }
+  .namebox .name b { display: block; font-size: 18px; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .namebox .name span { font: 11px var(--mono); color: var(--faint); }
+  #viz { flex: none; width: 84px; height: 22px; } #vizc { width: 84px; height: 22px; display: block; }
+  .namebox .name.sounding { border-color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), 0 0 18px color-mix(in srgb, var(--accent) 28%, transparent); }
+  header .tools { display: flex; gap: 8px; align-items: center; justify-content: flex-end; min-width: 0; }
+  #msg { font-size: 12px; color: var(--dim); flex: 1; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #msg.err { color: var(--err); } #msg.ok { color: var(--ok); }
+
+  main { flex: 1; display: grid; grid-template-columns: 270px 1fr; min-height: 0; }
+  /* 左边：选音色 */
+  aside { border-right: 1px solid var(--line); background: var(--panel-2); display: flex; flex-direction: column; min-height: 0; }
+  /* 上面：选哪一类（下拉）；下面：这一类里按用途筛（小标签，只有合成器和"我的"有） */
+  .pick { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; padding: 12px 12px 8px; font-size: 12px; color: var(--faint); }
+  .pick select { min-height: 34px; padding: 0 10px; color: var(--text); border: 1px solid var(--line-hi); border-radius: 6px; background: var(--button); font-weight: 650; }
+  .tags { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 0 12px 8px; font-size: 12px; color: var(--faint); } .tags > span { padding-top: 4px; }
+  .cats { display: flex; flex-wrap: wrap; gap: 5px; }
+  .cats button { min-height: 24px; padding: 0 9px; font-size: 12px; border-radius: 12px; }
+  .cats.kinds button.on { background: var(--accent-2); border-color: var(--accent-2); }
+  aside input[type=text] { margin: 0 12px 8px; }
+  #list { flex: 1; overflow: auto; padding: 0 6px; }
+  #list .it { display: block; width: 100%; text-align: left; border: 0; background: none; border-radius: 6px; padding: 6px 10px; min-height: 0; }
+  #list .it:hover { background: var(--surface); } #list .it.on { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  #list .it b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #list .it span { display: block; font: 11px var(--mono); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #list .more { margin: 8px auto; display: block; }
+  aside .foot { padding: 10px 12px; border-top: 1px solid var(--line); display: grid; gap: 6px; }
+
+  /* 中间：面板 */
+  #panel { overflow: auto; padding: 22px 28px; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  .about { color: var(--dim); max-width: 900px; }
+  .block { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 18px 20px; }
+  .block h2 { margin: 0 0 14px; font-size: 12px; letter-spacing: .12em; color: var(--faint); text-transform: uppercase; font-weight: 650; }
+  .knobs { display: flex; flex-wrap: wrap; gap: 18px 26px; }
+  .knob { width: 104px; text-align: center; user-select: none; touch-action: none; }
+  .knob .dial { width: 84px; height: 84px; margin: 0 auto 6px; border-radius: 50%; position: relative; cursor: ns-resize;
+    background: conic-gradient(from 225deg, var(--c, var(--accent)) 0 var(--a, 0deg), var(--line) var(--a, 0deg) 270deg, transparent 270deg); }
+  .knob .dial::before { content: ""; position: absolute; inset: 7px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #3a4047, #1b1f24 70%); border: 1px solid var(--line-hi); }
+  .knob .dial i { position: absolute; left: 50%; top: 50%; width: 3px; height: 30px; margin: -34px 0 0 -1.5px; background: var(--text); border-radius: 2px; transform-origin: 50% 34px; transform: rotate(var(--r, -135deg)); }
+  .knob .lab { font-weight: 650; } .knob .val { font: 11px var(--mono); color: var(--faint); }
+  .knob.sm { width: 78px; } .knob.sm .dial { width: 54px; height: 54px; } .knob.sm .dial::before { inset: 5px; } .knob.sm .dial i { height: 18px; margin: -22px 0 0 -1.5px; transform-origin: 50% 22px; } .knob.sm .lab { font-weight: 500; font-size: 12px; }
+  .layer { display: grid; grid-template-columns: 28px minmax(140px, 1fr) minmax(160px, 2fr) 60px auto; gap: 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+  .layer.with-send { grid-template-columns: 28px minmax(120px, 1fr) minmax(120px, 1.5fr) 60px minmax(150px, 1.2fr) auto; }
+  .layer:first-of-type { border-top: 0; } .layer .id { font-weight: 800; color: var(--accent-2); font-size: 16px; } .layer .fx { font: 11px var(--mono); color: var(--faint); }
+  input[type=range] { accent-color: var(--accent); width: 100%; }
+  .fxrow { display: grid; grid-template-columns: 150px 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+  .fxrow .nm b { display: block; } .fxrow .nm label { font-size: 12px; color: var(--dim); } .fxrow.off .knobs { opacity: .35; }
+  .block select { min-height: 30px; padding: 0 10px; color: var(--text); border: 1px solid var(--line-hi); border-radius: 6px; background: var(--button); }
+  .pads { display: flex; flex-wrap: wrap; gap: 8px; } .pads button { min-width: 84px; min-height: 52px; }
+
+  /* 底下：键盘 */
+  footer { border-top: 1px solid var(--line); background: var(--panel-2); padding: 10px 18px 14px; }
+  .kbbar { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; font-size: 12px; color: var(--dim); }
+  .kbbar input[type=range] { width: 120px; }
+  /* MIDI 键盘插着就显示；收到东西的时候灯闪一下 */
+  #midiLamp { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border: 1px solid var(--line-hi); border-radius: 12px; color: var(--text); }
+  #midiLamp i { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 transparent; transition: box-shadow .25s, background .25s; }
+  #midiLamp.hit i { background: var(--accent); box-shadow: 0 0 8px 2px var(--accent); transition: none; }
+  .play { display: flex; gap: 14px; align-items: stretch; } .play #kb { flex: 1; }
+  .wheels { display: flex; gap: 10px; } .wheels label { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; color: var(--faint); width: 30px; }
+  .wheels input { writing-mode: vertical-lr; direction: rtl; width: 22px; height: 92px; }
+  #kb { position: relative; height: 110px; user-select: none; touch-action: none; }
+  #kb .w { position: absolute; top: 0; bottom: 0; border: 1px solid #555; border-radius: 0 0 5px 5px; background: linear-gradient(#e9e9e4, #cfd0cb); }
+  #kb .b { position: absolute; top: 0; height: 62%; border-radius: 0 0 4px 4px; background: linear-gradient(#34383c, #101214); z-index: 1; }
+  #kb .on { background: var(--accent) !important; } #kb .w span { position: absolute; bottom: 3px; left: 4px; font: 10px var(--mono); color: #666; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } aside { max-height: 38vh; border-right: 0; border-bottom: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><img id="brandMark" alt="" width="32" height="32"><b>MUSER</b><i>·</i><span id="sub">INSTRUMENT</span></div>
+  <div class="namebox"><span style="width:84px;flex:none"></span><button id="prev" class="small" title="previous">◀</button><div class="name"><b id="name">—</b><span id="spec"></span></div><button id="next" class="small" title="next">▶</button><div id="viz" title="level"><canvas id="vizc" width="168" height="44"></canvas></div></div>
+  <div class="tools"><span id="msg"></span><button id="del" class="small" hidden></button><button id="reset" hidden></button><button id="save" class="primary" hidden></button><button id="copy"></button><button id="advanced" hidden></button><button id="language" class="small"></button></div>
+</header>
+<main>
+  <aside>
+    <label class="pick"><span id="catLab"></span><select id="cats"></select></label>
+    <div class="tags" id="kindsRow" hidden><span id="kindLab"></span><div class="cats kinds" id="kinds"></div></div>
+    <input type="text" id="find">
+    <div id="list"></div>
+    <div class="foot"><button id="folder"></button><div class="muted small" id="added"></div></div>
+  </aside>
+  <section id="panel"></section>
+</main>
+<footer>
+  <div class="kbbar"><button id="phrase" class="small"></button><button id="octDown" class="small">◀</button><span id="octNow"></span><button id="octUp" class="small">▶</button>
+    <span id="velLab"></span><input type="range" id="vel" min="0.1" max="1" step="0.05" value="0.8"><span id="velNow">80%</span><span style="flex:1"></span><span id="kbHint"></span><span id="midiLamp" hidden><i></i><span id="midiName"></span></span><span id="dev" class="muted"></span></div>
+  <div class="play"><div class="wheels"><label><input type="range" id="bend" min="-1" max="1" step="0.01" value="0"><span id="bendLab"></span></label><label><input type="range" id="mod" min="0" max="127" step="1" value="0"><span id="modLab"></span></label></div><div id="kb"></div></div>
+</footer>
+<script>
+const I18N = {
+  en: { sub: "INSTRUMENT", save: "Save", saveAs: "Save as mine", saveNew: "Save as a new instrument", reset: "Reset", newAsk: "A name for the new instrument (lower-case letters, digits, - and _):", copy: "Copy for a project", advanced: "Advanced ▸", find: "Search this group", folder: "Load from a folder…", more: "more…", none: "nothing here",
+    pathAsk: "The path of a sound library (a folder with instruments/ in it), or of one instrument (.yinse.json or its folder):", addedSrc: (p) => `Added: ${p}. Its instruments are in the groups now.`,
+    nameAsk: "A name for your own copy (lower-case letters, digits, - and _):", saved: "Saved", copied: "Copied: paste it into a track of a project", unsaved: "changed",
+    catLab: "Group", kindLab: "For", rig: "Performance effects", rigHint: "After the instrument, for playing live. They are not part of this instrument and stay when you change it; in a project they are the track\u2019s effects (\"Copy for a project\" includes them).", addFx: "+ effect…", bypass: "off", six: "The six knobs", own: "This instrument's own", layers: "Layers", pads: "Pieces", level: "level", phrase: "▶ Play a phrase", vel: "velocity", octave: "from",
+    kbHint: "A S D F G H J K… play; Z / X octave; Space = sustain pedal; a MIDI keyboard works too", send: "send", del: "Delete", delAsk: (n) => `Delete ${n}? Its folder is removed from this machine.`, dropSrc: "stop looking in this folder", noLive: "no sound card on the server: notes are rendered one by one (slower)", loading: "loading…",
+    kind: { "": "All", pad: "Pads", keys: "Keys", bass: "Basses", lead: "Leads", pluck: "Plucks", bell: "Bells", fx: "Effects" }, bend: "Bend", mod: "Mod",
+    k: { bright: "Bright", attack: "Attack", release: "Release", motion: "Motion", width: "Width", space: "Space" },
+    cat: { mine: "Mine", synth: "Synths", rack: "Racks", drum: "Drum machines", kit: "Drum kits", strike: "Struck", pluck: "Plucked", bow: "Bowed", blow: "Blown", voice: "Voices", slice: "Slices", builtin: "Built-in", held: "Held" } },
+  zh: { sub: "乐器", save: "保存", saveAs: "另存为我的音色", saveNew: "保存成新乐器", reset: "复位", newAsk: "给新乐器起个名字（小写字母、数字、- 和 _）：", copy: "复制到工程里用", advanced: "高级 ▸", find: "在这一类里找", folder: "从文件夹载入…", more: "更多…", none: "这里还没有",
+    pathAsk: "一个音色库的文件夹（里面有 instruments/），或者一件乐器（.yinse.json 文件或它的文件夹）的路径：", addedSrc: (p) => `加进来了：${p}。它的乐器已经在各类里。`,
+    nameAsk: "给你自己的这一份起个名字（小写字母、数字、- 和 _）：", saved: "存好了", copied: "复制了：贴到工程的一条轨里", unsaved: "改过",
+    catLab: "类别", kindLab: "用途", rig: "演奏效果器", rigHint: "接在乐器后面，现场演奏用。它们不属于这件乐器，换乐器也留着；写进工程的时候是音轨上的效果器（「复制到工程里用」会带上）。", addFx: "+ 效果器…", bypass: "关", six: "六个大旋钮", own: "这件音色自己的", layers: "层", pads: "鼓件", level: "音量", phrase: "▶ 来一句", vel: "力度", octave: "从",
+    kbHint: "A S D F G H J K… 弹；Z / X 换八度；空格 = 延音踏板；MIDI 键盘也能弹", send: "发送", del: "删除", delAsk: (n) => `删除 ${n}？它的文件夹会从这台机器上删掉。`, dropSrc: "不再到这个文件夹里找", noLive: "服务器上没有声卡：一个音一个音地渲染（慢一点）", loading: "载入中…",
+    kind: { "": "全部", pad: "铺底", keys: "键盘", bass: "贝斯", lead: "主音", pluck: "拨弦", bell: "钟", fx: "音效" }, bend: "弯音", mod: "调制",
+    k: { bright: "亮度", attack: "起音", release: "收尾", motion: "动静", width: "宽度", space: "空间" },
+    cat: { mine: "我的", synth: "合成器", rack: "机架", drum: "鼓机", kit: "鼓组", strike: "敲击", pluck: "弹拨", bow: "拉弦", blow: "吹管", voice: "人声", slice: "切片", builtin: "内置", held: "长音" } },
+};
+let lang = "en";
+try { lang = localStorage.getItem("muser-synth-language") || ((navigator.language || "").startsWith("zh") ? "zh" : "en"); } catch (_) {}
+if (window.parent !== window) window.addEventListener("message", (e) => { const l = e.source === window.parent && e.data && e.data.muserLanguage; if (l === "zh" || l === "en") { lang = l; paintAll(); } });
+const t = (k, ...a) => { const v = I18N[lang][k] ?? I18N.en[k] ?? k; return typeof v === "function" ? v(...a) : v; };
+const $ = (id) => document.getElementById(id);
+function el(tag, attrs = {}, ...kids) { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === "class") e.className = v; else if (k.startsWith("on")) e[k] = v; else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v); } kids.flat(9).forEach((c) => c != null && c !== false && e.append(c)); return e; }
+async function api(path, body) { const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); const v = await r.json().catch(() => ({})); if (!r.ok) throw new Error(v.error || r.statusText); return v; }
+const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+function say(text, kind) { const m = $("msg"); m.textContent = text || ""; m.className = kind || ""; m.title = text || ""; }
+
+// —— 状态：现在这件乐器（info）、拧过的东西（params：写法和工程里的 instrument_params 一样） ——
+let cat = "mine", kind = "", KINDS = [], items = [], total = 0, cur = null, params = {}, layerGain = [], layerSend = [], dirty = false, live = false, base = 48;
+
+// —— 左边：一类一类地找。清单不留着：点哪类才去要，一次一页 ——
+async function loadCats() {
+  const c = await api("/api/cats"); KINDS = c.kinds || []; paintKinds(); $("cats").replaceChildren(...c.cats.map((id) => el("option", { value: id, selected: id === cat }, t("cat")[id] || id))); $("cats").onchange = () => pickCat($("cats").value);
+  $("added").replaceChildren(...c.added.map((p) => el("div", { style: "display:flex;gap:6px;align-items:center", title: p }, el("span", { style: "flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, "…/" + p.split("/").filter(Boolean).slice(-2).join("/")),
+    el("button", { class: "small", title: t("dropSrc"), style: "min-height:20px;padding:0 6px", onclick: async () => { await api("/api/source-remove", { path: p }); await loadCats(); await loadPage(0); } }, "✕"))));
+}
+// 合成器（和"我的"）里再按用途分：铺底、键盘、贝斯 …
+function paintKinds() {
+  const on = cat === "synth" || cat === "mine"; $("kindsRow").hidden = !on; if (!on) return;
+  $("kinds").replaceChildren(...["", ...KINDS].map((k) => el("button", { class: k === kind ? "on" : "", onclick: () => { kind = k; paintKinds(); loadPage(0); } }, t("kind")[k] || k)));
+}
+async function pickCat(id) { cat = id; kind = ""; paintKinds(); $("cats").value = id; items = []; await loadPage(0); }
+async function loadPage(offset) {
+  const r = await api(`/api/browse?cat=${encodeURIComponent(cat)}&q=${encodeURIComponent($("find").value)}&kind=${cat === "synth" || cat === "mine" ? kind : ""}&offset=${offset}&limit=60`);
+  items = offset ? items.concat(r.items) : r.items; total = r.total; paintList();
+}
+const shown = (i) => (lang === "zh" && i.zh ? i.zh : i.name.replace(/[-_.]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()));
+function paintList() {
+  const box = $("list");
+  box.replaceChildren(...[...items.map((i) => el("button", { class: "it" + (cur && cur.spec === i.spec ? " on" : ""), title: i.description || i.spec, onclick: () => openOne(i.spec, i) }, el("b", {}, shown(i)), el("span", {}, i.owner ? `${i.owner} · ${i.name}` : i.name))),
+    items.length < total ? el("button", { class: "small more", onclick: () => loadPage(items.length) }, `${t("more")} (${items.length}/${total})`) : null,
+    !items.length ? el("div", { class: "muted small", style: "padding:12px" }, t("none")) : null].filter(Boolean));
+}
+let findTimer = null; $("find").oninput = () => { clearTimeout(findTimer); findTimer = setTimeout(() => loadPage(0), 250); };
+$("folder").onclick = async () => {
+  let path = null;
+  try { path = (await api("/api/pick", {})).path; } catch (e) { if (e.message !== "nothing chosen") path = prompt(t("pathAsk")); }
+  if (!path) return;
+  try { const r = await api("/api/source", { path }); if (r.spec) openOne(r.spec); else { await loadCats(); await loadPage(0); say(t("addedSrc", r.added), "ok"); } } catch (e) { say(e.message, "err"); }
+};
+
+// —— 一件乐器 ——
+async function openOne(spec, item) {
+  try { cur = await api("/api/info?spec=" + encodeURIComponent(spec)); } catch (e) { say(e.message, "err"); return; }
+  cur.item = item || { name: spec.replace(/^yinse:/, "").split("/").pop().replace(/\.yinse\.json$/, ""), zh: cur.zh, owner: "" };
+  $("mod").value = 0; params = {}; layerGain = cur.layers.map((l) => Number(l.gain_db) || 0); layerSend = cur.layers.map((l) => Number(l.send) || 0); dirty = false;
+  const [lo, hi] = cur.range || [36, 84]; base = Math.max(0, Math.min(96, Math.floor(((lo + hi) / 2 - 18) / 12) * 12));
+  try { localStorage.setItem("muser-play-last", spec); } catch (_) {}
+  paintHead(); paintPanel(); paintKb(); [...$("list").querySelectorAll(".it")].forEach((b, n) => b.classList.toggle("on", !!items[n] && items[n].spec === cur.spec));
+  const on = $("list").querySelector(".it.on"); if (on) on.scrollIntoView({ block: "nearest" });
+  await liveSet(); say("");
+}
+const liveBody = () => ({ spec: cur.spec, params, tempo: 120 });
+// 测试的时候（?nolive）不碰声卡：正在弹的那一路是大家共用的
+const NOLIVE = new URLSearchParams(location.search).has("nolive") || (() => { try { return localStorage.getItem("muser-nolive") === "1"; } catch (_) { return false; } })();
+async function liveSet() {
+  if (NOLIVE) return;
+  try { const first = !live; const st = await api(live ? "/api/live/set" : "/api/live/on", liveBody()); live = true; $("dev").textContent = `${st.device} · ${st.buffer_ms} ms`; listenMidi();
+    // 头一回接上（或者从高级页回来）：把演奏效果器挂上
+    if (first) rigSend(); }
+  catch (e) { if (live) say(e.message, "err"); else { $("dev").textContent = t("noLive"); } }
+}
+// 拧一样东西：马上听得到（现弹的那一路直接改），记在 params 里
+function setParam(name, value) { params[name] = value; dirty = true; paintHead(); if (live) post("/api/live/param", { name, value }); }
+
+// 旋钮：上下拖；双击回到原来的值
+function knob(label, min, max, start, value, onchange, opt = {}) {
+  const dial = el("div", { class: "dial" }, el("i")), val = el("div", { class: "val" }), box = el("div", { class: "knob" + (opt.small ? " sm" : "") }, dial, el("div", { class: "lab" }, label), val);
+  let v = value;
+  const show = () => { const x = (v - min) / (max - min); dial.style.setProperty("--a", `${x * 270}deg`); dial.style.setProperty("--r", `${-135 + x * 270}deg`); if (opt.colour) dial.style.setProperty("--c", opt.colour);
+    val.textContent = (Math.abs(max - min) > 20 ? Math.round(v) : v.toFixed(2)) + (opt.unit ? " " + opt.unit : ""); };
+  const set = (x) => { const step = Math.abs(max - min) > 20 ? 1 : 0.01; v = Math.min(max, Math.max(min, Math.round(x / step) * step)); show(); onchange(v); };
+  dial.onpointerdown = (e) => { dial.setPointerCapture(e.pointerId); const y0 = e.clientY, v0 = v; dial.onpointermove = (m) => set(v0 + (y0 - m.clientY) / 160 * (max - min) * (m.shiftKey ? 0.25 : 1)); dial.onpointerup = () => { dial.onpointermove = null; }; };
+  dial.ondblclick = () => set(start);
+  dial.onwheel = (e) => { e.preventDefault(); set(v - Math.sign(e.deltaY) * (max - min) / 100); };
+  show(); return box;
+}
+
+function paintPanel() {
+  const box = $("panel"); if (!cur) { box.replaceChildren(); return; }
+  const kids = [];
+  // 说明后面括号里的文件路径不给人看
+  const about = (cur.description || "").replace(/\s*\([^()]*\/[^()]*\)\s*$/, "");
+  if (about) kids.push(el("div", { class: "about" }, about));
+  if (cur.play.length) kids.push(el("div", { class: "block" }, el("h2", {}, t("six")), el("div", { class: "knobs" }, cur.play.map((k) => knob(t("k")[k.name] || k.name, k.min, k.max, 0, params[k.name] ?? k.value, (v) => setParam(k.name, v))))));
+  if (cur.knobs.length) kids.push(el("div", { class: "block" }, el("h2", {}, t("own")), el("div", { class: "knobs" }, cur.knobs.map((k) => knob(k.name, k.min, k.max, k.value, params[k.name] ?? k.value, (v) => setParam(k.name, v), { small: true, unit: k.unit, colour: "var(--accent-2)" })))));
+  if (cur.layers.length > 1) kids.push(el("div", { class: "block" }, el("h2", {}, t("layers")), cur.layers.map((l, i) => {
+    const out = el("span", { class: "val muted small" }, `${layerGain[i].toFixed(1)} dB`);
+    const s = el("input", { type: "range", min: -24, max: 12, step: 0.5, value: layerGain[i], "aria-label": t("level") });
+    // 层的音量：现弹的时候是"比文件里多 / 少几 dB"
+    s.oninput = () => { layerGain[i] = Number(s.value); out.textContent = `${layerGain[i].toFixed(1)} dB`; setParam(`${i + 1}.level_db`, Math.max(-24, Math.min(12, layerGain[i] - (Number(l.gain_db) || 0)))); };
+    // 发送：这一层分多少去辅助效果器（音色有辅助效果器才有）
+    let sendBox = null;
+    if (cur.has_aux) {
+      const sv = el("span", { class: "val muted small" }, `${t("send")} ${Number(layerSend[i]).toFixed(2)}`), ss = el("input", { type: "range", min: 0, max: 1, step: 0.01, value: layerSend[i], "aria-label": t("send") });
+      ss.oninput = () => { layerSend[i] = Number(ss.value); sv.textContent = `${t("send")} ${layerSend[i].toFixed(2)}`; setParam(`${i + 1}.send`, layerSend[i]); };
+      sendBox = el("div", { style: "display:grid;grid-template-columns:1fr 70px;gap:8px;align-items:center" }, ss, sv);
+    }
+    return el("div", { class: "layer" + (sendBox ? " with-send" : "") }, el("span", { class: "id" }, "ABCD"[i]), el("div", {}, el("div", {}, l.what), el("div", { class: "fx" }, (l.effects || []).join(" → "))), s, out, sendBox,
+      el("button", { class: "small", title: t("advanced"), onclick: () => advanced(i) }, "🔍"));
+  })));
+  if ((cur.pieces || []).length) kids.push(el("div", { class: "block" }, el("h2", {}, t("pads")), el("div", { class: "pads" }, cur.pieces.map((p) => el("button", { onpointerdown: () => { noteOn(p.key, "pad" + p.key); setTimeout(() => noteOff("pad" + p.key), 80); } }, p.name)))));
+  kids.push(rigBlock());
+  box.replaceChildren(...kids.filter(Boolean));
+}
+
+// —— 演奏效果器：接在乐器后面，现场用；不属于乐器（记在这个浏览器里，换乐器也留着） ——
+let rig = []; try { rig = JSON.parse(localStorage.getItem("muser-play-rig") || "[]"); } catch (_) {}
+let FXLIST = [], FXINFO = {};
+const rigKeep = () => { try { localStorage.setItem("muser-play-rig", JSON.stringify(rig)); } catch (_) {} };
+const rigSend = () => { rigKeep(); if (live) api("/api/live/effects", { effects: rig }).catch((e) => say(e.message, "err")); };
+async function fxInfo(type) { if (!FXINFO[type]) { try { FXINFO[type] = await api("/api/device", { type: "effect", effect: { type } }); } catch (_) { FXINFO[type] = { knobs: [] }; } } return FXINFO[type]; }
+async function rigWarm() { if (!FXLIST.length) { try { FXLIST = (await api("/api/catalog")).effects; } catch (_) {} } await Promise.all(rig.map((e) => fxInfo(e.type))); if (cur) paintPanel(); }
+function rigBlock() {
+  const add = el("select", {}, el("option", { value: "" }, t("addFx")), FXLIST.filter((e) => !["plugin", "vocoder", "cabinet", "amp"].includes(e.name)).map((e) => el("option", { value: e.name, title: e.summary }, e.name)));
+  add.onchange = async () => { if (!add.value) return; await fxInfo(add.value); rig.push({ type: add.value }); rigSend(); paintPanel(); };
+  return el("div", { class: "block" }, el("h2", {}, t("rig")), el("div", { class: "muted small", style: "margin:-6px 0 6px" }, t("rigHint")),
+    rig.map((e, n) => { const info = FXINFO[e.type] || { knobs: [] }; const off = el("input", { type: "checkbox", checked: !!e.bypass });
+      off.onchange = () => { e.bypass = off.checked; rigSend(); paintPanel(); };
+      return el("div", { class: "fxrow" + (e.bypass ? " off" : "") }, el("div", { class: "nm" }, el("b", {}, e.type), el("label", {}, off, " ", t("bypass"))),
+        el("div", { class: "knobs" }, info.knobs.slice(0, 5).map((k) => knob(k.name, k.min, k.max, k.default, e[k.name] ?? k.default, (v) => { e[k.name] = v; rigKeep(); if (live) post("/api/live/effect-param", { index: n, name: k.name, value: v }); }, { small: true, unit: k.unit, colour: "var(--warn)" }))),
+        el("button", { class: "small", onclick: () => { rig.splice(n, 1); rigSend(); paintPanel(); } }, "✕")); }),
+    el("div", { style: "margin-top:10px" }, add));
+}
+function paintHead() {
+  $("name").textContent = cur ? shown(cur.item) + (dirty ? " •" : "") : "—"; document.title = (cur ? shown(cur.item) + " · " : "") + "MUSER " + t("sub"); $("spec").textContent = cur ? cur.spec.replace(/^yinse:\/.*\//, "yinse:…/") : "";
+  // 波表合成器：存进音色（库里的另存）。别的乐器（物理建模的、内置的、采样的）：拧过了就能存成一件新乐器（预设）；自己存的预设直接保存
+  const synth = cur && cur.kind === "synth", presetable = cur && ["other", "kit"].includes(cur.kind) && cur.knobs.length > 0;
+  $("save").hidden = !(synth || (presetable && (dirty || cur.editable)));
+  $("save").textContent = !cur ? "" : synth ? (cur.editable ? t("save") : t("saveAs")) : cur.editable ? t("save") : t("saveNew"); $("save").disabled = !dirty && !!(cur && cur.editable);
+  $("reset").hidden = !dirty; $("reset").textContent = t("reset");
+  // 删除：自己的、在音色库里的（磁盘上别处载入的文件不在这里删）
+  $("del").hidden = !(cur && cur.editable && /^yinse:(synth|rack|drum|preset)\//.test(cur.spec)); $("del").textContent = t("del");
+  $("advanced").hidden = !(cur && ["synth", "rack", "drum"].includes(cur.kind) && cur.spec.startsWith("yinse:"));
+}
+function paintAll() {
+  document.documentElement.lang = lang; $("sub").textContent = t("sub"); $("copy").textContent = t("copy"); $("advanced").textContent = t("advanced"); $("find").placeholder = t("find"); $("folder").textContent = t("folder");
+  $("language").textContent = lang === "zh" ? "English" : "中文"; $("phrase").textContent = t("phrase"); $("catLab").textContent = t("catLab"); $("kindLab").textContent = t("kindLab"); $("bendLab").textContent = t("bend"); $("modLab").textContent = t("mod"); paintKinds(); $("velLab").textContent = t("vel"); $("kbHint").textContent = t("kbHint");
+  paintHead(); paintPanel(); paintList(); paintKb(); loadCats().catch(() => {});
+}
+$("language").onclick = () => { lang = lang === "zh" ? "en" : "zh"; try { localStorage.setItem("muser-synth-language", lang); } catch (_) {} paintAll(); };
+
+// —— 存、复制、去高级 ——
+// 波表合成器：六个旋钮、宏、各层的音量存进音色（库里的：先另存成自己的一件）。别的乐器没有可存的文件：复制参数到工程里用
+function changes() {
+  const play = {}, macros = {}; for (const [k, v] of Object.entries(params)) { if (cur.play.some((p) => p.name === k)) play[k] = v; else if (cur.knobs.some((p) => p.name === k)) macros[k] = v; }
+  return { spec: cur.spec, play, macros, layers: cur.layers.length > 1 ? layerGain.map((g, i) => ({ gain_db: g, send: layerSend[i] })) : [] };
+}
+// 复位：拧过的都回到这件乐器本来的样子
+$("reset").onclick = async () => { params = {}; layerGain = cur.layers.map((l) => Number(l.gain_db) || 0); layerSend = cur.layers.map((l) => Number(l.send) || 0); dirty = false; $("mod").value = 0; paintHead(); paintPanel(); await liveSet(); };
+async function savePreset() {
+  const body = { spec: cur.spec, params };
+  if (!cur.editable) { const name = prompt(t("newAsk"), cur.item.name.replace(/[^a-z0-9_-]/g, "-").replace(/^-+|-+$/g, "") + "-mine"); if (!name) return null; body.name = name.trim(); body.zh = cur.item.zh || ""; }
+  try { const r = await api("/api/save-preset", body); await openOne(r.spec, { name: r.spec.split("/").pop(), zh: body.zh || cur.zh, owner: "local" }); say(t("saved"), "ok"); if (cat === "mine") loadPage(0); return r.spec; } catch (e) { say(e.message, "err"); return null; }
+}
+async function save() {
+  if (cur.kind !== "synth") return savePreset();
+  const body = changes();
+  if (!cur.editable) { const name = prompt(t("nameAsk"), cur.item.name.replace(/[^a-z0-9_-]/g, "-") + "-mine"); if (!name) return null; body.name = name.trim(); }
+  try { const r = await api("/api/save-play", body); await openOne(r.spec, { name: r.spec.split("/").pop(), zh: cur.zh, owner: "local" }); say(t("saved"), "ok"); if (cat === "mine") loadPage(0); return r.spec; } catch (e) { say(e.message, "err"); return null; }
+}
+$("save").onclick = save;
+$("del").onclick = async () => {
+  if (!confirm(t("delAsk", shown(cur.item)))) return;
+  try { await api("/api/delete", { spec: cur.spec }); cur = null; params = {}; dirty = false; paintHead(); paintPanel(); await loadPage(0); if (items[0]) openOne(items[0].spec, items[0]); } catch (e) { say(e.message, "err"); }
+};
+$("copy").onclick = async () => {
+  const use = {}; for (const [k, v] of Object.entries(params)) if (!/^\d\.(level_db|send)$/.test(k) || (k.endsWith("level_db") && v !== 0) || k.endsWith("send")) use[k] = Math.round(v * 1000) / 1000;
+  const fx = rig.filter((e) => !e.bypass);
+  const text = JSON.stringify({ instrument: cur.spec, ...(Object.keys(use).length ? { instrument_params: use } : {}), ...(fx.length ? { effects: fx } : {}) });
+  try { await navigator.clipboard.writeText(text); say(t("copied"), "ok"); } catch (_) { prompt(t("copied"), text); }
+};
+async function advanced(layer) { let spec = cur.spec; if (dirty && cur.kind === "synth") { spec = await save(); if (!spec) return; } location.href = "/edit?spec=" + encodeURIComponent(spec) + (layer ? "&layer=" + layer : ""); }
+$("advanced").onclick = () => advanced(0);
+async function step(d) {
+  const i = items.findIndex((x) => cur && x.spec === cur.spec);
+  // 走到已经要来的清单的尽头：后面还有就再要一页
+  if (d > 0 && i + d >= items.length && items.length < total) await loadPage(items.length);
+  const n = items[i + d]; if (n) openOne(n.spec, n);
+}
+$("prev").onclick = () => step(-1); $("next").onclick = () => step(1);
+
+// —— 弹 ——
+const sounding = {}; let audio = null;
+function noteOn(key, id) {
+  if (key < 0 || key > 127 || sounding[id] !== undefined) return; sounding[id] = key; markKey(key, true); vizStart();
+  const velocity = Number($("vel").value);
+  if (live) post("/api/live/note", { key, on: true, velocity });
+  else fetch("/api/play", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ spec: cur.spec, params, effects: rig, tempo: 120, notes: [[key, 0, 1, velocity]] }) }).then((r) => r.ok && r.blob()).then((b) => { if (b) { audio = new Audio(URL.createObjectURL(b)); audio.play(); } });
+}
+function noteOff(id) { const key = sounding[id]; if (key === undefined) return; delete sounding[id]; if (!Object.values(sounding).includes(key)) markKey(key, false); if (live) post("/api/live/note", { key, on: false }); }
+const markKey = (key, on) => { const k = $("kb").querySelector(`[data-k="${key}"]`); if (k) k.classList.toggle("on", on); };
+function paintKb() {
+  const kb = $("kb"), W = 22, whites = [0, 2, 4, 5, 7, 9, 11], blacks = { 1: 0, 3: 1, 6: 3, 8: 4, 10: 5 }, keys = [];
+  for (let k = base; k < base + 37 && k <= 127; k++) keys.push(k);
+  const nWhite = keys.filter((k) => whites.includes(k % 12)).length, w = 100 / nWhite; let x = 0; const out = [];
+  for (const k of keys) {
+    if (whites.includes(k % 12)) { out.push(el("div", { class: "w", "data-k": k, style: `left:${x * w}%;width:${w}%` }, k % 12 === 0 ? el("span", {}, "C" + (k / 12 - 1)) : null)); x++; }
+    else out.push(el("div", { class: "b", "data-k": k, style: `left:${(x - 0.32) * w}%;width:${w * 0.64}%` }));
+  }
+  kb.replaceChildren(...out); $("octNow").textContent = `${t("octave")} C${base / 12 - 1}`;
+  kb.onpointerdown = (e) => { const k = e.target.closest("[data-k]"); if (!k) return; kb.setPointerCapture(e.pointerId); let now = Number(k.dataset.k); noteOn(now, "ptr");
+    kb.onpointermove = (m) => { const h = document.elementFromPoint(m.clientX, m.clientY), kk = h && h.closest && h.closest("[data-k]"); if (kk && Number(kk.dataset.k) !== now) { noteOff("ptr"); now = Number(kk.dataset.k); noteOn(now, "ptr"); } };
+    kb.onpointerup = kb.onpointercancel = () => { noteOff("ptr"); kb.onpointermove = null; }; };
+}
+$("octDown").onclick = () => { base = Math.max(0, base - 12); paintKb(); }; $("octUp").onclick = () => { base = Math.min(96, base + 12); paintKb(); };
+// 屏幕上的两个轮：弯音（松手弹回中间，推到头 ±2 个半音）、调制（CC1，停在哪算哪）
+$("bend").oninput = () => post("/api/live/bend", { value: Math.round(Number($("bend").value) * 8191 * 2 / 24) });
+$("bend").onpointerup = $("bend").onchange = () => { $("bend").value = 0; post("/api/live/bend", { value: 0 }); };
+$("mod").oninput = () => post("/api/live/wheel", { value: Number($("mod").value) });
+$("vel").oninput = () => { $("velNow").textContent = Math.round($("vel").value * 100) + "%"; };
+const KEYMAP = { KeyA: 0, KeyW: 1, KeyS: 2, KeyE: 3, KeyD: 4, KeyF: 5, KeyT: 6, KeyG: 7, KeyY: 8, KeyH: 9, KeyU: 10, KeyJ: 11, KeyK: 12, KeyO: 13, KeyL: 14, KeyP: 15, Semicolon: 16, Quote: 17 };
+document.addEventListener("keydown", (e) => {
+  if (!cur || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return; const tag = (e.target.tagName || "").toLowerCase(); if (tag === "input" && e.target.type === "text") return;
+  if (e.code === "Space") { e.preventDefault(); post("/api/live/pedal", { down: true }); return; }
+  if (e.code === "KeyZ") { $("octDown").click(); return; } if (e.code === "KeyX") { $("octUp").click(); return; }
+  const d = KEYMAP[e.code]; if (d === undefined) return; e.preventDefault(); noteOn(base + 12 + d, e.code);
+});
+document.addEventListener("keyup", (e) => { if (e.code === "Space") post("/api/live/pedal", { down: false }); else noteOff(e.code); });
+window.addEventListener("blur", () => { Object.keys(sounding).forEach(noteOff); if (live) post("/api/live/all-off", {}); });
+$("phrase").onclick = () => {
+  const [lo, hi] = (cur && cur.range) || [48, 72], root = Math.max(lo, Math.min(hi - 12, Math.round((lo + hi) / 2 / 12) * 12));
+  if ((cur.pieces || []).length) { cur.pieces.slice(0, 8).forEach((p, i) => setTimeout(() => { noteOn(p.key, "ph" + i); setTimeout(() => noteOff("ph" + i), 80); }, i * 220)); return; }
+  [[0, 0, 380], [7, 400, 380], [12, 800, 380], [16, 1200, 700], [[0, 7, 12, 16], 2100, 1800]].forEach(([d, at, len], n) => [].concat(d).forEach((x, m) => setTimeout(() => { noteOn(root + x, `ph${n}-${m}`); setTimeout(() => noteOff(`ph${n}-${m}`), len); }, at)));
+};
+let midi = null, lampTimer = null;
+function midiLamp() {
+  const names = []; if (midi) midi.inputs.forEach((i) => { if (i.state !== "disconnected") names.push(i.name || "MIDI"); });
+  $("midiLamp").hidden = !names.length; $("midiName").textContent = "MIDI · " + names.join(", "); $("midiLamp").title = names.join("\n");
+}
+const midiHit = () => { const l = $("midiLamp"); l.classList.add("hit"); clearTimeout(lampTimer); lampTimer = setTimeout(() => l.classList.remove("hit"), 90); };
+async function listenMidi() {
+  if (midi || !navigator.requestMIDIAccess) return;
+  try { midi = await navigator.requestMIDIAccess(); } catch (_) { return; }
+  const hook = () => { midi.inputs.forEach((i) => { i.onmidimessage = (e) => { const [st, a, b] = e.data, kind = st & 0xf0;
+    if (st < 0xf0) midiHit();
+    if (kind === 0x90 && b > 0) { if (sounding["m" + a] === undefined) { sounding["m" + a] = a; markKey(a, true); vizStart(); post("/api/live/note", { key: a, on: true, velocity: b / 127 }); } }
+    else if (kind === 0x80 || kind === 0x90) { noteOff("m" + a); }
+    else if (kind === 0xe0) post("/api/live/bend", { value: Math.round((((b << 7) | a) - 8192) * 2 / 24) });
+    else if (kind === 0xb0 && a === 64) post("/api/live/pedal", { down: b >= 64 });
+    else if (kind === 0xb0 && a === 1) post("/api/live/wheel", { value: b }); }; }); midiLamp(); };
+  hook(); midi.onstatechange = hook;
+}
+
+// —— 在响的指示：现弹的那一路每块的峰值（问一次清一次），画成往左走的一排竖条；有声的时候名字框亮起来 ——
+const levels = new Array(28).fill(0); let vizTimer = null, quiet = 0;
+function vizDraw() {
+  const c = $("vizc"), g = c.getContext("2d"), W = c.width, H = c.height, n = levels.length, w = W / n;
+  g.clearRect(0, 0, W, H); const col = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#ffb66b";
+  levels.forEach((v, i) => { const h = Math.max(2, v * (H - 4)); g.globalAlpha = 0.35 + 0.65 * (i / n); g.fillStyle = v > 0.89 ? "#ff8595" : col; g.fillRect(i * w + 1, (H - h) / 2, w - 2, h); });
+  g.globalAlpha = 1;
+}
+async function vizTick() {
+  let peak = 0;
+  if (live) { try { peak = (await api("/api/live/status", {})).peak || 0; } catch (_) {} }
+  else if (audio && !audio.paused) peak = 0.4;
+  // 画的是 dB：-48 dB 到 0 dB 铺满
+  const v = peak > 0 ? Math.max(0, Math.min(1, 1 + (20 * Math.log10(peak)) / 48)) : 0;
+  levels.push(v); levels.shift(); vizDraw();
+  document.querySelector(".namebox .name").classList.toggle("sounding", v > 0.05);
+  quiet = v > 0.01 || Object.keys(sounding).length ? 0 : quiet + 1;
+  // 静了两秒就不问了，下次按键再开始
+  if (quiet > 30) { clearInterval(vizTimer); vizTimer = null; }
+}
+function vizStart() { quiet = 0; if (!vizTimer) vizTimer = setInterval(vizTick, 66); }
+
+// —— 开始 ——
+{ const icon = document.querySelector('link[rel="icon"]'); if (icon) $("brandMark").src = icon.href; }
+if (window.parent !== window) document.documentElement.classList.add("embedded");
+vizDraw();
+// 一打开就看有没有 MIDI 键盘（不等声卡接上）
+listenMidi();
+(async () => {
+  paintAll();
+  const want = new URLSearchParams(location.search).get("spec") || (() => { try { return localStorage.getItem("muser-play-last"); } catch (_) { return null; } })();
+  rigWarm();
+  await loadCats(); await loadPage(0);
+  if (!items.length) { await pickCat("synth"); }
+  if (want) await openOne(want).catch(() => {});
+  if (!cur && items[0]) openOne(items[0].spec, items[0]);
+})().catch((e) => say(e.message, "err"));
+</script>
+</body>
+</html>

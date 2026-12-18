@@ -22,6 +22,7 @@ mod self_update;
 mod singer;
 mod slice_cmd;
 mod studio;
+mod synth_cmd;
 mod synth_edit;
 mod synth_install;
 mod takes;
@@ -486,6 +487,67 @@ enum YinseCommand {
         /// Open the page in the browser.
         #[arg(long)]
         open: bool,
+    },
+    /// Make a wavetable synth instrument without writing its file: from a recipe for a use (--kind pad, pluck, keys, bass, lead, bell) or from another
+    /// instrument (--from: only what you change is recorded). It goes into this machine's library as yinse:synth/local/<name> (every project finds it),
+    /// or next to a project (--project). Changes may follow at once: `muser yinse new warm --kind pad bright=-0.3 space=0.4`.
+    /// Every such instrument has the same six knobs, 0 = as designed: bright, attack, release, motion, width (-1 … 1) and space (0 … 1).
+    New {
+        /// Its name: lower-case letters, digits, - and _.
+        name: String,
+        /// The recipe to start from (default pad).
+        #[arg(long)]
+        kind: Option<String>,
+        /// Start from this instrument instead: yinse:synth/<owner>/<name>, <owner>/<name>, or the name of one of yours.
+        #[arg(long)]
+        from: Option<String>,
+        /// Put it next to this project (in <project folder>/yinse/), so that it travels with the project.
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long)]
+        zh: Option<String>,
+        #[arg(long)]
+        description: Option<String>,
+        /// Replace one of the same name.
+        #[arg(long)]
+        force: bool,
+        /// Skip the measurement at the end.
+        #[arg(long)]
+        no_check: bool,
+        /// Changes to make at once, as for `muser yinse set`.
+        sets: Vec<String>,
+    },
+    /// Say in a few lines what a wavetable synth instrument is now: each layer's oscillators, filter, envelopes, LFOs, modulations, macros and
+    /// effects, the six knobs, the effects common to all layers and on the aux path. The names shown are the paths `muser yinse set` takes.
+    Show {
+        /// yinse:synth/<owner>/<name>, <owner>/<name>, or the name of one of yours.
+        instrument: String,
+        #[arg(long)]
+        project: Option<String>,
+        /// The whole thing as JSON (every value, defaults filled in).
+        #[arg(long)]
+        json: bool,
+    },
+    /// Change one of your wavetable synth instruments by name=value, then measure it and say what changed (loudness, brightness, attack, width, whether it dies away).
+    /// The six knobs: bright=0.4 attack=-0.5 release=0.3 motion=1 width=-0.2 space=0.3. A macro by its name: growl=0.6.
+    /// Anything `muser yinse show` names: filter.cutoff=1200 osc1.level=0.5 osc2.octave=1 env.amp.attack=0.3 lfo1.rate=0.2 voice.mono=true level_db=-3
+    /// osc1.table=yinse:wavetable/akwf/epiano (or saw, square, sine, triangle). Lists: mod+=lfo1>filter.cutoff*0.5 mod-=2 lfo+=sine@0.2 macros+=growl osc+=copy.
+    /// Effects: effects+="reverb(mix=0.3, decay_seconds=4)" effects1.mix=0.5 effects-=1 effects=none; for all layers common+=… ; the side path aux+=… .
+    /// Layers: layers+=cloudbeer/pluck layers-=2 layer2.gain_db=-6 layer2.transpose=12 layer2.keys=[0,59] layer2.send=0.4 layer2.send_pre=true; layer2.filter.cutoff=900
+    /// reaches one layer, without `layerN.` the knobs go to every layer and the rest to the first.
+    Set {
+        instrument: String,
+        /// name=value, list+=item, list-=number.
+        #[arg(required = true)]
+        sets: Vec<String>,
+        #[arg(long)]
+        project: Option<String>,
+        /// Skip the measurement.
+        #[arg(long)]
+        no_check: bool,
+        /// The note held for the measurement (MIDI; default: the middle of the range).
+        #[arg(long)]
+        pitch: Option<u8>,
     },
     /// Check a yinse synth instrument without ears: hold a note and measure loudness, brightness and how the brightness moves in time (still, swinging with the beat, falling like a pluck), attack and tail, width, pitch (in tune, a knock at the start, vibrato), how much of the sound lies beside the harmonics; then what each macro, velocity and the register change. Ends with a few plain sentences; lines starting with ! want attention.
     Check {
@@ -1957,6 +2019,11 @@ fn cmd_yinse(command: YinseCommand) -> Result<()> {
         YinseCommand::Slice { audio, name, slices, beats, bpm, sensitivity, project, library, description, source, force, json } => {
             return slice_cmd::run(&audio, name, slices, beats, bpm, sensitivity, project, library, description, source, force, json)
         }
+        YinseCommand::New { name, kind, from, project, zh, description, force, no_check, sets } => {
+            return synth_cmd::new(&name, kind.as_deref(), from.as_deref(), project.as_deref(), zh.as_deref(), description.as_deref(), force, &sets, no_check);
+        }
+        YinseCommand::Show { instrument, project, json } => return synth_cmd::show(&instrument, project.as_deref(), json),
+        YinseCommand::Set { instrument, sets, project, no_check, pitch } => return synth_cmd::set(&instrument, &sets, project.as_deref(), no_check, pitch),
         YinseCommand::Check { instrument, params, pitch, tempo, beats, project, json } => {
             if let Some(p) = &project {
                 let p = std::path::absolute(p).unwrap_or_else(|_| std::path::PathBuf::from(p));

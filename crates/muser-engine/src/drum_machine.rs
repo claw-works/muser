@@ -47,6 +47,9 @@ pub struct Piece {
     pub tones: Vec<Tone>,
     pub metal: Option<Metal>,
     pub noise: Vec<Noise>,
+    /// 这一件的声音借别的乐器的一个键（比如库里一套真鼓的镲），再套上这里的衰减、gate、音量——
+    /// 909 的镲原机就是这么来的：一段录下来的真镲，过一个包络。
+    pub borrow: Option<Borrow>,
     /// 同一组里新的一下掐掉旧的。
     pub choke: String,
     /// 这么多秒以后收掉（0 = 不收）。
@@ -57,6 +60,31 @@ pub struct Piece {
     pub pan: f64,
     /// 力度管多少音量（0…1）。
     pub velocity: Option<f64>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Borrow {
+    /// 借谁的（`instrument` 的写法，比如 `yinse:kit/<作者>/<名字>`）和它的参数。
+    pub instrument: String,
+    pub params: InstrumentParams,
+    /// 它的哪个键。
+    pub key: u8,
+    /// 套在它上面的衰减（到 −60 dB 的秒数；0 = 不另外套，照它自己的）。
+    pub decay: f64,
+    pub decay2: f64,
+    pub mix2: f64,
+    /// 量化到几位（0 = 不动）：老机器的采样是低位数的。
+    pub bits: u32,
+    /// 过一个高通（0 = 不过）：真鼓的镲底下有一层低的，老机器的采样里没有。
+    pub highpass: f64,
+    pub level: f64,
+}
+
+impl Default for Borrow {
+    fn default() -> Self {
+        Self { instrument: String::new(), params: InstrumentParams::new(), key: 42, decay: 0.0, decay2: 0.0, mix2: 0.0, bits: 0, highpass: 0.0, level: 1.0 }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -199,7 +227,20 @@ pub fn load(path: &str) -> Result<&'static Loaded, String> {
 }
 
 pub fn version(path: &str) -> String {
-    load(path).map_or_else(|e| e, |l| l.stamp.clone())
+    // 自己的文件，加上借来的那些乐器的文件：哪个变了都算
+    load(path).map_or_else(
+        |e| e,
+        |l| {
+            let mut v = l.stamp.clone();
+            for b in l.file.pieces.iter().filter_map(|p| p.borrow.as_ref()) {
+                if let Some(rel) = b.instrument.trim().strip_prefix("yinse:") {
+                    v.push(';');
+                    v.push_str(&stamp(&crate::modal::resolve(rel)));
+                }
+            }
+            v
+        },
+    )
 }
 
 pub fn parse(text: &str, path: &Path) -> Result<Loaded, String> {
@@ -224,8 +265,18 @@ pub fn parse(text: &str, path: &Path) -> Result<Loaded, String> {
         if p.gate_release < 0.0 {
             return Err(format!("{at}: gate_release must be zero or a positive duration in seconds"));
         }
-        if p.tones.is_empty() && p.metal.is_none() && p.noise.is_empty() {
-            return Err(format!("{at}: needs tones, metal or noise"));
+        if p.tones.is_empty() && p.metal.is_none() && p.noise.is_empty() && p.borrow.is_none() {
+            return Err(format!("{at}: needs tones, metal, noise or borrow"));
+        }
+        if let Some(b) = &p.borrow {
+            if b.instrument.trim().is_empty() || b.key > 127 || b.bits > 24 || b.decay < 0.0 {
+                return Err(format!("{at}: borrow needs an instrument and a key (bits 0 … 24, decay 0 or more)"));
+            }
+            // 借的不能又是一台借别人的鼓机（免得绕圈）
+            if b.instrument.trim().strip_prefix("yinse:").is_some_and(is_drum) {
+                return Err(format!("{at}: borrow from a kit or another instrument, not from a drum machine"));
+            }
+            crate::instrument::check(&b.instrument, &b.params).map_err(|e| format!("{at}: borrow: {e}"))?;
         }
         for t in &p.tones {
             if !["sine", "triangle"].contains(&t.wave.as_str()) || !(t.hz > 10.0 && t.hz < 20_000.0) || !(t.decay > 0.0) {
@@ -466,6 +517,8 @@ struct Voice {
     age: usize,
     gate: usize,
     /// 被掐、到了 gate：还剩多少帧淡完。
+    /// 借来的那件：它自己的衰减、音量、位数（声音在 Machine 的 guests 里，照鼓件的号取）。
+    guest: Option<(Fall, f64, u32, Vec<Biquad>)>,
     closing: Option<usize>,
     /// 这次收是在多少帧里淡完的。
     close_len: usize,
@@ -494,11 +547,13 @@ pub struct Machine {
     sr: f64,
     voices: Vec<Voice>,
     seed: u32,
+    /// 每个借别人声音的鼓件各有一件乐器（照鼓件的号放）和它这一块的声音。
+    guests: Vec<Option<(crate::instrument::TrackInstrument, AudioBuffer<f32>)>>,
 }
 
 impl Machine {
     pub fn new(loaded: &'static Loaded, params: Params) -> Self {
-        Self { loaded, params, sr: 48_000.0, voices: Vec::new(), seed: 0x2468_ace1 }
+        Self { loaded, params, sr: 48_000.0, voices: Vec::new(), seed: 0x2468_ace1, guests: Vec::new() }
     }
 }
 
@@ -506,6 +561,18 @@ impl Playable for Machine {
     fn prepare(&mut self, spec: &ProcessSpec) {
         self.sr = spec.sample_rate;
         self.voices.clear();
+        self.guests = self
+            .loaded
+            .file
+            .pieces
+            .iter()
+            .map(|p| {
+                let b = p.borrow.as_ref()?;
+                let mut inst = crate::instrument::resolve_for(&b.instrument, &b.params, spec).ok()?;
+                inst.prepare(spec);
+                Some((inst, AudioBuffer::new(2, spec.max_block_size.max(1))))
+            })
+            .collect();
     }
 
     fn note_on(&mut self, note: NoteRef, velocity: f32, accent: bool) {
@@ -623,7 +690,17 @@ impl Playable for Machine {
         } else {
             ((0.03 * sr) as usize).max(CLOSE)
         };
-        self.voices.push(Voice { piece: pi, tones, metal, noise, gain, age: 0, gate, closing: None, close_len, seed: self.seed | 1 });
+        // 借来的那件：在它自己的乐器上敲那个键，这里只管套衰减
+        let guest = p.borrow.as_ref().and_then(|b| {
+            let (inst, _) = self.guests.get_mut(pi)?.as_mut()?;
+            inst.set_param("tune", self.params.get(pi, 0));
+            inst.note_on(NoteRef { channel: 9, key: b.key, id: None }, velocity, accent);
+            let fall = if b.decay > 0.0 { Fall::new(b.decay, b.decay2, b.mix2, scale, sr) } else { Fall::new(60.0, 0.0, 0.0, 1.0, sr) };
+            // 两节高通（每个倍频程 24 dB）
+            let hp = if b.highpass > 0.0 { vec![Biquad::new(1, b.highpass, 0.707, sr); 2] } else { Vec::new() };
+            Some((fall, b.level, b.bits, hp))
+        });
+        self.voices.push(Voice { piece: pi, tones, metal, noise, guest, gain, age: 0, gate, closing: None, close_len, seed: self.seed | 1 });
         if self.voices.len() > 48 {
             self.voices.remove(0);
         }
@@ -645,9 +722,31 @@ impl Playable for Machine {
         }
         let stereo = buffer.num_channels() > 1;
         let sr = self.sr;
+        // 借来的那几件：有声部在用的先各算一块
+        for (pi, g) in self.guests.iter_mut().enumerate() {
+            if let Some((inst, buf)) = g {
+                if self.voices.iter().any(|v| v.piece == pi && v.guest.is_some()) {
+                    if buf.num_frames() != frames {
+                        *buf = AudioBuffer::new(2, frames);
+                    }
+                    inst.process(buf);
+                }
+            }
+        }
+        let guests = &self.guests;
         for v in &mut self.voices {
+            let borrowed = if v.guest.is_some() { guests.get(v.piece).and_then(Option::as_ref).map(|g| &g.1) } else { None };
             for j in 0..frames {
                 let mut x = 0.0f64;
+                if let (Some((fall, level, bits, hp)), Some(buf)) = (&mut v.guest, borrowed) {
+                    let mut s = hp.iter_mut().fold(0.5 * f64::from(buf.channel(0)[j] + buf.channel(1)[j]), |x, f| f.tick(x));
+                    if *bits > 0 {
+                        // 低位数的采样：四舍五入到那么多级
+                        let steps = f64::from(1u32 << (*bits - 1));
+                        s = (s * steps).round() / steps;
+                    }
+                    x += s * fall.tick() * *level * 2.0;
+                }
                 for t in &mut v.tones {
                     t.phase = (t.phase + t.hz * t.up / sr).fract();
                     t.up = 1.0 + (t.up - 1.0) * t.up_k;
@@ -701,7 +800,8 @@ impl Playable for Machine {
             v.closing != Some(0)
                 && !(v.tones.iter().all(|t| t.fall.done())
                     && v.metal.as_ref().is_none_or(|m| m.bands.iter().all(|b| b.1.done()))
-                    && v.noise.iter().all(|n| n.bursts == 0 && n.fall.done()))
+                    && v.noise.iter().all(|n| n.bursts == 0 && n.fall.done())
+                    && v.guest.as_ref().is_none_or(|g| g.0.done()))
         });
     }
 }
@@ -758,6 +858,24 @@ mod tests {
         let stretched = hit(extended, &slower, &[(46, 0)], 42);
         assert!(stretched[38 * 480..39 * 480].iter().any(|v| v.abs() > 0.001));
         assert!(stretched[40 * 480..].iter().all(|v| *v == 0.0));
+    }
+
+    /// 借别的乐器的一个键：有声，套上的衰减管着它多长；借鼓机的不行。
+    #[test]
+    fn a_piece_can_borrow_a_key_of_another_instrument() {
+        let kit = |decay: &str| {
+            format!(
+                r#"{{ "format": "muser-yinse-drum", "name": "b", "pieces": [
+                {{ "name": "ride", "keys": [51], "borrow": {{ "instrument": "drums.acoustic", "key": 51{decay} }} }} ] }}"#
+            )
+        };
+        let rms = |y: &[f32]| (y.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / y.len().max(1) as f64).sqrt();
+        let long: &'static Loaded = Box::leak(Box::new(parse(&kit(""), Path::new("/tmp/b.yinse.json")).unwrap()));
+        let short: &'static Loaded = Box::leak(Box::new(parse(&kit(r#", "decay": 0.08"#), Path::new("/tmp/b.yinse.json")).unwrap()));
+        let (a, b) = (hit(long, &Params::default(), &[(51, 0)], 60), hit(short, &Params::default(), &[(51, 0)], 60));
+        assert!(rms(&a[..4800]) > 0.003, "the borrowed ride sounds ({})", rms(&a[..4800]));
+        assert!(rms(&a[9600..14_400]) > 10.0 * rms(&b[9600..14_400]).max(1e-9), "the envelope shortens it");
+        assert!(parse(&kit("").replace("drums.acoustic", "no.such.instrument"), Path::new("/tmp/b.yinse.json")).is_err());
     }
 
     #[test]

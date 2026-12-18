@@ -16,8 +16,10 @@ use serde_json::{json, Map, Value};
 use crate::web::{header, host_allowed, query, read_body, respond_json};
 
 const PAGE: &str = include_str!("synth_edit.html");
+/// 正面：一件乐器的样子（选音色、六个大旋钮、层、键盘）。上面那个是"高级"。
+const FRONT: &str = include_str!("synth_play.html");
 
-struct State {
+pub(crate) struct State {
     /// 存自己的音色的库：本机的音色库。
     home: PathBuf,
     /// 工程旁边的 `yinse/`（没有工程就是运行的这个目录里的）：里面的也能改。
@@ -55,12 +57,17 @@ fn file_text(doc: &Value) -> String {
 }
 
 /// 这个文件是不是在自己的库里（能改）。
-fn mine(state: &State, path: &Path) -> bool {
+pub(crate) fn mine(state: &State, path: &Path) -> bool {
     let within = |root: &Path| path.starts_with(root) || path.canonicalize().is_ok_and(|p| root.canonicalize().is_ok_and(|h| p.starts_with(h)));
+    // 不在任何一个音色库里的文件（从磁盘上直接载入的）：是你自己的东西，就地改
+    if !modal::roots().iter().filter(|r| !r.as_os_str().is_empty()).any(|r| within(r)) && !within(&state.beside) {
+        return path.is_file();
+    }
     // 本机库里只有 local 这个作者名下的是自己做的（装下来的别人的音色也在这个库里）
     // 本机库里 local 名下的（以前的位置里的也算）、工程旁边的
     let local = |lib: PathBuf, family: &str| lib.join("instruments").join(family).join("local");
-    ["synth", "rack"].iter().any(|f| within(&local(state.home.clone(), f)) || within(&local(modal::old_library(), f))) || within(&state.beside)
+    ["synth", "rack", "drum", "preset"].iter().any(|f| within(&local(state.home.clone(), f)) || within(&local(modal::old_library(), f)))
+        || within(&state.beside)
 }
 
 /// 各个库里的波表音色和波表：先找到的算数（工程旁边的在最前）。
@@ -77,19 +84,21 @@ fn list(state: &State) -> Value {
     roots.extend(modal::roots().into_iter().filter(|r| !same(r, &state.home) && !same(r, &state.beside)));
     for root in roots {
         let (beside, home) = (same(&root, &state.beside), same(&root, &state.home));
-        for (family, owner) in ["synth", "rack"].into_iter().flat_map(|f| dirs(root.join("instruments").join(f)).into_iter().map(move |o| (f, o))) {
+        for (family, owner) in ["synth", "rack", "drum"].into_iter().flat_map(|f| dirs(root.join("instruments").join(f)).into_iter().map(move |o| (f, o))) {
             for dir in dirs(owner.clone()) {
                 let (o, n) = (last(&owner), last(&dir));
                 let spec = format!("yinse:{family}/{o}/{n}");
                 let Ok(text) = std::fs::read_to_string(dir.join(format!("{n}.yinse.json"))) else { continue };
                 let Ok(doc) = serde_json::from_str::<Value>(&text) else { continue };
-                if (doc["format"] != ys::FORMAT && doc["format"] != muser_engine::rack::FORMAT) || !seen.insert(spec.clone()) {
+                if (doc["format"] != ys::FORMAT && doc["format"] != muser_engine::rack::FORMAT && doc["format"] != muser_engine::drum_machine::FORMAT)
+                    || !seen.insert(spec.clone())
+                {
                     continue;
                 }
                 let own = beside || (home && o == "local");
                 let entry = json!({ "spec": spec, "name": n, "owner": o, "zh": doc["zh"], "description": doc["description"], "base": doc["base"],
                     "layers": doc["layers"].as_array().map_or(0, Vec::len), "beside": beside,
-                    "kind": family, "devices": doc["devices"].as_array().map_or(0, Vec::len) });
+                    "kind": family, "devices": doc["devices"].as_array().map_or(0, Vec::len), "pieces": doc["pieces"].as_array().map_or(0, Vec::len) });
                 if own { &mut mine } else { &mut library }.push(entry);
             }
         }
@@ -112,10 +121,11 @@ fn list(state: &State) -> Value {
         "live": cfg!(feature = "device"), "basic": ["sine", "triangle", "saw", "square"], "warps": ys::WARPS, "filters": ys::FILTERS })
 }
 
-fn rel_of(spec: &str) -> Result<&str, String> {
+pub(crate) fn rel_of(spec: &str) -> Result<&str, String> {
     spec.trim()
         .strip_prefix("yinse:")
-        .filter(|r| r.starts_with("synth/") || r.starts_with("rack/"))
+        // 也可以是一个文件的完整路径：从磁盘上直接载入的一件
+        .filter(|r| r.starts_with("synth/") || r.starts_with("rack/") || r.starts_with("drum/") || (Path::new(r).is_absolute() && r.ends_with(".yinse.json")))
         .ok_or_else(|| format!("'{spec}' is not a yinse synth instrument or rack"))
 }
 
@@ -191,24 +201,545 @@ fn catalog() -> Value {
         "builtin": muser_engine::instrument::available(), "ops": muser_engine::rack::OPS, "shapes": muser_engine::rack::SHAPES })
 }
 
+// —— 正面：选音色（不把清单放进页面里：点哪一类才去找，一次一页）、一件乐器的旋钮 ——
+
+/// 一个库里某一类的乐器：（写法, 名字, 作者, 中文名, 说明）。有 index.json 就读它，没有就看文件夹（只看名字，不读每件的文件）。
+type Found = (String, String, String, String, String, Option<String>);
+
+fn family_in(root: &Path, family: &str) -> Vec<Found> {
+    let mut out = Vec::new();
+    if let Some(index) = std::fs::read_to_string(root.join("index.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+        let prefix = format!("yinse:{family}/");
+        for i in index["instruments"].as_array().into_iter().flatten().filter(|i| i["spec"].as_str().is_some_and(|s| s.starts_with(&prefix))) {
+            let text = |k: &str| i[k].as_str().unwrap_or("").to_string();
+            out.push((text("spec"), text("name"), text("owner"), text("zh"), text("description"), Some(text("kind"))));
+        }
+        return out;
+    }
+    let dirs = |p: PathBuf| -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        v.sort();
+        v
+    };
+    let last = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    for a in dirs(root.join("instruments").join(family)) {
+        let n = last(&a);
+        if a.join(format!("{n}.yinse.json")).is_file() {
+            out.push((format!("yinse:{family}/{n}"), n, String::new(), String::new(), String::new(), None));
+            continue;
+        }
+        for b in dirs(a.clone()) {
+            let m = last(&b);
+            if b.join(format!("{m}.yinse.json")).is_file() {
+                out.push((format!("yinse:{family}/{n}/{m}"), m, n.clone(), String::new(), String::new(), None));
+            }
+        }
+    }
+    out
+}
+
+/// 有哪几类：我的、库里有的各类（看文件夹的名字）、内置的。
+fn cats(_state: &State) -> Value {
+    let mut families: Vec<String> = Vec::new();
+    for root in modal::roots() {
+        for e in std::fs::read_dir(root.join("instruments")).into_iter().flatten().flatten().filter(|e| e.path().is_dir()) {
+            let n = e.file_name().to_string_lossy().into_owned();
+            // 预设都是自己存的，在"我的"里
+            if !n.starts_with('.') && n != "preset" && !families.contains(&n) {
+                families.push(n);
+            }
+        }
+    }
+    // 常用的排前面
+    let order = ["synth", "rack", "drum", "kit", "strike", "pluck", "bow", "blow", "voice", "slice"];
+    families.sort_by_key(|f| (order.iter().position(|o| o == f).unwrap_or(order.len()), f.clone()));
+    json!({ "kinds": ys::KINDS, "cats": std::iter::once("mine".to_string()).chain(families).chain(std::iter::once("builtin".to_string())).collect::<Vec<_>>(),
+        "added": muser_engine::profile::added_libraries("yinse").iter().map(|p| p.display().to_string()).collect::<Vec<_>>() })
+}
+
+/// 一类里的一页。`q`：名字、中文名、说明里有这几个字的。清单每次现找，不留着。
+fn browse(state: &State, cat: &str, q: &str, kind: &str, offset: usize, limit: usize) -> Value {
+    let q = q.trim().to_lowercase();
+    let mut all: Vec<Found> = Vec::new();
+    match cat {
+        "mine" => {
+            for i in list(state)["mine"].as_array().into_iter().flatten() {
+                let text = |k: &str| i[k].as_str().unwrap_or("").to_string();
+                all.push((text("spec"), text("name"), text("owner"), text("zh"), text("description"), None));
+            }
+            // 存下来的预设（别的乐器 + 拧好的参数）
+            let dir = state.home.join("instruments").join("preset").join("local");
+            let mut names: Vec<String> = std::fs::read_dir(&dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|e| e.path().is_dir())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            for n in names {
+                if let Some(doc) = muser_engine::instrument::preset_of(&format!("preset/local/{n}")) {
+                    let text = |k: &str| doc[k].as_str().unwrap_or("").to_string();
+                    all.push((format!("yinse:preset/local/{n}"), n, "local".into(), text("zh"), text("description"), None));
+                }
+            }
+        }
+        "builtin" => {
+            for i in muser_engine::instrument::catalog() {
+                all.push((i.name.clone(), i.name, i.family, String::new(), i.description, None));
+            }
+        }
+        family if family.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') => {
+            let mut seen = std::collections::BTreeSet::new();
+            for root in modal::roots() {
+                for e in family_in(&root, family) {
+                    // 自己做的在"我的"里
+                    if seen.insert(e.0.clone()) && !(e.2 == "local" && (same(&root, &state.home) || same(&root, &state.beside))) {
+                        all.push(e);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    if !q.is_empty() {
+        all.retain(|e| [&e.1, &e.3, &e.4, &e.2].iter().any(|t| t.to_lowercase().contains(&q)));
+    }
+    // 按用途挑（合成器）：清单里写着的照它；没写的（没有 index.json 的库、自己做的）才去读那一件
+    if !kind.is_empty() {
+        all.retain(|e| match &e.5 {
+            Some(k) => k == kind,
+            None => e.0.strip_prefix("yinse:").filter(|r| ys::is_synth(r)).and_then(|r| ys::load(r).ok()).is_some_and(|i| i.kind == kind),
+        });
+    }
+    let total = all.len();
+    let items: Vec<Value> = all
+        .into_iter()
+        .skip(offset)
+        .take(limit)
+        .map(|(spec, name, owner, zh, description, _)| {
+            let short: String = description.chars().take(140).collect();
+            json!({ "spec": spec, "name": name, "owner": owner, "zh": zh, "description": short })
+        })
+        .collect();
+    json!({ "cat": cat, "total": total, "offset": offset, "items": items })
+}
+
+/// 一件乐器给正面看的样子：名字、说明、音域、能拧的东西；波表合成器还有它的层。
+fn info(state: &State, spec: &str) -> Result<Value, String> {
+    let spec = spec.trim();
+    let knob = |name: &str, min: f64, max: f64, value: f64, unit: &str| json!({ "name": name, "min": min, "max": max, "value": value, "unit": unit });
+    let synth_kind = spec.strip_prefix("yinse:").filter(|r| r.starts_with("synth/") || r.starts_with("rack/") || r.starts_with("drum/") || r.starts_with('/'));
+    if let Some(rel) = synth_kind.filter(|r| ys::is_synth(r) || muser_engine::rack::is_rack(r) || muser_engine::drum_machine::is_drum(r)) {
+        if ys::is_synth(rel) {
+            let cur = open_at(state, spec, rel)?;
+            let stack = cur["stack"].as_array().cloned().unwrap_or_default();
+            // 六个大旋钮：各层里写的（第一层的算数）；宏：各层的，同名的只算一次
+            let play: Vec<Value> = ys::PLAY.iter().map(|(k, lo, hi, _)| knob(k, *lo, *hi, stack[0]["patch"]["play"][*k].as_f64().unwrap_or(0.0), "")).collect();
+            let mut macros: Vec<Value> = Vec::new();
+            for l in &stack {
+                for m in l["patch"]["macros"].as_array().into_iter().flatten() {
+                    let n = m["name"].as_str().unwrap_or("");
+                    if !n.is_empty() && !macros.iter().any(|k| k["name"] == n) {
+                        macros.push(knob(n, 0.0, 1.0, m["value"].as_f64().unwrap_or(0.0), ""));
+                    }
+                }
+            }
+            let layers: Vec<Value> = stack
+                .iter()
+                .map(|l| {
+                    let p = &l["patch"];
+                    let what = l["base"].as_str().map(|b| b.trim_start_matches("yinse:synth/").to_string()).unwrap_or_else(|| {
+                        let o = &p["osc"][0];
+                        if o["sample"].is_object() {
+                            o["sample"]["wav"].as_str().unwrap_or("").rsplit('/').next().unwrap_or("").to_string()
+                        } else {
+                            p["tables"][o["table"].as_str().unwrap_or("")].as_str().map_or("wavetable".to_string(), |t| t.trim_start_matches("yinse:wavetable/").to_string())
+                        }
+                    });
+                    json!({ "what": what, "gain_db": l["gain_db"], "send": l["send"], "effects": p["effects"].as_array().map(|e| e.iter().filter_map(|e| e["type"].as_str()).collect::<Vec<_>>()) })
+                })
+                .collect();
+            return Ok(
+                json!({ "spec": spec, "kind": "synth", "editable": cur["editable"], "zh": cur["zh"], "description": cur["description"], "range": cur["range"], "summary": cur["summary"],
+                "play": play, "knobs": macros, "layers": layers, "use": cur["kind"], "has_aux": cur["aux"].as_array().is_some_and(|a| !a.is_empty()),
+                "mono": stack[0]["patch"]["voice"]["mono"] }),
+            );
+        }
+        let cur = open_at(state, spec, rel)?;
+        let kind = if cur["drum"].is_object() { "drum" } else { "rack" };
+        let knobs: Vec<Value> = cur["rack"]["macros"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|m| knob(m["name"].as_str().unwrap_or(""), 0.0, 1.0, m["value"].as_f64().unwrap_or(0.0), ""))
+            .collect();
+        let pieces: Vec<Value> = cur["drum"]["pieces"].as_array().into_iter().flatten().map(|p| json!({ "name": p["name"], "key": p["keys"][0] })).collect();
+        return Ok(
+            json!({ "spec": spec, "kind": kind, "editable": cur["editable"], "zh": cur["zh"], "description": cur["description"], "range": cur["range"], "summary": cur["summary"],
+            "play": [], "knobs": knobs, "layers": [], "pieces": pieces }),
+        );
+    }
+    // 别的乐器（内置的、库里的钢琴古筝唢呐 …）：它自己有什么参数就是什么。预设：旋钮现在的位置就是它存的
+    let preset = spec.strip_prefix("yinse:").and_then(muser_engine::instrument::preset_of);
+    let d = muser_engine::instrument::describe(spec).ok_or_else(|| format!("'{spec}' is not an instrument muser knows"))?;
+    let mut knobs = Vec::new();
+    for p in &d.params {
+        let v = serde_json::to_value(p).unwrap_or(Value::Null);
+        if let (Some(n), Some(lo), Some(hi)) = (v["name"].as_str(), v["min"].as_f64(), v["max"].as_f64()) {
+            knobs.push(knob(n, lo, hi, v["current"].as_f64().unwrap_or(lo), v["unit"].as_str().unwrap_or("")));
+        }
+    }
+    let drums = serde_json::to_value(d.notes).is_ok_and(|n| n.to_string().to_lowercase().contains("drum"));
+    let own = preset.is_some() && spec.strip_prefix("yinse:").is_some_and(|r| mine(state, &modal::resolve(r)));
+    Ok(
+        json!({ "spec": spec, "kind": if drums { "kit" } else { "other" }, "editable": own, "zh": preset.as_ref().map_or("", |p| p["zh"].as_str().unwrap_or("")), "description": d.description,
+        "range": [d.range.0, d.range.1], "summary": d.family, "play": [], "knobs": knobs, "layers": [], "mono": d.polyphony == 1,
+        "preset": preset.as_ref().map(|p| json!({ "instrument": p["instrument"], "params": p["params"] })) }),
+    )
+}
+
+/// 加一个来源：一个音色库的文件夹（里面有 instruments/）记下来以后一直找它；一件乐器的文件（或它的文件夹）直接给出写法。
+fn source(path: &str) -> Result<Value, String> {
+    let p = PathBuf::from(&*muser_engine::plugin::expand_home(path.trim()));
+    if path.trim().is_empty() || !p.exists() {
+        return Err(format!("'{path}' is not there"));
+    }
+    if p.is_dir() && p.join("instruments").is_dir() {
+        muser_engine::profile::add_library("yinse", &p)?;
+        return Ok(json!({ "added": p.display().to_string() }));
+    }
+    let file =
+        if p.is_dir() { p.join(format!("{}.yinse.json", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())) } else { p.clone() };
+    if file.is_file() && file.to_string_lossy().ends_with(".yinse.json") {
+        return Ok(json!({ "spec": format!("yinse:{}", file.display()) }));
+    }
+    Err(format!("'{}' is neither a sound library (a folder with instruments/ in it) nor an instrument (a .yinse.json file or its folder)", p.display()))
+}
+
+/// 让系统弹一个"选文件夹"的窗口（macOS）。别的系统上页面让人把路径贴进来。
+fn pick_folder() -> Result<Value, String> {
+    if !cfg!(target_os = "macos") {
+        return Err("type the path".into());
+    }
+    let out = std::process::Command::new("osascript")
+        .args(["-e", r#"POSIX path of (choose folder with prompt "A sound library (a folder with instruments/ in it), or the folder of one instrument")"#])
+        .output()
+        .map_err(|e| e.to_string())?;
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if !out.status.success() || path.is_empty() {
+        return Err("nothing chosen".into());
+    }
+    Ok(json!({ "path": path }))
+}
+
+/// 别的乐器（物理建模的、内置的、库里采样的）拧好了存成一件新乐器：一件预设——那件乐器 + 这些参数。
+/// `spec`：现在弹的这件（它自己是预设的话，新的照它说的那件乐器存，参数叠在它的上面）；`name`：新的名字（改自己的一件预设不用给）。
+fn save_preset(state: &State, body: &Value) -> Result<Value, String> {
+    let spec = body["spec"].as_str().ok_or("spec")?.trim();
+    let old = spec.strip_prefix("yinse:").and_then(muser_engine::instrument::preset_of);
+    let (instrument, mut params) = match &old {
+        Some(p) => (p["instrument"].as_str().unwrap_or("").to_string(), p["params"].as_object().cloned().unwrap_or_default()),
+        None => (spec.to_string(), Map::new()),
+    };
+    for (k, v) in body["params"].as_object().into_iter().flatten() {
+        params.insert(k.clone(), v.clone());
+    }
+    let name = match body["name"].as_str().map(str::trim).filter(|n| !n.is_empty()) {
+        Some(n) => n.to_string(),
+        None if old.is_some() && spec.starts_with("yinse:preset/local/") => spec.rsplit('/').next().unwrap_or("").to_string(),
+        None => return Err("a name for the new instrument".into()),
+    };
+    if !name_ok(&name) {
+        return Err("a name of lower-case letters, digits, - and _".into());
+    }
+    let d = muser_engine::instrument::describe(&instrument).ok_or_else(|| format!("'{instrument}' is not an instrument muser knows"))?;
+    let doc = json!({ "format": muser_engine::instrument::PRESET_FORMAT, "name": name, "zh": body["zh"].as_str().or(old.as_ref().and_then(|p| p["zh"].as_str())).unwrap_or(""),
+        "description": body["description"].as_str().map(str::to_string).unwrap_or_else(|| format!("preset of {}", d.name.trim_start_matches("yinse:"))), "instrument": instrument, "params": params });
+    // 先看这些参数那件乐器认不认
+    let as_params: muser_core::InstrumentParams = params.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    muser_engine::instrument::check(&instrument, &as_params).map_err(|e| e.to_string())?;
+    let dir = state.home.join("instruments").join("preset").join("local").join(&name);
+    let file = dir.join(format!("{name}.yinse.json"));
+    if file.exists() && body["name"].is_string() && body["force"] != true {
+        return Err(format!("yinse:preset/local/{name} already exists"));
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::write(&file, file_text(&doc)).map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(json!({ "spec": format!("yinse:preset/local/{name}") }))
+}
+
+/// 删掉自己的一件（本机库里 local 名下的、工程旁边的）：整个文件夹。库里别人的、磁盘上别处的文件不删。
+fn delete(state: &State, spec: &str) -> Result<Value, String> {
+    let rel = spec
+        .trim()
+        .strip_prefix("yinse:")
+        .filter(|r| ["synth/", "rack/", "drum/", "preset/"].iter().any(|f| r.starts_with(f)))
+        .ok_or("only your own instruments can be deleted")?;
+    let file = modal::resolve(rel);
+    let dir = file.parent().ok_or("no folder")?;
+    let name = rel.rsplit('/').next().unwrap_or("");
+    let listed = modal::roots().iter().chain(std::iter::once(&state.beside)).any(|r| !r.as_os_str().is_empty() && dir.starts_with(r));
+    if !file.is_file() || !mine(state, &file) || !listed || dir.file_name().is_none_or(|n| n.to_string_lossy() != name) {
+        return Err(format!("{spec} is not one of your own instruments"));
+    }
+    std::fs::remove_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    Ok(json!({ "deleted": spec }))
+}
+
+/// 正面上拧过的东西存进音色：六个大旋钮、宏、每层的音量和发送。库里的音色：先照着它做一件自己的（`name`），存进那一件。
+fn save_play(state: &State, body: &Value) -> Result<Value, String> {
+    let mut spec = body["spec"].as_str().ok_or("spec")?.to_string();
+    let mut cur = open(state, &spec)?;
+    if !cur["stack"].is_array() {
+        return Err("only wavetable synth instruments keep their knobs in the file; for this one copy the instrument_params into the project".into());
+    }
+    if cur["editable"] != true {
+        let name = body["name"].as_str().ok_or("a name for your own copy")?;
+        spec = create(state, &json!({ "name": name, "from": spec }))?["spec"].as_str().unwrap_or("").to_string();
+        cur = open(state, &spec)?;
+    }
+    for l in cur["stack"].as_array_mut().into_iter().flatten() {
+        for (k, v) in body["play"].as_object().into_iter().flatten() {
+            if !l["patch"]["play"].is_object() {
+                l["patch"]["play"] = json!({});
+            }
+            l["patch"]["play"][k] = v.clone();
+        }
+        for m in l["patch"]["macros"].as_array_mut().into_iter().flatten() {
+            if let Some(v) = m["name"].as_str().and_then(|n| body["macros"].get(n)) {
+                m["value"] = v.clone();
+            }
+        }
+    }
+    for (i, l) in body["layers"].as_array().into_iter().flatten().enumerate() {
+        if let Some(to) = cur["stack"].get_mut(i) {
+            for k in ["gain_db", "send"] {
+                if l[k].is_number() {
+                    to[k] = l[k].clone();
+                }
+            }
+        }
+    }
+    save(state, &crate::synth_cmd::body_of(&cur))?;
+    Ok(json!({ "spec": spec }))
+}
+
 /// 一件音色现在的样子：各样东西的值、它每张表的形状、能不能改。
-fn open(state: &State, spec: &str) -> Result<Value, String> {
+pub(crate) fn open(state: &State, spec: &str) -> Result<Value, String> {
     let rel = rel_of(spec)?;
+    open_at(state, spec, rel)
+}
+
+/// 同上；`rel` 是 `yinse:` 后面的那一截（也可以是一个文件的完整路径：从文件夹里直接载入的）。
+fn open_at(state: &State, spec: &str, rel: &str) -> Result<Value, String> {
     if muser_engine::rack::is_rack(rel) {
         return open_rack(state, spec, rel);
+    }
+    if muser_engine::drum_machine::is_drum(rel) {
+        // 一台鼓机：它的文件原样给页面（每个鼓件的配方）
+        let path = modal::resolve(rel);
+        let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?).map_err(|e| e.to_string())?;
+        let l = muser_engine::drum_machine::load(rel)?;
+        let keys = l.keys();
+        return Ok(
+            json!({ "spec": spec, "kind": "drum", "path": path.display().to_string(), "editable": mine(state, &path), "zh": doc["zh"], "description": doc["description"],
+            "drum": doc, "range": [keys.first(), keys.last()], "summary": format!("drum machine: {} pieces: {}", l.file.pieces.len(), l.pieces_text()) }),
+        );
     }
     let path = modal::resolve(rel);
     let own: Value = serde_json::from_str(&std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?).map_err(|e| e.to_string())?;
     let inst = ys::load(rel)?;
-    let patch = ys::patch_value(inst);
     let dir = path.parent().unwrap_or(Path::new("."));
-    let mut shapes = Map::new();
-    for (k, t) in patch["tables"].as_object().into_iter().flatten() {
-        shapes.insert(k.clone(), json!(ys::table_shape(t, dir, 128, 24)?));
+    // 每层一份：读好以后的样子、波表的形状、这一层在文件里写的那几样（照哪件、音量、移调、音区、力度）
+    let mut stack = Vec::new();
+    for (i, patch) in ys::layer_values(inst).into_iter().enumerate() {
+        let mut shapes = Map::new();
+        for (k, t) in patch["tables"].as_object().into_iter().flatten() {
+            shapes.insert(k.clone(), json!(ys::table_shape(t, dir, 128, 24)?));
+        }
+        let l = if own["layers"].is_array() { &own["layers"][i] } else { &own };
+        let or = |v: &Value, d: Value| if v.is_null() { d } else { v.clone() };
+        let layered = own["layers"].is_array();
+        stack.push(json!({ "patch": patch, "shapes": shapes, "base": l["base"],
+            "send": if layered { or(&l["send"], json!(0.0)) } else { json!(0.0) }, "send_pre": if layered { or(&l["send_pre"], json!(false)) } else { json!(false) },
+            "gain_db": if layered { or(&l["gain_db"], json!(0.0)) } else { json!(0.0) }, "transpose": if layered { or(&l["transpose"], json!(0)) } else { json!(0) },
+            "keys": if layered { or(&l["keys"], json!([0, 127])) } else { json!([0, 127]) }, "velocities": if layered { or(&l["velocities"], json!([0.0, 1.0])) } else { json!([0.0, 1.0]) } }));
     }
+    let common = if own["layers"].is_array() && own["effects"].is_array() { own["effects"].clone() } else { json!([]) };
+    let aux = if own["layers"].is_array() && own["aux"].is_array() { own["aux"].clone() } else { json!([]) };
     Ok(json!({ "spec": spec, "path": path.display().to_string(), "editable": mine(state, &path),
-        "base": own["base"], "zh": own["zh"], "description": own["description"], "patch": patch, "shapes": shapes,
-        "layers": own["layers"], "range": inst.range, "summary": inst.summary() }))
+        "base": own["base"], "zh": own["zh"], "description": own["description"], "stack": stack, "common": common, "aux": aux, "kind": inst.kind,
+        "level_db": if own["layers"].is_array() { own["level_db"].as_f64().unwrap_or(0.0) } else { 0.0 },
+        "range": inst.range, "summary": inst.summary() }))
+}
+
+/// 一段录音给页面看的样子：多长、每一小段的峰值（最多 400 个）。
+fn wave_of(path: &Path) -> Result<Value, String> {
+    wave_part(path, 0.0, 1.0)
+}
+
+/// 同上，峰值只画 `from`…`to`（0…1）那一段（放大了看）。
+fn wave_part(path: &Path, from: f64, to: f64) -> Result<Value, String> {
+    let (x, sr) = muser_engine::voice_record::read(path)?;
+    let n = x.len();
+    let top = x.iter().fold(1e-9f32, |m, v| m.max(v.abs()));
+    let (a, b) = (((from * n as f64) as usize).min(n), ((to * n as f64) as usize).min(n));
+    let part = if b > a + 8 { &x[a..b] } else { &x[..] };
+    let step = part.len().div_ceil(400).max(1);
+    let peaks: Vec<f32> = part.chunks(step).map(|c| (c.iter().fold(0f32, |m, v| m.max(v.abs())) / top * 1000.0).round() / 1000.0).collect();
+    Ok(json!({ "path": path.display().to_string(), "file": path.file_name().map(|f| f.to_string_lossy().into_owned()), "samples": n, "sr": sr,
+        "seconds": (n as f64 / f64::from(sr) * 1000.0).round() / 1000.0, "peaks": peaks }))
+}
+
+/// 把一段录音拆成谐波、重新画成一张波表（`<录音的名字>-harmonics.wav`，放在这件音色的文件夹里）：
+/// 录音的 `from`…`to`（0…1）那一段里匀着取 `frames` 帧，每帧是那一刻各个泛音的响度和相位。
+fn resynth(state: &State, body: &Value) -> Result<Value, String> {
+    let file = modal::resolve(rel_of(body["spec"].as_str().unwrap_or(""))?);
+    if !mine(state, &file) {
+        return Err("this instrument is in a library: make your own from it first".into());
+    }
+    let src = PathBuf::from(body["path"].as_str().unwrap_or(""));
+    let seconds = wave_of(&src)?["seconds"].as_f64().unwrap_or(0.0);
+    let (from, to) = (body["from"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * seconds, body["to"].as_f64().unwrap_or(1.0).clamp(0.0, 1.0) * seconds);
+    let count = body["frames"].as_u64().unwrap_or(32).clamp(1, 256) as usize;
+    let (frames, info) = muser_engine::wavetable_make::from_recording(&src, count, Some((from, to)))?;
+    let stem = src.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "recording".into());
+    let to_file = file.parent().ok_or("no folder")?.join(format!("{stem}-harmonics-{}.wav", body["osc"].as_u64().unwrap_or(1)));
+    muser_engine::wavetable_make::write(&to_file, &frames)?;
+    Ok(
+        json!({ "wav": to_file.display().to_string(), "frame": frames.first().map_or(2048, Vec::len), "frames": frames.len(), "pitch_hz": (info.pitch_hz * 10.0).round() / 10.0,
+        "from_seconds": info.from_seconds, "to_seconds": info.to_seconds, "harmonics": info.harmonics }),
+    )
+}
+
+/// 页面传上来的一个 wav：放进这件音色自己的文件夹（要是自己的音色），读得了才留下。
+fn upload(state: &State, spec: &str, name: &str, bytes: &[u8]) -> Result<Value, String> {
+    let file = modal::resolve(rel_of(spec)?);
+    if !mine(state, &file) {
+        return Err("this instrument is in a library: make your own from it first".into());
+    }
+    let dir = file.parent().ok_or("no folder")?;
+    let clean: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '-' }).collect();
+    let clean = clean.trim_matches(|c| c == '-' || c == '.').to_string();
+    let ext = clean.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if clean.is_empty() || !["wav", "flac", "aif", "aiff", "mp3", "ogg"].contains(&ext.as_str()) || clean.ends_with(".yinse.json") {
+        return Err("a sound file: wav, flac, aiff, mp3 or ogg".into());
+    }
+    if bytes.len() < 64 {
+        return Err("the file is empty".into());
+    }
+    let to = dir.join(&clean);
+    std::fs::write(&to, bytes).map_err(|e| format!("{}: {e}", to.display()))?;
+    match wave_of(&to) {
+        Ok(v) => Ok(v),
+        Err(e) => {
+            let _ = std::fs::remove_file(&to);
+            Err(e)
+        }
+    }
+}
+
+/// 一件（一层）写进文件的样子：有 `base` 就只写和它不一样的（叠回去读出来一样才算），不然整个写。返回（内容，"changes" / "whole"）。
+fn layer_doc(patch: &Value, base: Option<&str>, name: &str, dir: &Path, path: &Path) -> Result<(Value, &'static str), String> {
+    let mut want = patch.clone();
+    want["format"] = json!(ys::FORMAT);
+    want["name"] = json!(name);
+    // 读一遍，取读好以后的样子（没写的都补上了）
+    let read = |v: &Value| -> Result<Value, String> { Ok(ys::patch_value(&ys::parse(&v.to_string(), path)?)) };
+    let full = read(&want)?;
+    // 自己文件夹里的 wav 写回相对的名字
+    let local = |mut v: Value| -> Value {
+        for t in v.get_mut("tables").and_then(Value::as_object_mut).into_iter().flat_map(|m| m.values_mut()) {
+            if let Some(w) = t.get("wav").and_then(Value::as_str).and_then(|w| Path::new(w).strip_prefix(dir).ok().map(|p| p.display().to_string())) {
+                t["wav"] = json!(w);
+            }
+        }
+        // 振荡器放的录音也一样
+        for o in v.get_mut("osc").and_then(Value::as_array_mut).into_iter().flatten() {
+            if let Some(w) = o
+                .get("sample")
+                .and_then(|s| s.get("wav"))
+                .and_then(Value::as_str)
+                .and_then(|w| Path::new(w).strip_prefix(dir).ok().map(|p| p.display().to_string()))
+            {
+                o["sample"]["wav"] = json!(w);
+            }
+        }
+        v
+    };
+    let mut how = "whole";
+    let mut doc = local(full.clone());
+    if let Some(base) = base {
+        let base_inst = ys::load(base.trim().strip_prefix("yinse:").unwrap_or(base))?;
+        let mut from = ys::patch_value(base_inst);
+        // 说明、来源不跟着 base 走；名字是自己的
+        for k in ["zh", "description", "source", "license"] {
+            from[k] = json!("");
+        }
+        from["name"] = json!(name);
+        if let Some(Value::Object(mut over)) = overlay(&from, &full) {
+            over.insert("format".into(), json!(ys::FORMAT));
+            over.insert("name".into(), json!(name));
+            over.insert("base".into(), json!(base));
+            let over = local(Value::Object(over));
+            // 叠回去读出来和要的一样才算数
+            if read(&over).is_ok_and(|got| got == full) {
+                (doc, how) = (over, "changes");
+            }
+        }
+    }
+    Ok((doc, how))
+}
+
+/// 页面上几层叠着的一件（`stack`：每层 `patch`、`base`、音量、移调、音区、力度；`effects`：公共的效果器）写成文件的样子。
+/// `layer(第几层, 这层的 patch, 它照的那件)` 给出这一层写进文件的内容（整个写，或者只写和 base 不一样的）。
+fn stack_doc(body: &Value, name: &str, layer: impl Fn(usize, &Value, Option<&str>) -> Result<Value, String>) -> Result<Value, String> {
+    let mut layers = Vec::new();
+    for (i, l) in body["stack"].as_array().into_iter().flatten().enumerate() {
+        let mut doc = layer(i, &l["patch"], l["base"].as_str())?;
+        let o = doc.as_object_mut().ok_or("a layer must be an object")?;
+        // 层里不写这些：名字是整件的，说明、音域也是
+        for k in ["format", "name", "zh", "description", "source", "license", "range", "version", "kind"] {
+            o.remove(k);
+        }
+        if l["gain_db"].as_f64().is_some_and(|g| g != 0.0) {
+            o.insert("gain_db".into(), l["gain_db"].clone());
+        }
+        if l["transpose"].as_i64().is_some_and(|t| t != 0) {
+            o.insert("transpose".into(), l["transpose"].clone());
+        }
+        if l["send"].as_f64().is_some_and(|v| v > 0.0) {
+            o.insert("send".into(), l["send"].clone());
+            if l["send_pre"] == true {
+                o.insert("send_pre".into(), json!(true));
+            }
+        }
+        if l["keys"].is_array() && l["keys"] != json!([0, 127]) {
+            o.insert("keys".into(), l["keys"].clone());
+        }
+        if l["velocities"].is_array() && (l["velocities"][0].as_f64() != Some(0.0) || l["velocities"][1].as_f64() != Some(1.0)) {
+            o.insert("velocities".into(), l["velocities"].clone());
+        }
+        layers.push(doc);
+    }
+    let mut doc = json!({ "format": ys::FORMAT, "name": name, "layers": layers });
+    if body["effects"].as_array().is_some_and(|e| !e.is_empty()) {
+        doc["effects"] = body["effects"].clone();
+    }
+    if body["level_db"].as_f64().is_some_and(|v| v != 0.0) {
+        doc["level_db"] = body["level_db"].clone();
+    }
+    if body["kind"].as_str().is_some_and(|k| !k.is_empty()) {
+        doc["kind"] = body["kind"].clone();
+    }
+    if body["aux"].as_array().is_some_and(|e| !e.is_empty()) {
+        doc["aux"] = body["aux"].clone();
+    }
+    if body["range"].is_array() {
+        doc["range"] = body["range"].clone();
+    }
+    Ok(doc)
 }
 
 /// 还没存盘的样子写成临时文件，返回能当乐器写的名字。
@@ -238,7 +769,9 @@ fn live(state: &State, what: &str, body: &Value) -> Result<Value, String> {
             }
             let keys = slot.as_ref().ok_or("no audio device")?;
             let instrument = instrument_of(state, body)?;
-            keys.set_instrument(&instrument, &Default::default(), body["tempo"].as_f64().unwrap_or(120.0).clamp(30.0, 300.0))?;
+            let params: muser_core::InstrumentParams =
+                body["params"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+            keys.set_instrument(&instrument, &params, body["tempo"].as_f64().unwrap_or(120.0).clamp(30.0, 300.0))?;
             Ok(status(keys))
         }
         "off" => {
@@ -256,6 +789,18 @@ fn live(state: &State, what: &str, body: &Value) -> Result<Value, String> {
                         keys.note_off(key);
                     }
                 }
+                "param" => keys.set_param(body["name"].as_str().unwrap_or(""), body["value"].as_f64().unwrap_or(0.0)),
+                "pedal" => keys.pedal(body["down"].as_bool().unwrap_or(false)),
+                // 演奏用的效果器（不属于乐器）：整串换，或者拧其中一个的一个参数
+                "effects" => {
+                    let list: Vec<muser_core::EffectSlot> = serde_json::from_value(body["effects"].clone()).map_err(|e| format!("effects: {e}"))?;
+                    keys.set_effects(list)?;
+                }
+                "effect-param" => keys.set_effect_param(
+                    body["index"].as_u64().unwrap_or(0) as usize,
+                    body["name"].as_str().unwrap_or(""),
+                    body["value"].as_f64().unwrap_or(0.0),
+                ),
                 "bend" => keys.bend(body["value"].as_i64().unwrap_or(0).clamp(-8192, 8191) as i16),
                 "wheel" => keys.wheel(body["value"].as_u64().unwrap_or(0).min(127) as u8),
                 "all-off" => keys.all_off(),
@@ -273,11 +818,27 @@ fn live(_: &State, _: &str, _: &Value) -> Result<Value, String> {
 }
 
 fn instrument_of(state: &State, body: &Value) -> Result<String, String> {
+    if body["drum"].is_object() {
+        let mut d = body["drum"].clone();
+        d["format"] = json!(muser_engine::drum_machine::FORMAT);
+        let text = file_text(&d);
+        muser_engine::drum_machine::parse(&text, &state.draft)?;
+        std::fs::write(&state.draft, text).map_err(|e| format!("{}: {e}", state.draft.display()))?;
+        return Ok(format!("yinse:{}", state.draft.display()));
+    }
     if body["rack"].is_object() {
         let mut r = body["rack"].clone();
         r["format"] = json!(muser_engine::rack::FORMAT);
         let text = file_text(&r);
         muser_engine::rack::parse(&text, &state.draft)?;
+        std::fs::write(&state.draft, text).map_err(|e| format!("{}: {e}", state.draft.display()))?;
+        return Ok(format!("yinse:{}", state.draft.display()));
+    }
+    if body["stack"].is_array() {
+        // 几层叠着的：每层整个写（试听用，不必省）
+        let doc = stack_doc(body, "draft", |_, patch, _| Ok(patch.clone()))?;
+        let text = file_text(&doc);
+        ys::parse(&text, &state.draft)?;
         std::fs::write(&state.draft, text).map_err(|e| format!("{}: {e}", state.draft.display()))?;
         return Ok(format!("yinse:{}", state.draft.display()));
     }
@@ -308,7 +869,7 @@ fn play(state: &State, body: &Value) -> Result<Vec<u8>, String> {
         return Err("no notes".into());
     }
     let v = json!({ "name": "try", "tempo": tempo, "master_effects": [{ "type": "limiter", "ceiling_db": -1.0 }],
-        "tracks": [{ "name": "a", "instrument": instrument, "instrument_params": body["params"].as_object().cloned().unwrap_or_default(),
+        "tracks": [{ "name": "a", "instrument": instrument, "instrument_params": body["params"].as_object().cloned().unwrap_or_default(), "effects": body["effects"].as_array().cloned().unwrap_or_default(),
                      "clips": [{ "start": 0, "length": end + 1.0, "notes": notes }] }] });
     let project: muser_core::Project = serde_json::from_value(v).map_err(|e| e.to_string())?;
     let sr = 48_000u32;
@@ -352,7 +913,7 @@ fn overlay(base: &Value, want: &Value) -> Option<Value> {
 }
 
 /// 存盘：照着别的音色的（有 `base`）只记改了的；记不下来、或者本来就是整个写的，就整个写。
-fn save(state: &State, body: &Value) -> Result<Value, String> {
+pub(crate) fn save(state: &State, body: &Value) -> Result<Value, String> {
     let spec = body["spec"].as_str().ok_or("spec")?;
     let path = modal::resolve(rel_of(spec)?);
     let dir = path.parent().ok_or("no folder")?.to_path_buf();
@@ -361,6 +922,20 @@ fn save(state: &State, body: &Value) -> Result<Value, String> {
     }
     let own: Value = serde_json::from_str(&std::fs::read_to_string(&path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let name = own["name"].as_str().unwrap_or("").to_string();
+    if body["drum"].is_object() {
+        let mut d = body["drum"].clone();
+        d["format"] = json!(muser_engine::drum_machine::FORMAT);
+        d["name"] = json!(name);
+        for k in ["zh", "description"] {
+            if let Some(t) = body[k].as_str() {
+                d[k] = json!(t);
+            }
+        }
+        let text = file_text(&d);
+        muser_engine::drum_machine::parse(&text, &path)?;
+        std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        return Ok(json!({ "saved": path.display().to_string(), "how": "whole" }));
+    }
     if body["rack"].is_object() {
         let mut r = body["rack"].clone();
         r["format"] = json!(muser_engine::rack::FORMAT);
@@ -375,47 +950,40 @@ fn save(state: &State, body: &Value) -> Result<Value, String> {
         std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
         return Ok(json!({ "saved": path.display().to_string(), "how": "whole" }));
     }
+    let about = |doc: &mut Value| {
+        for k in ["zh", "description"] {
+            if let Some(t) = body[k].as_str().filter(|t| !t.is_empty()) {
+                doc[k] = json!(t);
+            }
+        }
+    };
+    if body["stack"].is_array() {
+        // 几层叠着的：每层只写和它照的那件不一样的
+        let hows = std::cell::RefCell::new(Vec::new());
+        let mut doc = stack_doc(body, &name, |i, patch, base| {
+            let (mut d, how) = layer_doc(patch, base, &format!("{name} #{}", i + 1), &dir, &path)?;
+            hows.borrow_mut().push(how);
+            if let Some(o) = d.as_object_mut() {
+                o.retain(|_, v| v.as_str() != Some("") && !v.is_null());
+            }
+            Ok(d)
+        })?;
+        about(&mut doc);
+        let text = file_text(&doc);
+        ys::parse(&text, &path)?;
+        std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        let how = if hows.borrow().iter().all(|h| *h == "changes") { "changes" } else { "whole" };
+        return Ok(json!({ "saved": path.display().to_string(), "how": how }));
+    }
     let mut want = body["patch"].clone();
-    want["format"] = json!(ys::FORMAT);
-    want["name"] = json!(name);
     for k in ["zh", "description"] {
         if let Some(t) = body[k].as_str() {
             want[k] = json!(t);
         }
     }
-    // 读一遍，取读好以后的样子（没写的都补上了）
-    let read = |v: &Value| -> Result<Value, String> { Ok(ys::patch_value(&ys::parse(&v.to_string(), &path)?)) };
-    let full = read(&want)?;
-    // 自己文件夹里的 wav 写回相对的名字
-    let local = |mut v: Value| -> Value {
-        for t in v.get_mut("tables").and_then(Value::as_object_mut).into_iter().flat_map(|m| m.values_mut()) {
-            if let Some(w) = t.get("wav").and_then(Value::as_str).and_then(|w| Path::new(w).strip_prefix(&dir).ok().map(|p| p.display().to_string())) {
-                t["wav"] = json!(w);
-            }
-        }
-        v
-    };
-    let mut how = "whole";
-    let mut doc = local(full.clone());
-    if let Some(base) = own["base"].as_str() {
-        let base_inst = ys::load(base.trim().strip_prefix("yinse:").unwrap_or(base))?;
-        let mut from = ys::patch_value(base_inst);
-        // 说明、来源不跟着 base 走；名字是自己的
-        for k in ["zh", "description", "source", "license"] {
-            from[k] = json!("");
-        }
-        from["name"] = json!(name);
-        if let Some(Value::Object(mut over)) = overlay(&from, &full) {
-            over.insert("format".into(), json!(ys::FORMAT));
-            over.insert("name".into(), json!(name));
-            over.insert("base".into(), json!(base));
-            let over = local(Value::Object(over));
-            // 叠回去读出来和要的一样才算数
-            if read(&over).is_ok_and(|got| got == full) {
-                (doc, how) = (over, "changes");
-            }
-        }
-    }
+    // 照哪件：页面说了算（几层的改回一层的时候，文件里原来没有）
+    let base = body.get("base").filter(|b| !b.is_null()).or_else(|| own.get("base")).and_then(Value::as_str);
+    let (mut doc, how) = layer_doc(&want, base, &name, &dir, &path)?;
     if how == "whole" {
         // 整个写的：空的说明、默认的零碎不必留
         if let Some(o) = doc.as_object_mut() {
@@ -429,25 +997,46 @@ fn save(state: &State, body: &Value) -> Result<Value, String> {
 }
 
 /// 做一件自己的：照着库里的一件（`from`），或者从一个最简单的开始。
-fn create(state: &State, body: &Value) -> Result<Value, String> {
+pub(crate) fn create(state: &State, body: &Value) -> Result<Value, String> {
     let name = body["name"].as_str().unwrap_or("").trim().to_string();
     if !name_ok(&name) {
         return Err("a name of lower-case letters, digits, - and _".into());
     }
-    let as_rack = body["kind"] == "rack" || body["from"].as_str().is_some_and(|f| f.starts_with("yinse:rack/"));
-    let family = if as_rack { "rack" } else { "synth" };
-    let dir = state.home.join("instruments").join(family).join("local").join(&name);
+    let as_drum = body["kind"] == "drum" || body["from"].as_str().is_some_and(|f| f.starts_with("yinse:drum/"));
+    let as_rack = as_drum || body["kind"] == "rack" || body["from"].as_str().is_some_and(|f| f.starts_with("yinse:rack/"));
+    let family = if as_drum {
+        "drum"
+    } else if as_rack {
+        "rack"
+    } else {
+        "synth"
+    };
+    // 放哪：本机的音色库；`where: "project"` 放在工程旁边的 yinse/ 里（跟着工程走）
+    let root = if body["where"] == "project" { &state.beside } else { &state.home };
+    let dir = root.join("instruments").join(family).join("local").join(&name);
     let file = dir.join(format!("{name}.yinse.json"));
     if file.exists() {
-        return Err(format!("yinse:{family}/local/{name} already exists"));
+        if body["force"] != true {
+            return Err(format!("yinse:{family}/local/{name} already exists"));
+        }
+        let _ = std::fs::remove_file(&file);
     }
     let doc = match body["from"].as_str() {
+        // 给了整份内容的（命令行照配方新建）
+        _ if body["doc"].is_object() => {
+            let mut d = body["doc"].clone();
+            d["format"] = json!(ys::FORMAT);
+            d["name"] = json!(name);
+            d
+        }
         Some(from) => {
             let rel = rel_of(from)?;
             let src = modal::resolve(rel);
-            if mine(state, &src) || as_rack {
+            let whole: Value = serde_json::from_str(&std::fs::read_to_string(&src).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            // 几层的音色不能整件当 base（层、公共和辅助的效果器都在最外面）：也整个抄
+            if mine(state, &src) || as_rack || whole["layers"].is_array() || Path::new(rel).is_absolute() {
                 // 自己的一件再抄一份：整个抄，连它文件夹里的 wav
-                let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&src).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+                let mut v = whole;
                 v["name"] = json!(name);
                 std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
                 for e in std::fs::read_dir(src.parent().unwrap_or(Path::new("."))).into_iter().flatten().flatten() {
@@ -461,6 +1050,11 @@ fn create(state: &State, body: &Value) -> Result<Value, String> {
                 json!({ "format": ys::FORMAT, "name": name, "description": "", "base": from })
             }
         }
+        None if as_drum => json!({ "format": muser_engine::drum_machine::FORMAT, "name": name, "description": "", "pieces": [
+            { "name": "kick", "keys": [36], "tones": [{ "hz": 55, "bend": 12, "bend_s": 0.02, "decay": 0.4 }] },
+            { "name": "snare", "keys": [38], "tones": [{ "hz": 180, "decay": 0.15 }], "noise": [{ "filter": "bandpass", "hz": 4000, "q": 0.5, "decay": 0.18, "level": 1.5 }] },
+            { "name": "hat", "keys": [42], "choke": "hat", "noise": [{ "filter": "highpass", "hz": 7000, "q": 1.0, "decay": 0.06 }] },
+            { "name": "open_hat", "keys": [46], "choke": "hat", "noise": [{ "filter": "highpass", "hz": 7000, "q": 1.0, "decay": 0.5 }] }] }),
         None if as_rack => json!({ "format": muser_engine::rack::FORMAT, "name": name, "description": "", "range": [36, 96], "macros": [],
             "devices": [{ "id": "synth", "type": "instrument", "instrument": "yinse:synth/cloudbeer/supersaw" },
                         { "id": "hall", "type": "effect", "effect": { "type": "reverb", "size": 0.7, "decay_seconds": 2.5, "mix": 0.2 } }],
@@ -473,7 +1067,13 @@ fn create(state: &State, body: &Value) -> Result<Value, String> {
     let text = file_text(&doc);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     std::fs::write(&file, &text).map_err(|e| e.to_string())?;
-    let loaded = if as_rack { muser_engine::rack::load(&file.display().to_string()).map(|_| ()) } else { ys::load(&file.display().to_string()).map(|_| ()) };
+    let loaded = if as_drum {
+        muser_engine::drum_machine::load(&file.display().to_string()).map(|_| ())
+    } else if as_rack {
+        muser_engine::rack::load(&file.display().to_string()).map(|_| ())
+    } else {
+        ys::load(&file.display().to_string()).map(|_| ())
+    };
     if let Err(e) = loaded {
         let _ = std::fs::remove_dir_all(&dir);
         return Err(e);
@@ -490,21 +1090,77 @@ fn handle(mut req: tiny_http::Request, port: u16, state: &State) {
     let url = req.url().to_string();
     let path = url.split('?').next().unwrap_or("").to_string();
     let q: std::collections::BTreeMap<String, String> = query(&url).into_iter().map(|(k, v)| (k, crate::poly::percent_decode(&v))).collect();
+    // 传一个 wav 上来（原样的字节）：放进这件音色自己的文件夹
+    if *req.method() == Method::Post && path == "/api/upload" {
+        let mut bytes = Vec::new();
+        let read = std::io::Read::read_to_end(&mut std::io::Read::take(req.as_reader(), 80 << 20), &mut bytes);
+        let r = match read {
+            Ok(_) => upload(state, q.get("spec").map_or("", String::as_str), q.get("name").map_or("", String::as_str), &bytes),
+            Err(e) => Err(e.to_string()),
+        };
+        match r {
+            Ok(v) => respond_json(req, 200, &v),
+            Err(e) => respond_json(req, 400, &json!({ "error": e })),
+        }
+        return;
+    }
     let body: Value = if *req.method() == Method::Post { read_body(&mut req).unwrap_or(Value::Null) } else { Value::Null };
     let answer = |req: tiny_http::Request, r: Result<Value, String>| match r {
         Ok(v) => respond_json(req, 200, &v),
         Err(e) => respond_json(req, 400, &json!({ "error": e })),
     };
     match (req.method().clone(), path.as_str()) {
-        (Method::Get, "/") => {
-            let r = tiny_http::Response::from_string(crate::web::themed(PAGE))
+        (Method::Get, "/" | "/edit") => {
+            let r = tiny_http::Response::from_string(crate::web::themed(if path == "/edit" { PAGE } else { FRONT }))
                 .with_header(header("Content-Type", "text/html; charset=utf-8"))
+                .with_header(header("Cache-Control", "no-store"));
+            let _ = req.respond(r);
+        }
+        (Method::Get, "/synth-shell.css" | "/synth-surfaces.css") => {
+            let css = if path == "/synth-shell.css" { include_str!("synth_shell.css") } else { include_str!("synth_surfaces.css") };
+            let r = tiny_http::Response::from_string(css)
+                .with_header(header("Content-Type", "text/css; charset=utf-8"))
                 .with_header(header("Cache-Control", "no-store"));
             let _ = req.respond(r);
         }
         (Method::Get, "/api/list") => respond_json(req, 200, &list(state)),
         (Method::Get, "/api/open") => answer(req, open(state, q.get("spec").map_or("", String::as_str))),
         (Method::Get, "/api/catalog") => respond_json(req, 200, &catalog()),
+        (Method::Get, "/api/cats") => respond_json(req, 200, &cats(state)),
+        (Method::Get, "/api/browse") => {
+            let n = |k: &str, d: usize| q.get(k).and_then(|v| v.parse::<usize>().ok()).unwrap_or(d);
+            respond_json(
+                req,
+                200,
+                &browse(
+                    state,
+                    q.get("cat").map_or("mine", String::as_str),
+                    q.get("q").map_or("", String::as_str),
+                    q.get("kind").map_or("", String::as_str),
+                    n("offset", 0),
+                    n("limit", 60).clamp(1, 200),
+                ),
+            );
+        }
+        (Method::Get, "/api/info") => answer(req, info(state, q.get("spec").map_or("", String::as_str))),
+        (Method::Post, "/api/source") => answer(req, source(body["path"].as_str().unwrap_or(""))),
+        (Method::Post, "/api/pick") => answer(req, pick_folder()),
+        (Method::Post, "/api/source-remove") => {
+            answer(req, muser_engine::profile::remove_library("yinse", Path::new(body["path"].as_str().unwrap_or(""))).map(|()| json!({})))
+        }
+        (Method::Post, "/api/delete") => answer(req, delete(state, body["spec"].as_str().unwrap_or(""))),
+        (Method::Post, "/api/save-play") => answer(req, save_play(state, &body)),
+        (Method::Post, "/api/save-preset") => answer(req, save_preset(state, &body)),
+        (Method::Post, "/api/resynth") => answer(req, resynth(state, &body)),
+        (Method::Post, "/api/loop-find") => answer(
+            req,
+            ys::find_loop(Path::new(body["path"].as_str().unwrap_or("")), body["start"].as_f64().unwrap_or(0.0), body["end"].as_f64().unwrap_or(1.0))
+                .map(|e| json!({ "end": e })),
+        ),
+        (Method::Get, "/api/wave") => {
+            let part = |k: &str, d: f64| q.get(k).and_then(|v| v.parse::<f64>().ok()).unwrap_or(d).clamp(0.0, 1.0);
+            answer(req, wave_part(Path::new(q.get("path").map_or("", String::as_str)), part("from", 0.0), part("to", 1.0)))
+        }
         (Method::Post, "/api/device") => respond_json(req, 200, &device_knobs(&body)),
         (Method::Post, "/api/shape") => answer(req, ys::table_shape(&body["table"], &state.home, 128, 24).map(|s| json!({ "shape": s }))),
         (Method::Post, "/api/play") => match play(state, &body) {
@@ -515,7 +1171,12 @@ fn handle(mut req: tiny_http::Request, port: u16, state: &State) {
             Err(e) => respond_json(req, 400, &json!({ "error": e })),
         },
         (Method::Post, "/api/check") => {
-            let r = instrument_of(state, &body).and_then(|i| {
+            let r = if body["drum"].is_object() || body["spec"].as_str().is_some_and(|s| s.starts_with("yinse:drum/")) {
+                Err("the check is for pitched instruments; a drum machine is compared piece by piece by ear".to_string())
+            } else {
+                instrument_of(state, &body)
+            }
+            .and_then(|i| {
                 let pitch = body["pitch"].as_u64().map(|p| p.min(127) as u8);
                 muser_engine::synth_check::check(&i, &Default::default(), pitch, body["tempo"].as_f64().unwrap_or(120.0), 8.0)
             });
@@ -525,6 +1186,24 @@ fn handle(mut req: tiny_http::Request, port: u16, state: &State) {
         (Method::Post, "/api/save") => answer(req, save(state, &body)),
         (Method::Post, "/api/create") => answer(req, create(state, &body)),
         _ => respond_json(req, 404, &json!({ "error": "not found" })),
+    }
+}
+
+/// 命令行用的：不开页面，只要"自己的音色放哪、工程旁边是哪"。
+pub(crate) fn state_for(project: Option<&str>) -> State {
+    let project = project.map(|p| std::path::absolute(p).unwrap_or_else(|_| PathBuf::from(p)));
+    let beside = match &project {
+        Some(p) => p.parent().unwrap_or(Path::new(".")).join("yinse"),
+        None => std::path::absolute("yinse").unwrap_or_else(|_| PathBuf::from("yinse")),
+    };
+    muser_core::note_local_yinse(&beside);
+    State {
+        home: modal::user_library(),
+        beside,
+        project,
+        draft: std::env::temp_dir().join(format!("muser-synth-cmd-{}.yinse.json", std::process::id())),
+        #[cfg(feature = "device")]
+        keys: std::sync::Mutex::new(None),
     }
 }
 

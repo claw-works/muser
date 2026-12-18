@@ -9,6 +9,37 @@ A wavetable synthesizer in the style of Serum, with its sounds kept as files in 
 Because the two are kept apart, one synth instrument with another wavetable is another instrument.
 `muser yinse list` shows what is on this machine; each instrument's README (in the library) says what its macros do and whether another table suits it.
 
+## The short way: three commands and six knobs
+
+You do not have to write an instrument's file. Make one, look at it, change it by name - each change is measured and reported in words:
+
+```sh
+muser yinse new night --kind pad bright=-0.3 space=0.4        # kinds: pad, pluck, keys, bass, lead, bell; or --from cloudbeer/pluck
+muser yinse show night                                        # every layer in a few lines; the names shown are the paths `set` takes
+muser yinse set night attack=-0.4 'effects+=phaser(rate_hz=0.2)' layers+=cloudbeer/fm-bell layer2.gain_db=-10 layer2.send=0.5 'aux+=reverb(mix=1, decay_seconds=5)'
+```
+
+The kind is kept in the instrument (`"kind": "pad"`; `muser yinse set night kind=keys` changes it): the instrument page groups synths by it.
+It is then `yinse:synth/local/night` for every project on this machine (`--project song.muser.json` keeps it next to that project instead).
+`set` answers with the instrument as it is now and a line like
+`loudness -24.8 → -26.1 LUFS · brightness 1183 → 615 Hz · attack 3231 → 931 ms · width 46 → 36% · holds`, plus warnings (lines starting with `!`).
+A mistyped name is refused with the names that exist; nothing is saved then.
+
+**The six knobs** are on every wavetable synth instrument and mean the same on each; 0 is the sound as designed:
+
+| knob | range | what it does |
+|---|---|---|
+| `bright` | -1 … 1 | the filter, up to three octaves down or up |
+| `attack` | -1 … 1 | how the note begins: -1 at once, 1 a slow swell (30 times faster / slower) |
+| `release` | -1 … 1 | how long it rings: decay and release, up to 8 times shorter / longer |
+| `motion` | -1 … 1 | everything the LFOs do: -1 still, 1 twice as much |
+| `width` | -1 … 1 | stereo: -1 mono, 1 twice as wide |
+| `space` | 0 … 1 | a hall behind the sound: 0.3 some, 1 far away |
+
+Turn them for one track in `instrument_params` (`{ "bright": 0.3, "space": 0.4 }`, automation works too), or for good with `muser yinse set`
+(kept in the file as `"play": { … }`). In a layered instrument `2.bright` reaches one layer. A macro cannot take one of these six names.
+Reach for the knobs first; go into `filter.cutoff`, `env.amp.attack`, `mod+=…` only for what they cannot do. The rest of this page is that detail.
+
 ## Playing one
 
 ```json
@@ -152,6 +183,58 @@ What it keeps is the timbre at each moment, not the sound: breath, attack and vi
 - **mod targets** (amount in the target's unit): `osc1.position` (0 … 1), `osc1.warp` (0 … 1), `osc1.level`, `osc1.pitch` (semitones), `osc1.pan`, `osc1.detune`, `osc1.fm`, `osc1.ring`
   (and `osc2.…`), `pitch` (semitones), `filter.cutoff` (octaves), `filter.resonance`, `sub.level`, `noise.level`, `level`.
 - `level_db`: set it so that a phrase sits near the library's other instruments (`muser yinse check` says when it is far off).
+
+## Effects inside the instrument
+
+```json
+{ "format": "muser-yinse-synth", "name": "wide-keys",
+  "layers": [
+    { "base": "yinse:synth/cloudbeer/pluck", "effects": [ { "type": "delay", "time_beats": 0.75, "feedback": 0.3, "mix": 0.25 } ], "send": 0.3 },
+    { "base": "yinse:synth/cloudbeer/supersaw", "gain_db": -6, "keys": [0, 71], "send": 0.5, "send_pre": true } ],
+  "effects": [ { "type": "compressor", "threshold_db": -14, "ratio": 3 } ],
+  "aux": [ { "type": "reverb", "size": 0.8, "decay_seconds": 3, "mix": 1 } ] }
+```
+
+`effects` is a chain written as on a track of a project, and it travels with the instrument (any track, any rack that plays it gets it).
+A plain synth file has one chain. With `layers` the sound goes: each layer → its own `effects` → its `gain_db` → all layers added → the outer
+`effects` (common to all). Beside that runs `aux`: every layer sends a share of itself there (`send` 0 … 1, tapped after its effects and gain, or
+before its effects with `"send_pre": true`), and the output of `aux` is added to the whole - set those effects fully wet (`mix` 1).
+A layer with a `base` inherits that instrument's effects unless it writes its own list. Delay times in beats follow the project's tempo.
+On the Synth page: the layer tabs (A B C D, "+ layer…"), the layer strip (level, transpose, keys, velocities, send), and the units
+"Effects", "Effects for all layers" and "Aux effects".
+
+## An oscillator that plays a recording
+
+```json
+"osc": [ { "level": 0.8, "sample": { "wav": "breath.wav", "root": 60, "start": 0.2, "end": 0.7, "loop": true, "loop_start": 0.3, "loop_end": 0.9 } } ]
+```
+
+Instead of reading a wavetable an oscillator can play a recording (a voice, a hit, a noise). `start` … `end` frame the stretch of the file that is
+used (0 … 1 of the file); it plays from the start of that stretch when a key is pressed, faster or slower with the pitch (`root` is the key at which
+it plays as recorded), once, or with `loop` going round between `loop_start` and `loop_end` while the key is held - those two are measured
+*inside the stretch* (0 its start, 1 its end). Level, tuning, unison, pan, AM and ring from the other oscillator, the filter, the envelopes and the modulation matrix all apply;
+`table`, `position`, warp, FM and sync do not. The file sits next to the instrument's file - it is your own sound on your own machine, not something
+for the yinse library. Pitching far up brings some aliasing. On the Synth page: the oscillator's details, "Recording".
+`"play": false` in `sample` keeps the recording noted while the oscillator reads its wavetable again (the page does this when you switch between
+"Built-in wavetables" and "My sound", and between the two ways of using your sound: rebuilt as a wavetable, or played as audio).
+
+How it plays (`mode`), for making a short recording into a note that lasts:
+
+| `mode` | what it does | for |
+|---|---|---|
+| `play` | as recorded; with `loop` it goes back at the loop's end, the seam blended over `loop_fade` (a share of the loop, 0 … 0.5; 0 = a hard seam that clicks) | recordings that are already steady |
+| `pingpong` | turns round at both ends of the loop: no seam at all | steady tones; the turn can be heard on sounds with a clear direction |
+| `grain` | short overlapping grains (`grain_ms`); time and pitch come apart: `speed` is how fast it moves through the recording (1 as recorded, 0 frozen on one moment, negative backwards), the key gives the pitch; `spray` scatters the grains | pads and endless tones out of anything |
+
+A held lead or pad: `grain` with `speed` 0 … 0.3 and a slow amp envelope. A pluck or piano kind of note that dies away: `play` with a loop and an amp
+envelope with `sustain` 0 and a long `decay` - the envelope makes the dying away, the loop only keeps the sound from running out.
+The page has both as one-click starts, and "Find a smooth seam", which moves the loop's end to where the wave matches the loop's start.
+
+Cleanest of all: take the recording apart into harmonics and build it again as a wavetable (`muser yinse wavetable make --from-recording`, or the
+two "Harmonics →" buttons on the page). Then nothing loops: the tone is perfectly steady, and `position` moves through how the sound changed
+(a slow LFO for a held tone; an envelope from the first frame to the last for a pluck). Lost: noise, the attack, partials that are not harmonics.
+
+A wav that *is* a wavetable (single cycles in a row) is loaded there too: "Load a wav…" beside the table list, with the samples per frame.
 
 ## Layers: several instruments in one
 

@@ -260,7 +260,7 @@ async function refresh() {
   if (PAGES.includes(tab) && !frames[tab] && !busy && !failed[tab] && state.project && !state.project.error) go(tab);
 }
 function embed(k, url) {
-  const f = document.createElement("iframe"); f.allow = "microphone; autoplay; clipboard-write; fullscreen"; f.src = url + "?embed=1&lang=" + lang; f.hidden = tab !== k;
+  const f = document.createElement("iframe"); f.allow = "microphone; autoplay; clipboard-write; fullscreen; midi"; f.src = url + "?embed=1&lang=" + lang; f.hidden = tab !== k;
   f.addEventListener("load", () => { if (tab === k) f.focus(); setTimeout(() => tellFrame(k), 1500); });     // 新开的页面读好以后，也挪到现在的位置
   document.querySelector("main").appendChild(f); frames[k] = f; return f;
 }

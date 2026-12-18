@@ -1,0 +1,690 @@
+//! `muser yinse new / show / set`：不开页面、不手写文件就能做一件波表合成器音色、看它、改它。给 AI 用的那一面。
+//!
+//! - `new`：照一种用途的配方起一件（铺底、拨弦、键盘、贝斯、主音、钟），或者照着库里的一件；
+//! - `show`：几行字说清楚它现在是什么样（每层的振荡器、滤波器、包络、调制、效果器，六个大旋钮）；
+//! - `set`：按路径改（`bright=0.4`、`filter.cutoff=1200`、`layer2.send=0.3`、`effects+=reverb(mix=0.3)`），改完量一遍、说变了什么。
+//!
+//! 读写都走编辑页的那一套（[`crate::synth_edit`] 的 open / save）：照着别的音色做的只记不一样的地方，写错的在存之前就报。
+
+use crate::synth_edit as ed;
+use anyhow::{anyhow, bail, Result};
+use muser_engine::{synth_check, yinse_synth as ys};
+use serde_json::{json, Value};
+
+/// 起步的配方：(名字, 一句话, 内容)。都不靠库里的东西（波表写在文件里），哪台机器上都能用。
+fn recipes() -> Vec<(&'static str, &'static str, Value)> {
+    let basic = json!({ "frames": ["sine", "triangle", "saw", "square"] });
+    let env = |a: f64, d: f64, s: f64, r: f64| json!({ "attack": a, "decay": d, "sustain": s, "release": r });
+    vec![
+        (
+            "pad",
+            "a slow, wide pad for long chords",
+            json!({ "range": [36, 96], "tables": { "a": basic, "b": { "frames": ["triangle", "square", "saw"] } },
+            "osc": [{ "table": "a", "position": 0.6, "level": 0.6, "unison": { "voices": 5, "detune": 0.16, "blend": 0.8, "spread": 1.0 } },
+                    { "table": "b", "position": 0.3, "level": 0.45, "fine": -6, "unison": { "voices": 3, "detune": 0.2, "blend": 0.8, "spread": 0.9 } }],
+            "filter": { "model": "lp12", "cutoff": 2200, "resonance": 0.1, "keytrack": 0.3 }, "env": { "amp": { "attack": 0.7, "decay": 1.2, "sustain": 0.85, "release": 1.6, "curve": 1 } },
+            "lfo": [{ "shape": "sine", "rate": 0.1, "retrigger": false }], "mod": [{ "source": "lfo1", "target": "osc1.position", "amount": 0.25 }, { "source": "lfo1", "target": "filter.cutoff", "amount": 0.5 }],
+            "voice": { "polyphony": 10 }, "effects": [{ "type": "chorus", "rate_hz": 0.4, "depth_ms": 4, "mix": 0.35 }], "level_db": 3.0 }),
+        ),
+        (
+            "pluck",
+            "a short plucked note that snaps shut",
+            json!({ "range": [36, 96], "tables": { "a": basic },
+            "osc": [{ "table": "a", "position": 0.667, "level": 0.8, "unison": { "voices": 3, "detune": 0.07, "blend": 0.5, "spread": 0.7 } }],
+            "filter": { "model": "lp24", "cutoff": 380, "resonance": 0.2, "keytrack": 0.6 },
+            "env": { "amp": { "attack": 0.002, "decay": 0.5, "sustain": 0.0, "release": 0.25, "curve": 4 }, "env2": { "attack": 0.001, "decay": 0.14, "sustain": 0.0, "release": 0.14, "curve": 5 } },
+            "mod": [{ "source": "env2", "target": "filter.cutoff", "amount": 4.2 }, { "source": "velocity", "target": "filter.cutoff", "amount": 1.0 }], "voice": { "polyphony": 12 }, "level_db": 10.9 }),
+        ),
+        (
+            "keys",
+            "an electric-piano kind of key: a clear start, a body that fades",
+            json!({ "range": [36, 96], "tables": { "a": { "frames": ["sine", "triangle", "saw"] } },
+            "osc": [{ "table": "a", "position": 0.3, "level": 0.8, "unison": { "voices": 2, "detune": 0.05, "blend": 0.5, "spread": 0.4 } }], "sub": { "wave": "sine", "level": 0.25, "octave": 0 },
+            "filter": { "model": "lp12", "cutoff": 1400, "resonance": 0.08, "keytrack": 0.5 }, "env": { "amp": env(0.003, 1.8, 0.22, 0.35), "env2": env(0.0, 0.5, 0.0, 0.3) },
+            "mod": [{ "source": "env2", "target": "filter.cutoff", "amount": 1.6 }, { "source": "velocity", "target": "filter.cutoff", "amount": 1.4 }, { "source": "velocity", "target": "osc1.position", "amount": 0.3 }],
+            "voice": { "polyphony": 10 }, "velocity": 0.9, "effects": [{ "type": "tremolo", "rate_hz": 4.6, "depth": 0.25, "stereo_phase": 0.5 }], "level_db": 8.5 }),
+        ),
+        (
+            "bass",
+            "a round mono bass with a sub under it",
+            json!({ "range": [24, 60], "tables": { "a": { "frames": ["sine", "saw"] } },
+            "osc": [{ "table": "a", "position": 0.7, "level": 0.8, "random_phase": 0.0 }], "sub": { "wave": "sine", "level": 0.5, "octave": -1 },
+            "filter": { "model": "lp24", "cutoff": 420, "resonance": 0.2, "drive_db": 4, "keytrack": 0.3 }, "env": { "amp": env(0.004, 0.25, 0.85, 0.1), "env2": env(0.001, 0.2, 0.0, 0.1) },
+            "mod": [{ "source": "env2", "target": "filter.cutoff", "amount": 2.0 }, { "source": "velocity", "target": "filter.cutoff", "amount": 0.8 }],
+            "voice": { "mono": true, "legato": true, "glide": 0.04 }, "level_db": 3.7 }),
+        ),
+        (
+            "lead",
+            "a singing mono lead with vibrato that comes in late",
+            json!({ "range": [48, 96], "tables": { "a": basic },
+            "osc": [{ "table": "a", "position": 0.667, "level": 0.8, "unison": { "voices": 3, "detune": 0.1, "blend": 0.7, "spread": 0.5 } }, { "table": "a", "position": 1.0, "level": 0.2, "fine": 5 }],
+            "filter": { "model": "lp12", "cutoff": 3200, "resonance": 0.15, "keytrack": 0.5 }, "env": { "amp": env(0.008, 0.3, 0.9, 0.15) },
+            "lfo": [{ "shape": "sine", "rate": 5.6, "delay": 0.3, "rise": 0.4 }], "mod": [{ "source": "lfo1", "target": "pitch", "amount": 0.18 }, { "source": "velocity", "target": "filter.cutoff", "amount": 0.8 }],
+            "voice": { "mono": true, "legato": true, "glide": 0.05 }, "effects": [{ "type": "delay", "time_beats": 0.75, "feedback": 0.3, "mix": 0.18, "tone_hz": 3500 }], "level_db": 6.4 }),
+        ),
+        (
+            "bell",
+            "an FM bell: a bright strike that rings away",
+            json!({ "range": [48, 108], "tables": { "a": basic },
+            "osc": [{ "table": "a", "position": 0.0, "level": 0.9, "fm": 0.2, "random_phase": 0.0 }, { "table": "a", "position": 0.0, "level": 0.0, "semi": 19, "fine": 6, "random_phase": 0.0 }],
+            "env": { "amp": { "attack": 0.002, "decay": 2.2, "sustain": 0.0, "release": 0.9, "curve": 3 }, "env2": { "attack": 0.001, "decay": 0.9, "sustain": 0.1, "release": 0.5, "curve": 4 } },
+            "mod": [{ "source": "env2", "target": "osc1.fm", "amount": 0.9 }, { "source": "velocity", "target": "osc1.fm", "amount": 0.5 }], "voice": { "polyphony": 12 }, "level_db": 0.0 }),
+        ),
+    ]
+}
+
+pub fn kinds_text() -> String {
+    recipes().iter().map(|(n, d, _)| format!("{n} ({d})")).collect::<Vec<_>>().join("; ")
+}
+
+fn spec_of(name: &str) -> String {
+    if name.starts_with("yinse:") {
+        name.to_string()
+    } else if name.contains('/') {
+        format!("yinse:synth/{name}")
+    } else {
+        format!("yinse:synth/local/{name}")
+    }
+}
+
+/// `muser yinse new`
+#[allow(clippy::too_many_arguments)]
+pub fn new(
+    name: &str,
+    kind: Option<&str>,
+    from: Option<&str>,
+    project: Option<&str>,
+    zh: Option<&str>,
+    description: Option<&str>,
+    force: bool,
+    sets: &[String],
+    no_check: bool,
+) -> Result<()> {
+    let state = ed::state_for(project);
+    let mut body = json!({ "name": name, "force": force });
+    if project.is_some() {
+        body["where"] = json!("project");
+    }
+    match (kind, from) {
+        (Some(_), Some(_)) => bail!("--kind starts from a recipe, --from from another instrument: give one of them"),
+        (_, Some(f)) => body["from"] = json!(spec_of(f)),
+        (k, None) => {
+            let k = k.unwrap_or("pad");
+            let (_, what, mut doc) = recipes().into_iter().find(|r| r.0 == k).ok_or_else(|| anyhow!("--kind is one of: {}", kinds_text()))?;
+            doc["description"] = json!(description.unwrap_or(what));
+            doc["kind"] = json!(k);
+            body["doc"] = doc;
+        }
+    }
+    let made = ed::create(&state, &body).map_err(|e| anyhow!(e))?;
+    let spec = made["spec"].as_str().unwrap_or("").to_string();
+    if zh.is_some() || (description.is_some() && from.is_some()) {
+        let mut cur = ed::open(&state, &spec).map_err(|e| anyhow!(e))?;
+        if let Some(z) = zh {
+            cur["zh"] = json!(z);
+        }
+        if let Some(d) = description {
+            cur["description"] = json!(d);
+        }
+        ed::save(&state, &body_of(&cur)).map_err(|e| anyhow!(e))?;
+    }
+    println!("made {spec}");
+    if sets.is_empty() {
+        print!("{}", show_text(&ed::open(&state, &spec).map_err(|e| anyhow!(e))?));
+        if !no_check {
+            print!("{}", measured(&spec, None, None)?);
+        }
+        println!("use it: \"instrument\": \"{spec}\"; turn the six knobs in \"instrument_params\" (e.g. {{ \"bright\": 0.3, \"space\": 0.4 }}) or for good with `muser yinse set {spec} bright=0.3`");
+        Ok(())
+    } else {
+        set(&spec, sets, project, no_check, None)
+    }
+}
+
+/// 存的时候给 save 的那一份（和页面一个规矩：只有一层、又没有公共和辅助效果器的存成单层的写法）。
+pub(crate) fn body_of(cur: &Value) -> Value {
+    let stack = cur["stack"].as_array().cloned().unwrap_or_default();
+    let stacked = stack.len() > 1 || cur["common"].as_array().is_some_and(|c| !c.is_empty()) || cur["aux"].as_array().is_some_and(|c| !c.is_empty());
+    let mut body = json!({ "spec": cur["spec"], "zh": cur["zh"].as_str().unwrap_or(""), "description": cur["description"].as_str().unwrap_or("") });
+    let clean = |patch: &Value| -> Value {
+        // 没有振荡器用的表不留
+        let mut p = patch.clone();
+        let used: Vec<String> = p["osc"].as_array().into_iter().flatten().filter_map(|o| o["table"].as_str().map(str::to_string)).collect();
+        if let Some(t) = p["tables"].as_object_mut() {
+            t.retain(|k, _| used.contains(k));
+        }
+        p
+    };
+    if stacked {
+        body["stack"] = stack
+            .iter()
+            .map(|l| json!({ "patch": clean(&l["patch"]), "base": l["base"], "gain_db": l["gain_db"], "transpose": l["transpose"], "keys": l["keys"], "velocities": l["velocities"], "send": l["send"], "send_pre": l["send_pre"] }))
+            .collect();
+        body["effects"] = cur["common"].clone();
+        body["aux"] = cur["aux"].clone();
+        body["range"] = cur["range"].clone();
+        body["level_db"] = cur["level_db"].clone();
+        body["kind"] = cur["kind"].clone();
+    } else {
+        body["patch"] = clean(&stack[0]["patch"]);
+        body["base"] = stack[0]["base"].clone();
+    }
+    body
+}
+
+fn num(v: &Value) -> String {
+    match v.as_f64() {
+        Some(x) if x.fract() == 0.0 && x.abs() < 1e9 => format!("{x:.0}"),
+        Some(x) => format!("{}", (x * 1000.0).round() / 1000.0),
+        None => v.to_string(),
+    }
+}
+
+fn effects_text(list: &Value) -> String {
+    let one = |e: &Value| {
+        let args: Vec<String> = e
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(k, _)| *k != "type")
+            .map(|(k, v)| format!("{k} {}", if v.is_number() { num(v) } else { v.to_string() }))
+            .collect();
+        format!(
+            "{}{}{}",
+            e["type"].as_str().unwrap_or("?"),
+            if e["bypass"] == true { " [bypassed]" } else { "" },
+            if args.is_empty() { String::new() } else { format!("({})", args.join(", ")) }
+        )
+    };
+    match list.as_array() {
+        Some(l) if !l.is_empty() => l.iter().map(one).collect::<Vec<_>>().join(" → "),
+        _ => "none".into(),
+    }
+}
+
+/// 几行字说一件音色。
+pub fn show_text(cur: &Value) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    let stack = cur["stack"].as_array().cloned().unwrap_or_default();
+    let _ = writeln!(
+        out,
+        "{}{}",
+        cur["spec"].as_str().unwrap_or(""),
+        if cur["editable"] == true { "  (yours: `muser yinse set` changes it)" } else { "  (in a library: `muser yinse new <name> --from` it to change it)" }
+    );
+    if let Some(d) = cur["description"].as_str().filter(|d| !d.is_empty()) {
+        let _ = writeln!(out, "  {d}");
+    }
+    let _ = writeln!(
+        out,
+        "  {}{}",
+        cur["kind"].as_str().filter(|k| !k.is_empty()).map(|k| format!("kind: {k} · ")).unwrap_or_default(),
+        cur["summary"].as_str().unwrap_or("")
+    );
+    for (i, l) in stack.iter().enumerate() {
+        let p = &l["patch"];
+        if stack.len() > 1 {
+            let mut head = format!("layer{}", i + 1);
+            if let Some(b) = l["base"].as_str() {
+                head += &format!(" (from {b})");
+            }
+            head += &format!(
+                ": gain_db {}, transpose {}, keys {}–{}, velocities {}–{}, send {}{}",
+                num(&l["gain_db"]),
+                num(&l["transpose"]),
+                num(&l["keys"][0]),
+                num(&l["keys"][1]),
+                num(&l["velocities"][0]),
+                num(&l["velocities"][1]),
+                num(&l["send"]),
+                if l["send_pre"] == true { " (before its effects)" } else { "" }
+            );
+            let _ = writeln!(out, "{head}");
+        } else if let Some(b) = l["base"].as_str() {
+            let _ = writeln!(out, "  from {b}");
+        }
+        for (n, o) in p["osc"].as_array().into_iter().flatten().enumerate() {
+            let mut line = format!("  osc{}: ", n + 1);
+            if o["sample"].is_object() && o["sample"]["play"] != false {
+                let s = &o["sample"];
+                line += &format!(
+                    "recording {} (root {}, {}–{}, mode {}{})",
+                    s["wav"].as_str().unwrap_or("").rsplit('/').next().unwrap_or(""),
+                    num(&s["root"]),
+                    num(&s["start"]),
+                    num(&s["end"]),
+                    s["mode"].as_str().unwrap_or("play"),
+                    if s["loop"] == true { format!(", loop {}–{}", num(&s["loop_start"]), num(&s["loop_end"])) } else { String::new() }
+                );
+            } else {
+                let t = &p["tables"][o["table"].as_str().unwrap_or("")];
+                line += &format!(
+                    "table {} at position {}",
+                    t.as_str().map_or_else(|| t.to_string().chars().take(60).collect::<String>(), |s| s.replace("yinse:wavetable/", "")),
+                    num(&o["position"])
+                );
+            }
+            line += &format!(", level {}", num(&o["level"]));
+            for k in ["octave", "semi", "fine", "pan", "fm", "am", "ring"] {
+                if o[k].as_f64().is_some_and(|v| v != 0.0) {
+                    line += &format!(", {k} {}", num(&o[k]));
+                }
+            }
+            if o["unison"]["voices"].as_u64().is_some_and(|v| v > 1) {
+                line +=
+                    &format!(", unison {} voices detune {} spread {}", num(&o["unison"]["voices"]), num(&o["unison"]["detune"]), num(&o["unison"]["spread"]));
+            }
+            if o["warp"]["mode"].as_str().is_some_and(|m| !m.is_empty() && m != "none") {
+                line += &format!(", warp {} {}", o["warp"]["mode"].as_str().unwrap_or(""), num(&o["warp"]["amount"]));
+            }
+            if o["sync"] == true {
+                line += ", synced to the other";
+            }
+            let _ = writeln!(out, "{line}");
+        }
+        if p["sub"]["level"].as_f64().is_some_and(|v| v > 0.0) || p["noise"]["level"].as_f64().is_some_and(|v| v > 0.0) {
+            let _ = writeln!(
+                out,
+                "  sub: {} level {} octave {}; noise: level {}",
+                p["sub"]["wave"].as_str().unwrap_or(""),
+                num(&p["sub"]["level"]),
+                num(&p["sub"]["octave"]),
+                num(&p["noise"]["level"])
+            );
+        }
+        let f = &p["filter"];
+        let _ = writeln!(
+            out,
+            "  filter: {} cutoff {} Hz, resonance {}, keytrack {}, drive_db {}",
+            f["model"].as_str().unwrap_or(""),
+            num(&f["cutoff"]),
+            num(&f["resonance"]),
+            num(&f["keytrack"]),
+            num(&f["drive_db"])
+        );
+        for k in ["amp", "env2", "env3"] {
+            let e = &p["env"][k];
+            let used = k == "amp" || p["mod"].as_array().into_iter().flatten().any(|m| m["source"] == k);
+            if used {
+                let _ = writeln!(
+                    out,
+                    "  env.{k}: attack {} s, decay {} s, sustain {}, release {} s",
+                    num(&e["attack"]),
+                    num(&e["decay"]),
+                    num(&e["sustain"]),
+                    num(&e["release"])
+                );
+            }
+        }
+        for (n, l) in p["lfo"].as_array().into_iter().flatten().enumerate() {
+            let rate = if l["beats"].is_number() { format!("every {} beats", num(&l["beats"])) } else { format!("{} Hz", num(&l["rate"])) };
+            let _ = writeln!(
+                out,
+                "  lfo{}: {} {rate}{}",
+                n + 1,
+                l["shape"].as_str().map_or("drawn".to_string(), str::to_string),
+                if l["retrigger"] == false { ", free-running" } else { "" }
+            );
+        }
+        let mods: Vec<String> = p["mod"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .map(|(n, m)| format!("{}. {} → {} × {}", n + 1, m["source"].as_str().unwrap_or(""), m["target"].as_str().unwrap_or(""), num(&m["amount"])))
+            .collect();
+        if !mods.is_empty() {
+            let _ = writeln!(out, "  mod: {}", mods.join("; "));
+        }
+        let macros: Vec<String> = p["macros"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|m| m["name"].as_str().is_some_and(|n| !n.is_empty()))
+            .map(|m| format!("{} = {}", m["name"].as_str().unwrap_or(""), num(&m["value"])))
+            .collect();
+        if !macros.is_empty() {
+            let _ = writeln!(out, "  macros: {}", macros.join(", "));
+        }
+        let v = &p["voice"];
+        let _ = writeln!(
+            out,
+            "  voice: {}, level_db {}, velocity {}",
+            if v["mono"] == true {
+                format!("mono{}, glide {} s", if v["legato"] == true { " legato" } else { "" }, num(&v["glide"]))
+            } else {
+                format!("polyphony {}", num(&v["polyphony"]))
+            },
+            num(&p["level_db"]),
+            num(&p["velocity"])
+        );
+        let _ = writeln!(out, "  effects: {}", effects_text(&p["effects"]));
+        let knobs: Vec<String> = ys::PLAY.iter().map(|(k, ..)| format!("{k} {}", num(&p["play"].get(*k).cloned().unwrap_or(json!(0))))).collect();
+        let _ = writeln!(out, "  knobs: {}", knobs.join(", "));
+    }
+    if stack.len() > 1 || cur["common"].as_array().is_some_and(|c| !c.is_empty()) || cur["aux"].as_array().is_some_and(|c| !c.is_empty()) {
+        let _ = writeln!(out, "common (all layers together): {}", effects_text(&cur["common"]));
+        let _ = writeln!(out, "aux (fed by each layer's send): {}", effects_text(&cur["aux"]));
+        let _ = writeln!(out, "level_db (the whole instrument): {}", num(&cur["level_db"]));
+    }
+    out
+}
+
+/// `muser yinse show`
+pub fn show(instrument: &str, project: Option<&str>, as_json: bool) -> Result<()> {
+    let state = ed::state_for(project);
+    let spec = spec_of(instrument);
+    let mut cur = ed::open(&state, &spec).map_err(|e| anyhow!(e))?;
+    if as_json {
+        for l in cur["stack"].as_array_mut().into_iter().flatten() {
+            l.as_object_mut().map(|o| o.remove("shapes"));
+        }
+        println!("{}", serde_json::to_string_pretty(&cur)?);
+    } else {
+        print!("{}", show_text(&cur));
+    }
+    Ok(())
+}
+
+/// 量一遍：一行数。给了 `before` 就写"原来 → 现在"。
+struct Measured {
+    lufs: f64,
+    bright_hz: f64,
+    attack_ms: f64,
+    stereo_pct: f64,
+    dies: Option<f64>,
+    says: Vec<String>,
+}
+
+fn measure(spec: &str, pitch: Option<u8>) -> Result<Measured> {
+    let r = synth_check::check(spec, &Default::default(), pitch, 120.0, 8.0).map_err(|e| anyhow!(e))?;
+    Ok(Measured { lufs: r.basic.lufs, bright_hz: r.brightness.hz, attack_ms: r.basic.attack_ms, stereo_pct: r.stereo_pct, dies: r.dies_seconds, says: r.says })
+}
+
+fn measured(spec: &str, before: Option<&Measured>, pitch: Option<u8>) -> Result<String> {
+    let now = measure(spec, pitch)?;
+    let pair = |a: Option<f64>, b: f64, unit: &str, digits: usize| match a {
+        Some(a) if (a - b).abs() > 0.5 * 10f64.powi(-(digits as i32)) => format!("{a:.digits$} → {b:.digits$}{unit}"),
+        _ => format!("{b:.digits$}{unit}"),
+    };
+    let dies = |d: Option<f64>| d.map_or("holds".to_string(), |s| format!("dies away in {s:.1} s"));
+    let mut out = format!(
+        "measured (a note held 8 beats): loudness {} · brightness {} · attack {} · width {} · {}\n",
+        pair(before.map(|b| b.lufs), now.lufs, " LUFS", 1),
+        pair(before.map(|b| b.bright_hz), now.bright_hz, " Hz", 0),
+        pair(before.map(|b| b.attack_ms), now.attack_ms, " ms", 0),
+        pair(before.map(|b| b.stereo_pct), now.stereo_pct, "%", 0),
+        match before {
+            Some(b) if dies(b.dies) != dies(now.dies) => format!("{} → {}", dies(b.dies), dies(now.dies)),
+            _ => dies(now.dies),
+        }
+    );
+    for s in now.says.iter().filter(|s| s.starts_with('!')) {
+        out += &format!("  {s}\n");
+    }
+    Ok(out)
+}
+
+/// 一个效果器：`reverb`、`reverb(mix=0.3, decay_seconds=4)`，或者 JSON。
+fn effect_of(text: &str) -> Result<Value> {
+    let text = text.trim();
+    if text.starts_with('{') {
+        return serde_json::from_str(text).map_err(|e| anyhow!("an effect as JSON: {e}"));
+    }
+    let (kind, args) = match text.split_once('(') {
+        Some((k, rest)) => (k.trim(), rest.trim_end_matches(')')),
+        None => (text, ""),
+    };
+    if muser_core::effect_spec(kind).is_none() {
+        bail!("'{kind}' is not an effect (see `muser effects`)");
+    }
+    let mut e = json!({ "type": kind });
+    for a in args.split(',').map(str::trim).filter(|a| !a.is_empty()) {
+        let (k, v) = a.split_once('=').ok_or_else(|| anyhow!("effect arguments are written name=value: '{a}'"))?;
+        e[k.trim()] = value_of(v);
+    }
+    Ok(e)
+}
+
+fn value_of(text: &str) -> Value {
+    serde_json::from_str(text.trim()).unwrap_or_else(|_| json!(text.trim()))
+}
+
+/// 路径的一节：`osc1` → ("osc", 第 0 个)；`filter` → ("filter", 没有)。
+fn step(seg: &str) -> (&str, Option<usize>) {
+    let cut = seg.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    match seg[cut..].parse::<usize>() {
+        Ok(n) if cut > 0 && n >= 1 => (&seg[..cut], Some(n - 1)),
+        _ => (seg, None),
+    }
+}
+
+/// 顺着路径走到要改的那一格（最后一节可以是还没有的字段：有没有这个字段，存的时候引擎说）。
+fn walk<'a>(root: &'a mut Value, path: &str) -> Result<&'a mut Value> {
+    let mut at = root;
+    let segs: Vec<&str> = path.split('.').collect();
+    for (n, seg) in segs.iter().enumerate() {
+        let (name, index) = step(seg);
+        let last = n + 1 == segs.len();
+        // `osc1` 这样的：名字是一个列表才当成第几个
+        let (key, index) = if index.is_some() && at.get(name).is_some_and(Value::is_array) { (name, index) } else { (*seg, None) };
+        if at.get(key).is_none() && !(last && at.is_object()) {
+            let have = at.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>().join(", ")).unwrap_or_default();
+            bail!("'{path}': there is no '{key}' here (there are: {have})");
+        }
+        at = &mut at[key];
+        if let Some(i) = index {
+            let len = at.as_array().map_or(0, Vec::len);
+            at = at.get_mut(i).ok_or_else(|| anyhow!("'{path}': there are {len} of '{name}'"))?;
+        }
+    }
+    Ok(at)
+}
+
+/// `muser yinse set`
+pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: bool, pitch: Option<u8>) -> Result<()> {
+    let state = ed::state_for(project);
+    let spec = spec_of(instrument);
+    let mut cur = ed::open(&state, &spec).map_err(|e| anyhow!(e))?;
+    if cur["editable"] != true {
+        bail!("{spec} is in a library. Make your own from it first: muser yinse new <name> --from {spec}");
+    }
+    if !cur["stack"].is_array() {
+        bail!("{spec} is not a wavetable synth (racks and drum machines are edited on the page: muser yinse edit)");
+    }
+    let before = if no_check { None } else { measure(&spec, pitch).ok() };
+    let mut said = Vec::new();
+    for item in sets {
+        let (lhs, op, rhs) = if let Some((l, r)) = item.split_once("+=") {
+            (l, "+=", r)
+        } else if let Some((l, r)) = item.split_once("-=") {
+            (l, "-=", r)
+        } else if let Some((l, r)) = item.split_once('=') {
+            (l, "=", r)
+        } else {
+            bail!("'{item}': write name=value (also list+=item, list-=number)");
+        };
+        let (lhs, rhs) = (lhs.trim(), rhs.trim());
+        let count = cur["stack"].as_array().map_or(1, Vec::len);
+        // `layer2.` 开头的：只管那一层
+        let (layer, path) = match lhs.split_once('.') {
+            Some((head, rest)) if head.starts_with("layer") && head != "layers" => {
+                let n = head[5..]
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|n| (1..=count).contains(n))
+                    .ok_or_else(|| anyhow!("'{lhs}': this instrument has {count} layer(s)"))?;
+                (Some(n - 1), rest)
+            }
+            _ => (None, lhs),
+        };
+        let first = path.split('.').next().unwrap_or("");
+        let layers = || layer.map_or(0..count, |l| l..l + 1);
+        // 整件的东西
+        if layer.is_none() && path == "kind" {
+            // 做什么用的：一层的写在那一层里，几层的写在最外面
+            if !ys::KINDS.contains(&rhs) {
+                bail!("kind is one of: {}", ys::KINDS.join(", "));
+            }
+            cur["kind"] = json!(rhs);
+            if count == 1 {
+                cur["stack"][0]["patch"]["kind"] = json!(rhs);
+            }
+        } else if layer.is_none() && matches!(path, "zh" | "description") {
+            cur[path] = json!(rhs);
+        } else if layer.is_none() && path == "range" {
+            cur["range"] = value_of(rhs);
+        } else if layer.is_none() && path == "level_db" && count > 1 {
+            cur["level_db"] = value_of(rhs);
+        } else if path == "layers" {
+            match op {
+                "+=" => {
+                    if count >= 4 {
+                        bail!("four layers at most");
+                    }
+                    let from = spec_of(rhs);
+                    let other = ed::open(&state, &from).map_err(|e| anyhow!(e))?;
+                    let mut l = other["stack"][0].clone();
+                    l["base"] = if other["stack"].as_array().map_or(0, Vec::len) == 1 { json!(from) } else { other["stack"][0]["base"].clone() };
+                    for (k, v) in [
+                        ("gain_db", json!(0.0)),
+                        ("transpose", json!(0)),
+                        ("keys", json!([0, 127])),
+                        ("velocities", json!([0.0, 1.0])),
+                        ("send", json!(0.0)),
+                        ("send_pre", json!(false)),
+                    ] {
+                        l[k] = v;
+                    }
+                    cur["stack"].as_array_mut().expect("a stack").push(l);
+                }
+                "-=" => {
+                    let n = rhs
+                        .parse::<usize>()
+                        .ok()
+                        .filter(|n| (1..=count).contains(n) && count > 1)
+                        .ok_or_else(|| anyhow!("layers-={rhs}: which layer (1 … {count}); the last one stays"))?;
+                    cur["stack"].as_array_mut().expect("a stack").remove(n - 1);
+                }
+                _ => bail!("layers+=<instrument> adds a layer, layers-=<number> takes one away"),
+            }
+        } else if matches!(first, "gain_db" | "transpose" | "keys" | "velocities" | "send" | "send_pre") && (count > 1 || layer.is_some()) {
+            // 层的那一条
+            let l = layer.ok_or_else(|| anyhow!("'{lhs}': say which layer: layer1.{path}"))?;
+            cur["stack"][l][path] = value_of(rhs);
+        } else if matches!(step(first).0, "common" | "aux" | "effects") {
+            // 三串效果器：这一层的（effects）、公共的（common）、辅助的（aux）
+            let (list_name, index) = step(first);
+            let targets: Vec<&mut Value> = match list_name {
+                "effects" => {
+                    let which: Vec<usize> = layer.map_or(vec![0], |l| vec![l]);
+                    cur["stack"]
+                        .as_array_mut()
+                        .expect("a stack")
+                        .iter_mut()
+                        .enumerate()
+                        .filter(|(i, _)| which.contains(i))
+                        .map(|(_, l)| &mut l["patch"]["effects"])
+                        .collect()
+                }
+                other => vec![&mut cur[other]],
+            };
+            for list in targets {
+                if !list.is_array() {
+                    *list = json!([]);
+                }
+                let len = list.as_array().map_or(0, Vec::len);
+                match (op, index, path.split_once('.')) {
+                    ("+=", None, None) => list.as_array_mut().expect("a list").push(effect_of(rhs)?),
+                    ("-=", None, None) => {
+                        let n = rhs.parse::<usize>().ok().filter(|n| (1..=len).contains(n)).ok_or_else(|| anyhow!("{lhs}-={rhs}: which one (1 … {len})"))?;
+                        list.as_array_mut().expect("a list").remove(n - 1);
+                    }
+                    ("=", None, None) => *list = if rhs == "none" || rhs == "[]" { json!([]) } else { json!([effect_of(rhs)?]) },
+                    ("=", Some(i), Some((_, field))) => {
+                        let e = list.get_mut(i).ok_or_else(|| anyhow!("'{lhs}': there are {len} effect(s) in '{list_name}'"))?;
+                        let kind = e["type"].as_str().unwrap_or("").to_string();
+                        if field != "bypass" && muser_core::effect_spec(&kind).is_some_and(|s| !s.params.iter().any(|p| p.name == field)) {
+                            let names: Vec<&str> = muser_core::effect_spec(&kind).map(|s| s.params.iter().map(|p| p.name).collect()).unwrap_or_default();
+                            bail!("'{lhs}': {kind} has no '{field}' (it has: {})", names.join(", "));
+                        }
+                        e[field] = value_of(rhs);
+                    }
+                    ("=", Some(i), None) => *list.get_mut(i).ok_or_else(|| anyhow!("'{lhs}': there are {len} effect(s) in '{list_name}'"))? = effect_of(rhs)?,
+                    _ => bail!("'{item}': {list_name}+=reverb(mix=0.3) adds one, {list_name}-=1 takes the first away, {list_name}1.mix=0.4 changes it"),
+                }
+            }
+        } else {
+            // 层里的东西：大旋钮、宏、振荡器、滤波器、包络、LFO、调制 …
+            // 大旋钮和宏：没说哪层就是每一层；别的（振荡器、滤波器 …）：没说哪层就是第一层
+            let knob = ys::PLAY.iter().any(|k| k.0 == path) || path.strip_prefix("play.").is_some_and(|k| ys::PLAY.iter().any(|p| p.0 == k));
+            let is_macro = |l: usize| cur["stack"][l]["patch"]["macros"].as_array().is_some_and(|m| m.iter().any(|m| m["name"] == path));
+            let targets: Vec<usize> = if knob {
+                layers().collect()
+            } else if op == "=" && layers().any(is_macro) {
+                layers().filter(|l| is_macro(*l)).collect()
+            } else {
+                vec![layer.unwrap_or(0)]
+            };
+            for l in targets {
+                let p = &mut cur["stack"][l]["patch"];
+                let macro_at = p["macros"].as_array().and_then(|m| m.iter().position(|m| m["name"] == path));
+                if let (Some(i), "=") = (macro_at, op) {
+                    p["macros"][i]["value"] = value_of(rhs);
+                } else if ys::PLAY.iter().any(|k| k.0 == path) || path.strip_prefix("play.").is_some_and(|k| ys::PLAY.iter().any(|p| p.0 == k)) {
+                    let k = path.strip_prefix("play.").unwrap_or(path);
+                    if !p["play"].is_object() {
+                        p["play"] = json!({});
+                    }
+                    p["play"][k] = value_of(rhs);
+                } else if op == "=" {
+                    // 表：`osc1.table=saw`、`osc1.table=yinse:wavetable/akwf/epiano` 给这个振荡器一张自己的表
+                    if let Some(osc) = path.strip_suffix(".table") {
+                        let n = step(osc).1.ok_or_else(|| anyhow!("'{lhs}': osc1.table or osc2.table"))?;
+                        let key = format!("t{}", n + 1);
+                        p["tables"][&key] = value_of(rhs);
+                        *walk(p, &format!("{osc}.table"))? = json!(key);
+                    } else {
+                        *walk(p, path)? = value_of(rhs);
+                    }
+                } else {
+                    let list = walk(p, path)?;
+                    let len = list.as_array().ok_or_else(|| anyhow!("'{lhs}' is not a list (lists: osc, lfo, mod, macros, effects)"))?.len();
+                    if op == "-=" {
+                        let n = rhs.parse::<usize>().ok().filter(|n| (1..=len).contains(n)).ok_or_else(|| anyhow!("{lhs}-={rhs}: which one (1 … {len})"))?;
+                        list.as_array_mut().expect("a list").remove(n - 1);
+                    } else {
+                        let item = match path {
+                            // 一条调制：`mod+=lfo1>filter.cutoff*0.5`
+                            "mod" if !rhs.starts_with('{') => {
+                                let (source, rest) = rhs
+                                    .split_once('>')
+                                    .ok_or_else(|| anyhow!("a modulation is written source>target*amount, e.g. mod+=lfo1>filter.cutoff*0.5"))?;
+                                let (target, amount) = rest.split_once('*').unwrap_or((rest, "1"));
+                                json!({ "source": source.trim(), "target": target.trim(), "amount": value_of(amount) })
+                            }
+                            "macros" if !rhs.starts_with('{') => json!({ "name": rhs, "value": 0.0 }),
+                            // 一个 LFO：`lfo+=sine@0.2`（每秒几圈）
+                            "lfo" if !rhs.starts_with('{') => {
+                                let (shape, rate) = rhs.split_once('@').unwrap_or((rhs, "1"));
+                                json!({ "shape": shape.trim(), "rate": value_of(rate) })
+                            }
+                            "osc" if rhs == "copy" => list[0].clone(),
+                            _ => serde_json::from_str(rhs).map_err(|e| anyhow!("'{item}': the item as JSON ({e})"))?,
+                        };
+                        list.as_array_mut().expect("a list").push(item);
+                    }
+                }
+            }
+        }
+        said.push(format!("{lhs} {op} {rhs}"));
+    }
+    ed::save(&state, &body_of(&cur)).map_err(|e| anyhow!("not saved: {e}"))?;
+    println!("{spec}: {}", said.join("; "));
+    print!("{}", show_text(&ed::open(&state, &spec).map_err(|e| anyhow!(e))?));
+    if !no_check {
+        print!("{}", measured(&spec, before.as_ref(), pitch)?);
+    }
+    Ok(())
+}

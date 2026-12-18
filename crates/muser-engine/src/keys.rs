@@ -32,6 +32,12 @@ enum Cmd {
     Bend(i16),
     Wheel(u8),
     Param(String, f64),
+    /// 延音踏板：踩着的时候松开的键先不放，抬起来一起放（在这里做，哪件乐器都一样）。
+    Pedal(bool),
+    /// 演奏用的效果器（接在乐器后面、出声卡之前）：整串换掉。不属于哪件乐器，换乐器的时候留着。
+    Effects(Vec<muser_core::EffectSlot>, mpsc::Sender<Result<(), String>>),
+    /// 第几个效果器的一个参数。
+    EffectParam(usize, String, f64),
     AllOff,
 }
 
@@ -144,6 +150,23 @@ impl Keys {
         let _ = self.cmd.send(Cmd::Param(name.to_string(), value));
     }
 
+    /// 延音踏板踩下 / 抬起。
+    pub fn pedal(&self, down: bool) {
+        let _ = self.cmd.send(Cmd::Pedal(down));
+    }
+
+    /// 演奏用的效果器：接在乐器后面的一串（和工程里轨道上的 `effects` 一个写法）。空的就是没有。
+    pub fn set_effects(&self, effects: Vec<muser_core::EffectSlot>) -> Result<(), String> {
+        let (tx, rx) = mpsc::channel();
+        self.cmd.send(Cmd::Effects(effects, tx)).map_err(|_| "the instrument thread has stopped".to_string())?;
+        rx.recv_timeout(Duration::from_secs(20)).map_err(|_| "the effects took too long to build".to_string())?
+    }
+
+    /// 拧第 `index` 个效果器的一个参数（不重建）。
+    pub fn set_effect_param(&self, index: usize, name: &str, value: f64) {
+        let _ = self.cmd.send(Cmd::EffectParam(index, name.to_string(), value));
+    }
+
     /// 全部松开。
     pub fn all_off(&self) {
         let _ = self.cmd.send(Cmd::AllOff);
@@ -182,11 +205,30 @@ struct Engine {
     wheel: u8,
     buf: AudioBuffer<f32>,
     old_buf: AudioBuffer<f32>,
+    /// 演奏用的效果器和现在的速度（延迟按拍子的时候用）。
+    fx: Vec<crate::effects::Fx>,
+    tempo: f64,
+    /// 延音踏板踩着没有；踩着的时候松开了、还没放的键。
+    pedal: bool,
+    waiting: Vec<u8>,
 }
 
 impl Engine {
     fn new(sr: f64) -> Self {
-        Self { sr, now: None, old: None, held: Vec::new(), bend: 0, wheel: 0, buf: AudioBuffer::new(2, BLOCK), old_buf: AudioBuffer::new(2, BLOCK) }
+        Self {
+            sr,
+            now: None,
+            old: None,
+            held: Vec::new(),
+            bend: 0,
+            wheel: 0,
+            buf: AudioBuffer::new(2, BLOCK),
+            old_buf: AudioBuffer::new(2, BLOCK),
+            fx: Vec::new(),
+            tempo: 120.0,
+            pedal: false,
+            waiting: Vec::new(),
+        }
     }
 
     fn note(key: u8) -> NoteRef {
@@ -207,6 +249,7 @@ impl Engine {
                 let _ = reply.send(Ok(()));
                 inst.prepare(&spec);
                 inst.set_tempo(tempo);
+                self.tempo = tempo;
                 inst.bend(None, self.bend);
                 inst.control(1, self.wheel);
                 for (k, v) in &self.held {
@@ -220,6 +263,13 @@ impl Engine {
                 }
             }
             Cmd::On(key, velocity) => {
+                // 踏板留着的同一个键再按：先放掉再起
+                if let Some(at) = self.waiting.iter().position(|k| *k == key) {
+                    self.waiting.remove(at);
+                    if let Some(i) = &mut self.now {
+                        i.note_off(Self::note(key), 0.0);
+                    }
+                }
                 self.held.retain(|h| h.0 != key);
                 self.held.push((key, velocity));
                 if let Some(i) = &mut self.now {
@@ -227,9 +277,26 @@ impl Engine {
                 }
             }
             Cmd::Off(key) => {
+                if self.pedal {
+                    if self.held.iter().any(|h| h.0 == key) && !self.waiting.contains(&key) {
+                        self.waiting.push(key);
+                    }
+                    return;
+                }
                 self.held.retain(|h| h.0 != key);
                 if let Some(i) = &mut self.now {
                     i.note_off(Self::note(key), 0.0);
+                }
+            }
+            Cmd::Pedal(down) => {
+                self.pedal = down;
+                if !down {
+                    for key in std::mem::take(&mut self.waiting) {
+                        self.held.retain(|h| h.0 != key);
+                        if let Some(i) = &mut self.now {
+                            i.note_off(Self::note(key), 0.0);
+                        }
+                    }
                 }
             }
             Cmd::Bend(v) => {
@@ -249,7 +316,25 @@ impl Engine {
                     i.set_param(&name, value);
                 }
             }
+            Cmd::Effects(list, reply) => {
+                let spec = ProcessSpec { sample_rate: self.sr, max_block_size: BLOCK, num_channels: 2 };
+                match crate::effects::build_chain(&list, &spec, self.tempo) {
+                    Ok(chain) => {
+                        self.fx = chain;
+                        let _ = reply.send(Ok(()));
+                    }
+                    Err(e) => {
+                        let _ = reply.send(Err(e.to_string()));
+                    }
+                }
+            }
+            Cmd::EffectParam(index, name, value) => {
+                if let Some(f) = self.fx.get_mut(index) {
+                    f.set_param(&name, value);
+                }
+            }
             Cmd::AllOff => {
+                self.waiting.clear();
                 for (k, _) in std::mem::take(&mut self.held) {
                     if let Some(i) = &mut self.now {
                         i.note_off(Self::note(k), 0.0);
@@ -279,6 +364,10 @@ impl Engine {
             if *left == 0 {
                 self.old = None;
             }
+        }
+        // 演奏用的效果器：乐器（连同淡出中的旧的）后面、限幅之前
+        for f in &mut self.fx {
+            f.process(&mut self.buf);
         }
         let (l, r) = (self.buf.channel(0), self.buf.channel(1));
         let mut peak = 0f32;
@@ -363,6 +452,29 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         e.handle(Cmd::Instrument("no-such-instrument".into(), InstrumentParams::new(), 120.0, tx));
         assert!(rx.recv().unwrap().is_err() && e.now.is_some());
+        // 延音踏板：踩着的时候松开键还响，抬起来才收
+        e.handle(Cmd::Pedal(true));
+        e.handle(Cmd::On(60, 0.8));
+        run(&mut e, 100);
+        e.handle(Cmd::Off(60));
+        assert!(run(&mut e, 600)[400..].iter().all(|p| *p > 0.01), "the pedal holds the note");
+        e.handle(Cmd::Pedal(false));
+        assert!(run(&mut e, 1500)[1400..].iter().all(|p| *p < 1e-3), "lifting the pedal lets it go");
+        // 演奏用的效果器：加一个回声，松手以后还有声；撤掉就没了
+        let (tx, rx) = mpsc::channel();
+        let echo: muser_core::EffectSlot =
+            serde_json::from_value(serde_json::json!({ "type": "delay", "time_seconds": 0.3, "feedback": 0.5, "mix": 0.5 })).unwrap();
+        e.handle(Cmd::Effects(vec![echo], tx));
+        assert!(rx.recv().unwrap().is_ok());
+        e.handle(Cmd::On(60, 0.8));
+        run(&mut e, 150);
+        e.handle(Cmd::Off(60));
+        let tail = run(&mut e, 1500);
+        assert!(tail[300..900].iter().any(|p| *p > 0.003), "the echo rings on after the key is released");
+        let (tx, rx) = mpsc::channel();
+        e.handle(Cmd::Effects(Vec::new(), tx));
+        assert!(rx.recv().unwrap().is_ok());
+        assert!(run(&mut e, 400)[300..].iter().all(|p| *p < 1e-3), "no effects, no tail");
         // 软限幅：不过 1
         assert!(soft(3.0) <= 1.0 && soft(-3.0) >= -1.0 && soft(0.5) == 0.5);
         assert_eq!((target(0), target(128), target(512)), (512, 256, 1024));

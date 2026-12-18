@@ -799,7 +799,7 @@ impl Patch {
             }
             Patch::YinseSynth(inst, _) => (
                 Vec::new(),
-                crate::yinse_synth::PARAMS.iter().map(|(k, lo, hi, d)| format!("{k} ({lo} – {hi}): {d}")).collect::<Vec<_>>().join("; ")
+                crate::yinse_synth::PLAY.iter().chain(crate::yinse_synth::PARAMS.iter()).map(|(k, lo, hi, d)| format!("{k} ({lo} – {hi}): {d}")).collect::<Vec<_>>().join("; ")
                     + "; table1, table2: another wavetable for oscillator 1 / 2 (yinse:wavetable/<owner>/<name> or a wav file)"
                     + &if inst.macro_names().is_empty() { String::new() } else { format!("; macros (0 – 1): {}", inst.macro_names().join(", ")) }
                     + if inst.layers.len() > 1 { "; `2.<name>` reaches one layer only" } else { "" },
@@ -1169,8 +1169,54 @@ fn poly_range(category: poly::Category) -> (u8, u8) {
 }
 
 /// 按名称找到内置乐器或 poly 预设的音色（不实例化）。`sfz:` 也在这里处理。
+/// 一件"预设"：别的一件乐器加上拧好的参数，存成一件新的（`yinse:preset/<作者>/<名字>`，或者一个文件的路径）。
+/// 文件：`{ "format": "muser-yinse-preset", "name": …, "instrument": "<那件乐器>", "params": { … } }`。
+pub const PRESET_FORMAT: &str = "muser-yinse-preset";
+
+/// `yinse:` 后面的是不是一件预设；是的话给出它的文件内容。
+pub fn preset_of(rel: &str) -> Option<serde_json::Value> {
+    if !(rel.starts_with("preset/") || (std::path::Path::new(rel).is_absolute() && rel.ends_with(".yinse.json"))) {
+        return None;
+    }
+    let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(crate::modal::resolve(rel)).ok()?).ok()?;
+    (doc["format"] == PRESET_FORMAT).then_some(doc)
+}
+
+/// 一件预设说的到底是哪件乐器（预设套预设的一路找下去）；不是预设就是它自己。
+pub fn behind_preset(name: &str) -> String {
+    let mut now = name.trim().to_string();
+    for _ in 0..4 {
+        match now.strip_prefix("yinse:").and_then(preset_of).and_then(|d| d["instrument"].as_str().map(str::to_string)) {
+            Some(inner) => now = inner,
+            None => break,
+        }
+    }
+    now
+}
+
+/// 预设的文件什么时候改的（渲染的缓存用）。
+pub fn preset_version(rel: &str) -> String {
+    let path = crate::modal::resolve(rel);
+    std::fs::metadata(&path).ok().map_or_else(|| "missing".into(), |m| format!("{}:{:?}", m.len(), m.modified().ok()))
+}
+
 fn lookup(name: &str) -> Option<(InstrumentInfo, Patch)> {
+    lookup_at(name, 0)
+}
+
+fn lookup_at(name: &str, depth: usize) -> Option<(InstrumentInfo, Patch)> {
     let trimmed = name.trim();
+    // 预设：找到它说的那件乐器，把它存的参数先拧上（工程里写的 instrument_params 后拧，盖过它）
+    if let Some(doc) = trimmed.strip_prefix("yinse:").and_then(preset_of).filter(|_| depth < 4) {
+        let (mut info, mut patch) = lookup_at(doc["instrument"].as_str()?, depth + 1)?;
+        let params: InstrumentParams = doc["params"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+        patch.apply(&params).ok()?;
+        info.name = trimmed.to_string();
+        if let Some(d) = doc["description"].as_str().filter(|d| !d.is_empty()) {
+            info.description = d.to_string();
+        }
+        return Some((info, patch));
+    }
     if let Some(path) = trimmed.strip_prefix("sfz:") {
         let path = crate::sfz::resolve(path.trim());
         return Some((
@@ -1476,6 +1522,16 @@ pub fn check(name: &str, params: &InstrumentParams) -> Result<(), InstrumentErro
         }
         let (path, id) = crate::plugin::split_spec(rest);
         return crate::plugin::check_params(path, id, params).map_err(|detail| InstrumentError::Param { detail });
+    }
+    // 预设：查它说的那件乐器，参数是它存的再叠上这里给的
+    if let Some(doc) = trimmed.strip_prefix("yinse:").and_then(preset_of) {
+        let mut merged: InstrumentParams = doc["params"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+        merged.extend(params.iter().map(|(k, v)| (k.clone(), v.clone())));
+        let inner = doc["instrument"].as_str().unwrap_or("").to_string();
+        if behind_preset(&inner).strip_prefix("yinse:").and_then(preset_of).is_some() {
+            return Err(InstrumentError::Load { detail: format!("'{trimmed}': presets nested too deep") });
+        }
+        return check(&inner, &merged);
     }
     if let Some(path) = trimmed.strip_prefix("yinse:") {
         if crate::kit::is_kit(path) {
