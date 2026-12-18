@@ -19,6 +19,8 @@ muser yinse show night                                        # every layer in a
 muser yinse set night attack=-0.4 'effects+=phaser(rate_hz=0.2)' layers+=cloudbeer/fm-bell layer2.gain_db=-10 layer2.send=0.5 'aux+=reverb(mix=1, decay_seconds=5)'
 ```
 
+`set` and `show` also work on your racks (`muser yinse set my-rack hall.decay_seconds=6 'devices+=echo:delay(mix=0.3)' 'cables+=hall>echo' iron=0.9`)
+and drum machines (`muser yinse set my-drums kick.tones1.hz=48 snare.level_db=-3`); `new <name> --from yinse:rack/…` or `yinse:drum/…` copies one to start from.
 The kind is kept in the instrument (`"kind": "pad"`; `muser yinse set night kind=keys` changes it): the instrument page groups synths by it.
 It is then `yinse:synth/local/night` for every project on this machine (`--project song.muser.json` keeps it next to that project instead).
 `set` answers with the instrument as it is now and a line like
@@ -199,7 +201,10 @@ What it keeps is the timbre at each moment, not the sound: breath, attack and vi
 A plain synth file has one chain. With `layers` the sound goes: each layer → its own `effects` → its `gain_db` → all layers added → the outer
 `effects` (common to all). Beside that runs `aux`: every layer sends a share of itself there (`send` 0 … 1, tapped after its effects and gain, or
 before its effects with `"send_pre": true`), and the output of `aux` is added to the whole - set those effects fully wet (`mix` 1).
-A layer with a `base` inherits that instrument's effects unless it writes its own list. Delay times in beats follow the project's tempo.
+A layer with a `base` inherits that instrument's effects unless it writes its own list.
+An effect's parameter can be moved by a macro, an LFO or the wheel (not by a note's own envelope or velocity - effects come after all the notes):
+`"mod": [{ "source": "echo", "target": "effects2.mix", "amount": 0.5 }]` (`effects1` is the layer's first effect; `common1.…`, `aux1.…` the outer chains;
+`amount` in the parameter's own unit, added to the value written on the effect). Delay times in beats follow the project's tempo.
 On the Synth page: the layer tabs (A B C D, "+ layer…"), the layer strip (level, transpose, keys, velocities, send), and the units
 "Effects", "Effects for all layers" and "Aux effects".
 
@@ -276,8 +281,9 @@ A rack is a file of its own kind (`"format": "muser-yinse-rack"`, played as `yin
 | `lfo` | a slow control signal, one for the whole rack | `shape`, `rate` (Hz) or `beats`, `bipolar` |
 | `follower` | a control signal that follows how loud a sound is | `attack`, `release` (seconds) |
 
-Cables: **sound** goes from a device to a device (`"to": "hall"`, with `gain_db`), to a math input (`"times.a"`) or to `"out"`; it may fork and join, not go
-round in a circle. A **control signal** (an lfo, a follower, a macro of the rack) goes to a knob, `"<device>.<parameter>"`, with `amount` in that
+Cables: **sound** goes from a device to a device (`"to": "hall"`, with `gain_db`), to a math input (`"times.a"`) or to `"out"`; it may fork and join, and
+go round in a circle (feedback: the sound sent back is one block, 64 samples, late; give the cable back a negative `gain_db` - every device's output is
+held within limits in such a rack, so a loop that grows saturates instead of running away). A **control signal** (an lfo, a follower, a macro of the rack) goes to a knob, `"<device>.<parameter>"`, with `amount` in that
 parameter's own unit; it swings around the value written on the device (so write the parameter there). Several cables on one knob add up.
 Notes reach every instrument device. In a project the rack's macros and `"<device>.<parameter>"` are `instrument_params` and can be automated.
 `muser yinse check yinse:rack/…` measures a rack like a synth, macro by macro. Knobs move every 64 samples; a follower hears the block before.

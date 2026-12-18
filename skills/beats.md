@@ -12,6 +12,9 @@ What a beat needs beyond plain steps:
 - **Swing**: `"humanize": { "swing": 56, "swing_unit": 0.25 }` on the track (50 straight, 54 – 58 boom bap, 66.7 a triplet shuffle).
 - **Half-time feel**: write the tempo twice as fast (140 for a 70-bpm trap song) and put the snare on beat 3 of the bar: hats then have room for rolls.
 - **Ghost notes** `o` and velocities `1`–`9` keep a pattern from sounding typed.
+- **The machines of the library** (`yinse:drum/cloudbeer/606`, `808`, `909`) have a machine's knobs on every piece, as `instrument_params`:
+  `"kick.tune": -3` (semitones), `"kick.decay": 1.5` (times as long), `"snare.tone": 0.5` (the filters of the noise and the metal up or down, pitch
+  untouched), `"snare.snap": 1.6` (how much noise: the snares, the hiss of a clap; 0 none), `"hat.level_db": -2`. All of them can be automated.
 
 ## 808
 

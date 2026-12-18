@@ -328,6 +328,18 @@ fn browse(state: &State, cat: &str, q: &str, kind: &str, offset: usize, limit: u
 /// 一件乐器给正面看的样子：名字、说明、音域、能拧的东西；波表合成器还有它的层。
 fn info(state: &State, spec: &str) -> Result<Value, String> {
     let spec = spec.trim();
+    // 一台鼓机的预设：照鼓机的样子给（鼓件、每件的旋钮），旋钮现在的位置是预设里存的
+    if let Some(p) = spec.strip_prefix("yinse:").and_then(muser_engine::instrument::preset_of) {
+        let inner = muser_engine::instrument::behind_preset(spec);
+        if inner.strip_prefix("yinse:").is_some_and(muser_engine::drum_machine::is_drum) {
+            let mut v = info(state, &inner)?;
+            v["spec"] = json!(spec);
+            v["editable"] = json!(spec.strip_prefix("yinse:").is_some_and(|r| mine(state, &modal::resolve(r))));
+            v["zh"] = p["zh"].clone();
+            v["preset"] = json!({ "instrument": p["instrument"], "params": p["params"] });
+            return Ok(v);
+        }
+    }
     let knob = |name: &str, min: f64, max: f64, value: f64, unit: &str| json!({ "name": name, "min": min, "max": max, "value": value, "unit": unit });
     let synth_kind = spec.strip_prefix("yinse:").filter(|r| r.starts_with("synth/") || r.starts_with("rack/") || r.starts_with("drum/") || r.starts_with('/'));
     if let Some(rel) = synth_kind.filter(|r| ys::is_synth(r) || muser_engine::rack::is_rack(r) || muser_engine::drum_machine::is_drum(r)) {
@@ -377,7 +389,9 @@ fn info(state: &State, spec: &str) -> Result<Value, String> {
         let pieces: Vec<Value> = cur["drum"]["pieces"].as_array().into_iter().flatten().map(|p| json!({ "name": p["name"], "key": p["keys"][0] })).collect();
         return Ok(
             json!({ "spec": spec, "kind": kind, "editable": cur["editable"], "zh": cur["zh"], "description": cur["description"], "range": cur["range"], "summary": cur["summary"],
-            "play": [], "knobs": knobs, "layers": [], "pieces": pieces }),
+            "play": [], "knobs": knobs, "layers": [], "pieces": pieces,
+            // 每个鼓件的旋钮（工程里写 `<鼓件>.<旋钮>`）
+            "piece_knobs": if kind == "drum" { muser_engine::drum_machine::KNOBS.iter().map(|(n, lo, hi, d, _)| knob(n, *lo, *hi, *d, "")).collect::<Vec<_>>() } else { Vec::new() } }),
         );
     }
     // 别的乐器（内置的、库里的钢琴古筝唢呐 …）：它自己有什么参数就是什么。预设：旋钮现在的位置就是它存的
@@ -392,9 +406,21 @@ fn info(state: &State, spec: &str) -> Result<Value, String> {
     }
     let drums = serde_json::to_value(d.notes).is_ok_and(|n| n.to_string().to_lowercase().contains("drum"));
     let own = preset.is_some() && spec.strip_prefix("yinse:").is_some_and(|r| mine(state, &modal::resolve(r)));
+    // 切片乐器：每一片一个垫子（第一片前面那个键是整段）
+    let slices: Vec<Value> = spec
+        .strip_prefix("yinse:")
+        .filter(|r| muser_engine::slice::is_slice(r))
+        .and_then(|r| muser_engine::slice::load(r).ok())
+        .map(|l| {
+            let first = l.file.first_key;
+            std::iter::once(json!({ "name": "all", "key": first.saturating_sub(1) }))
+                .chain((0..l.file.slices.len()).map(|i| json!({ "name": (i + 1).to_string(), "key": (usize::from(first) + i).min(127) })))
+                .collect()
+        })
+        .unwrap_or_default();
     Ok(
         json!({ "spec": spec, "kind": if drums { "kit" } else { "other" }, "editable": own, "zh": preset.as_ref().map_or("", |p| p["zh"].as_str().unwrap_or("")), "description": d.description,
-        "range": [d.range.0, d.range.1], "summary": d.family, "play": [], "knobs": knobs, "layers": [], "mono": d.polyphony == 1,
+        "range": [d.range.0, d.range.1], "summary": d.family, "play": [], "knobs": knobs, "layers": [], "mono": d.polyphony == 1, "pieces": slices,
         "preset": preset.as_ref().map(|p| json!({ "instrument": p["instrument"], "params": p["params"] })) }),
     )
 }

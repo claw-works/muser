@@ -333,6 +333,9 @@ pub const KNOBS: &[(&str, f64, f64, f64, &str)] = &[
     ("tune", -24.0, 24.0, 0.0, "Semitones up or down"),
     ("decay", 0.1, 8.0, 1.0, "How long it rings, as a multiple of the piece's own"),
     ("level_db", -36.0, 12.0, 0.0, "Level"),
+    // 机器上的两个旋钮：Tone（噪声和金属声过的滤波器上下挪，音高不动）、Snappy（噪声那一部分多少：军鼓的响弦、拍手的沙沙）
+    ("tone", -1.0, 1.0, 0.0, "Tone: moves the filters of the noise and the metal an octave and a half down (-1) or up (1); the pitch stays"),
+    ("snap", 0.0, 2.0, 1.0, "Snappy: how much of the noise part there is (the snares of a snare drum, the hiss of a clap); 0 none, 1 as designed"),
 ];
 
 impl Params {
@@ -347,7 +350,7 @@ impl Params {
             }
             let (piece, knob) = Self::find(l, k).ok_or_else(|| {
                 format!(
-                    "unknown parameter '{k}' of this drum machine: write <piece>.tune, <piece>.decay or <piece>.level_db (pieces: {})",
+                    "unknown parameter '{k}' of this drum machine: write <piece>.tune, .decay, .level_db, .tone or .snap (pieces: {})",
                     l.file.pieces.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")
                 )
             })?;
@@ -599,6 +602,8 @@ impl Playable for Machine {
         }
         let tune = 2f64.powf(self.params.get(pi, 0) / 12.0);
         let scale = self.params.get(pi, 1);
+        // Tone：只挪噪声和金属声的滤波器；Snappy：噪声那一部分的量
+        let (tone, snap) = (tune * 2f64.powf(1.5 * self.params.get(pi, 3)), self.params.get(pi, 4));
         let vel = f64::from(velocity.clamp(0.0, 1.0)) * if accent { 1.15 } else { 1.0 };
         let depth = p.velocity.unwrap_or(0.7).clamp(0.0, 1.0);
         let level = 10f64.powf((self.loaded.file.level_db + p.level_db + self.params.get(pi, 2)) / 20.0) * (1.0 - depth + depth * vel * vel) * 0.5;
@@ -639,13 +644,13 @@ impl Playable for Machine {
                     };
                     // 串几节的时候，后面几节不带共鸣（只有第一节用写的 q）
                     let stages: Vec<Biquad> = kind
-                        .map(|k| (0..b.order.clamp(1, 3)).map(|i| Biquad::new(k, b.hz * tune, if i == 0 { b.q } else { 0.707 }, sr)).collect())
+                        .map(|k| (0..b.order.clamp(1, 3)).map(|i| Biquad::new(k, (b.hz * tone).min(sr * 0.45), if i == 0 { b.q } else { 0.707 }, sr)).collect())
                         .unwrap_or_default();
                     (stages, Fall::new(b.decay, b.decay2, b.mix2, scale, sr), b.level)
                 })
                 .collect(),
-            hp: (m.highpass > 0.0).then(|| Biquad::new(1, m.highpass * tune, 0.707, sr)),
-            lp: (m.lowpass > 0.0).then(|| Biquad::new(0, m.lowpass * tune, 0.707, sr)),
+            hp: (m.highpass > 0.0).then(|| Biquad::new(1, (m.highpass * tone).min(sr * 0.45), 0.707, sr)),
+            lp: (m.lowpass > 0.0).then(|| Biquad::new(0, (m.lowpass * tone).min(sr * 0.45), 0.707, sr)),
             level: m.level,
             jitter: m.jitter.clamp(0.0, 0.2),
             hiss: m.hiss.clamp(0.0, 20.0),
@@ -671,12 +676,12 @@ impl Playable for Machine {
                         "highpass" => 1,
                         _ => 2,
                     },
-                    n.hz * tune,
+                    (n.hz * tone).min(sr * 0.45),
                     n.q,
                     sr,
                 ),
                 fall: Fall::new(n.decay, n.decay2, n.mix2, scale, sr),
-                level: n.level,
+                level: n.level * snap,
                 bursts: n.bursts,
                 burst_len: ((n.burst_ms / 1000.0 * sr) as usize).max(8),
                 at: 0,
@@ -911,6 +916,9 @@ mod tests {
         let c2 = high[2400..9600].windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count() as f64 / 0.15;
         assert!((c2 - 120.0).abs() < 20.0 && rms(&high[14_400..19_200]) > 3.0 * rms(&kick[14_400..19_200]), "{c2}");
         assert!(p.apply(l, &[("nope.tune".to_string(), serde_json::json!(1.0))].into_iter().collect()).is_err());
+        assert!(p
+            .apply(l, &[("kick.snap".to_string(), serde_json::json!(0.5)), ("kick.tone".to_string(), serde_json::json!(-0.5))].into_iter().collect())
+            .is_ok());
         assert!(parse(&KIT.replace("\"keys\": [42]", "\"keys\": [36]"), Path::new("/tmp/t.yinse.json")).is_err());
     }
 }

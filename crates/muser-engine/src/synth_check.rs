@@ -367,22 +367,37 @@ pub fn check(spec: &str, params: &muser_core::InstrumentParams, pitch: Option<u8
         .strip_prefix("yinse:")
         .ok_or_else(|| format!("'{spec}' is not a yinse synth instrument or rack (yinse:synth/<owner>/<name>, yinse:rack/<owner>/<name>)"))?;
     // 波表音色，或者一台机架：音域、宏的名字、有没有低八度的垫音
+    let mut has_fx = false;
     let ((lo, hi), macro_names, has_sub): ((u8, u8), Vec<String>, bool) = if crate::rack::is_rack(rel) {
         let rack = crate::rack::load(rel)?;
         (rack.file.range.unwrap_or((36, 84)), rack.macro_names().iter().map(|m| m.to_string()).collect(), false)
     } else if crate::yinse_synth::is_synth(rel) {
         let inst = crate::yinse_synth::load(rel)?;
         let p = &inst.layers[0].loaded.patch;
+        has_fx = !inst.common.is_empty() || !inst.aux.is_empty() || inst.layers.iter().any(|l| !l.effects.is_empty());
         (
             inst.range.or(p.range).unwrap_or((36, 84)),
             inst.macro_names().iter().map(|m| m.to_string()).collect(),
-            inst.layers.iter().any(|l| l.loaded.patch.sub.level > 0.2),
+            // 有没有比写的音低的声部：低八度的垫音、往下移了八度的振荡器、往下移了的一层——最强的音高在那儿不算跑调
+            inst.layers.iter().any(|l| {
+                let p = &l.loaded.patch;
+                (p.sub.level > 0.2 && p.sub.octave < 0.0) || p.osc.iter().any(|o| o.octave < 0.0 && o.level > 0.15) || l.transpose <= -12 || p.sub.level > 0.2
+            }),
         )
     } else {
         return Err(format!("'{spec}' is not a yinse synth instrument or rack (yinse:synth/<owner>/<name>, yinse:rack/<owner>/<name>)"));
     };
     let key = pitch.unwrap_or(((u16::from(lo) + u16::from(hi)) / 2) as u8);
     let main = take(spec, params, key, 0.8, tempo, beats)?;
+    // 带着效果器的音色：起音、自己落不落、松手以后响多久，照不过效果器的那一遍量（不然回声和混响的尾巴算成了音色自己的）
+    let dry = if has_fx {
+        let mut q = params.clone();
+        q.insert("@dry".into(), json!(true));
+        Some(take(spec, &q, key, 0.8, tempo, beats)?)
+    } else {
+        None
+    };
+    let shape = dry.as_ref().unwrap_or(&main);
     let soft = change("velocity 0.3 (against 0.8)", &main, &take(spec, params, key, 0.3, tempo, beats)?);
     let mut registers = Vec::new();
     let mut keys = vec![lo.saturating_add(2).min(key), key, hi.saturating_sub(2).max(key)];
@@ -412,7 +427,7 @@ pub fn check(spec: &str, params: &muser_core::InstrumentParams, pitch: Option<u8
         _ => "very bright, buzzy",
     };
     says.push(format!("{tone}: the centre of the spectrum is at {:.0} Hz, {:.1} times the fundamental", b.hz, b.times_fundamental));
-    let plucked = main.dies_s.is_some();
+    let plucked = shape.dies_s.is_some();
     says.push(match (b.period_beats, b.range_octaves, b.trend_octaves) {
         (_, _, tr) if plucked && b.start_hz > 1.3 * b.hz => {
             format!(
@@ -437,16 +452,16 @@ pub fn check(spec: &str, params: &muser_core::InstrumentParams, pitch: Option<u8
         (None, r, _) if r >= 0.35 => format!("the brightness moves over {r:.1} octaves without a steady period (slow or irregular motion)"),
         _ => "the brightness holds still while the note is held".to_string(),
     });
-    let a = &main.basic;
+    let a = &shape.basic;
     says.push(format!(
-        "{}; {}",
+        "{}; {}{}",
         match a.attack_ms {
             x if x < 15.0 => "starts at once",
             x if x < 80.0 => "starts quickly",
             x if x < 400.0 => "starts softly",
             _ => "swells in slowly",
         },
-        if let Some(d) = main.dies_s {
+        if let Some(d) = shape.dies_s {
             format!("dies away by itself in {d:.1} s while the key is held (a plucked or struck kind of note)")
         } else if a.release_truncated {
             "rings on after the key is released (longer than 1.5 s)".to_string()
@@ -454,7 +469,8 @@ pub fn check(spec: &str, params: &muser_core::InstrumentParams, pitch: Option<u8
             "stops when the key is released".into()
         } else {
             format!("rings {:.2} s after the key is released", a.release_s)
-        }
+        },
+        if dry.is_some() { " (the notes themselves, without the instrument's effects; with them the tail is longer)" } else { "" }
     ));
     says.push(match main.stereo_pct {
         x if x < 1.0 => "mono, in the middle".to_string(),
@@ -464,7 +480,7 @@ pub fn check(spec: &str, params: &muser_core::InstrumentParams, pitch: Option<u8
     match (t.off_semitones, t.start_semitones) {
         (Some(off), start) => {
             if (off + 12.0).abs() < 0.6 && has_sub {
-                says.push("the strongest pitch is an octave below the written note: the sub oscillator carries it".into());
+                says.push("the strongest pitch is an octave below the written note: a lower voice of the instrument carries it (its sub, an oscillator or a layer set an octave down)".into());
             } else if off.abs() >= 0.3 {
                 says.push(format!("! the pitch heard is {off:+.1} semitones away from the written note"));
             } else {
@@ -535,7 +551,7 @@ pub fn check(spec: &str, params: &muser_core::InstrumentParams, pitch: Option<u8
         basic: main.basic.clone(),
         brightness: main.brightness.clone(),
         stereo_pct: main.stereo_pct,
-        dies_seconds: main.dies_s,
+        dies_seconds: shape.dies_s,
         tuning: main.tuning.clone(),
         away_from_harmonics_db: main.away_db,
         soft,

@@ -78,12 +78,20 @@ pub fn kinds_text() -> String {
 }
 
 fn spec_of(name: &str) -> String {
+    let families = ["synth", "rack", "drum"];
     if name.starts_with("yinse:") {
         name.to_string()
+    } else if families.iter().any(|f| name.starts_with(&format!("{f}/"))) {
+        format!("yinse:{name}")
     } else if name.contains('/') {
         format!("yinse:synth/{name}")
     } else {
-        format!("yinse:synth/local/{name}")
+        // 只写了名字：自己的一件——合成器、机架、鼓机里有哪个算哪个
+        families
+            .iter()
+            .map(|f| format!("{f}/local/{name}"))
+            .find(|rel| muser_engine::modal::resolve(rel).is_file())
+            .map_or_else(|| format!("yinse:synth/local/{name}"), |rel| format!("yinse:{rel}"))
     }
 }
 
@@ -205,6 +213,9 @@ fn effects_text(list: &Value) -> String {
 /// 几行字说一件音色。
 pub fn show_text(cur: &Value) -> String {
     use std::fmt::Write;
+    if cur["rack"].is_object() || cur["drum"].is_object() {
+        return show_other(cur);
+    }
     let mut out = String::new();
     let stack = cur["stack"].as_array().cloned().unwrap_or_default();
     let _ = writeln!(
@@ -371,6 +382,215 @@ pub fn show_text(cur: &Value) -> String {
     out
 }
 
+/// 一条 `名字=值` 拆成（左边, 怎么改, 右边）。
+fn split_set(item: &str) -> Result<(&str, &str, &str)> {
+    let (l, op, r) = if let Some((l, r)) = item.split_once("+=") {
+        (l, "+=", r)
+    } else if let Some((l, r)) = item.split_once("-=") {
+        (l, "-=", r)
+    } else if let Some((l, r)) = item.split_once('=') {
+        (l, "=", r)
+    } else {
+        bail!("'{item}': write name=value (also list+=item, list-=number)");
+    };
+    Ok((l.trim(), op, r.trim()))
+}
+
+/// 机架和鼓机的 `set`：改的是它的文件本身（没有 base 那一套）。
+/// 机架：`<设备>.<参数>`（效果器的参数、乐器的参数、`gain_db`、`transpose`）、宏的名字、`devices+=名字:东西`、`devices-=名字`、
+/// `cables+=从>到[*多少]`、`cables-=第几条`、`macros+=名字`。鼓机：`<鼓件>.<东西>`（`kick.tones1.hz`、`kick.level_db`、`hat.metal.highpass`）。
+fn set_other(state: &ed::State, spec: &str, mut cur: Value, sets: &[String], no_check: bool, pitch: Option<u8>) -> Result<()> {
+    let rack = cur["rack"].is_object();
+    let before = if no_check || !rack { None } else { measure(spec, pitch).ok() };
+    let key = if rack { "rack" } else { "drum" };
+    let mut said = Vec::new();
+    for item in sets {
+        let (lhs, op, rhs) = split_set(item)?;
+        let doc = &mut cur[key];
+        let first = lhs.split('.').next().unwrap_or("");
+        let rest = lhs.split_once('.').map(|x| x.1);
+        if matches!(lhs, "zh" | "description") {
+            cur[lhs] = json!(rhs);
+        } else if rack && lhs == "devices" && op == "+=" {
+            let (id, what) = rhs.split_once(':').ok_or_else(|| anyhow!("devices+=<name>:<what> - an instrument (devices+=lead:yinse:synth/cloudbeer/supersaw), an effect (devices+=hall:reverb(mix=0.3)), or mix, math, lfo, follower"))?;
+            let (id, what) = (id.trim(), what.trim());
+            if doc["devices"].as_array().is_some_and(|d| d.iter().any(|d| d["id"] == id)) {
+                bail!("there is a device called '{id}' already");
+            }
+            let device = match what {
+                "mix" => json!({ "id": id, "type": "mix", "gain_db": 0.0 }),
+                "math" => json!({ "id": id, "type": "math", "op": "multiply" }),
+                "lfo" => json!({ "id": id, "type": "lfo", "shape": "sine", "rate": 2.0 }),
+                "follower" => json!({ "id": id, "type": "follower", "attack": 0.005, "release": 0.15 }),
+                w if muser_core::effect_spec(w.split('(').next().unwrap_or("")).is_some() || w.starts_with('{') => {
+                    json!({ "id": id, "type": "effect", "effect": effect_of(w)? })
+                }
+                w => json!({ "id": id, "type": "instrument", "instrument": w }),
+            };
+            doc["devices"].as_array_mut().ok_or_else(|| anyhow!("no devices"))?.push(device);
+        } else if rack && lhs == "devices" && op == "-=" {
+            let list = doc["devices"].as_array_mut().ok_or_else(|| anyhow!("no devices"))?;
+            let at = list.iter().position(|d| d["id"] == rhs).ok_or_else(|| anyhow!("there is no device '{rhs}'"))?;
+            list.remove(at);
+            // 连着它的线一起拿掉
+            let touches = |end: &Value| end.as_str().is_some_and(|e| e == rhs || e.starts_with(&format!("{rhs}.")));
+            if let Some(c) = doc["cables"].as_array_mut() {
+                c.retain(|c| !touches(&c["from"]) && !touches(&c["to"]));
+            }
+        } else if rack && lhs == "cables" && op == "+=" {
+            let (from, to) = rhs
+                .split_once('>')
+                .ok_or_else(|| anyhow!("a cable is written from>to (sound: synth>hall, hall>out) or from>device.parameter*amount (control)"))?;
+            let (to, amount) = to.split_once('*').map_or((to, None), |(t, a)| (t, Some(value_of(a))));
+            let mut c = json!({ "from": from.trim(), "to": to.trim() });
+            if let Some(a) = amount {
+                c["amount"] = a;
+            }
+            doc["cables"].as_array_mut().ok_or_else(|| anyhow!("no cables"))?.push(c);
+        } else if matches!(lhs, "cables" | "macros" | "pieces") && op == "-=" {
+            let list = doc[lhs].as_array_mut().ok_or_else(|| anyhow!("no {lhs}"))?;
+            let at = match rhs.parse::<usize>() {
+                Ok(n) if (1..=list.len()).contains(&n) => n - 1,
+                _ => list.iter().position(|x| x["name"] == rhs).ok_or_else(|| anyhow!("{lhs}-={rhs}: a number (1 … {}) or a name", list.len()))?,
+            };
+            list.remove(at);
+        } else if rack && lhs == "macros" && op == "+=" {
+            doc["macros"].as_array_mut().ok_or_else(|| anyhow!("no macros"))?.push(json!({ "name": rhs, "value": 0.0 }));
+        } else if op != "=" {
+            bail!("'{item}': here += and -= work on devices, cables and macros (a rack), pieces (a drum machine)");
+        } else if let Some(i) = doc["macros"].as_array().and_then(|m| m.iter().position(|m| m["name"] == lhs)) {
+            doc["macros"][i]["value"] = value_of(rhs);
+        } else if let (true, Some(i), Some(rest)) = (rack, doc["devices"].as_array().and_then(|d| d.iter().position(|d| d["id"] == first)), rest) {
+            // 设备里的东西：效果器的参数在它的 effect 里，乐器的参数在它的 params 里，别的（gain_db、transpose、rate …）在设备上
+            let d = &mut doc["devices"][i];
+            let own = ["instrument", "gain_db", "transpose", "keys", "velocities", "op", "shape", "rate", "beats", "bipolar", "attack", "release", "type"];
+            if d["type"] == "effect" && !rest.contains('.') && rest != "gain_db" {
+                let kind = d["effect"]["type"].as_str().unwrap_or("").to_string();
+                if rest != "bypass" && muser_core::effect_spec(&kind).is_some_and(|s| !s.params.iter().any(|p| p.name == rest)) {
+                    let names: Vec<&str> = muser_core::effect_spec(&kind).map(|s| s.params.iter().map(|p| p.name).collect()).unwrap_or_default();
+                    bail!("'{lhs}': {kind} has no '{rest}' (it has: {})", names.join(", "));
+                }
+                d["effect"][rest] = value_of(rhs);
+            } else if d["type"] == "instrument" && !rest.contains('.') && !own.contains(&rest) {
+                if !d["params"].is_object() {
+                    d["params"] = json!({});
+                }
+                d["params"][rest] = value_of(rhs);
+            } else {
+                *walk(d, rest)? = value_of(rhs);
+            }
+        } else if let (false, Some(i), Some(rest)) = (rack, doc["pieces"].as_array().and_then(|p| p.iter().position(|p| p["name"] == first)), rest) {
+            *walk(&mut doc["pieces"][i], rest)? = value_of(rhs);
+        } else {
+            *walk(doc, lhs)? = value_of(rhs);
+        }
+        said.push(format!("{lhs} {op} {rhs}"));
+    }
+    let body = json!({ "spec": spec, key: cur[key], "zh": cur["zh"].as_str().unwrap_or(""), "description": cur["description"].as_str().unwrap_or("") });
+    ed::save(state, &body).map_err(|e| anyhow!("not saved: {e}"))?;
+    println!("{spec}: {}", said.join("; "));
+    print!("{}", show_text(&ed::open(state, spec).map_err(|e| anyhow!(e))?));
+    if !no_check && rack {
+        print!("{}", measured(spec, before.as_ref(), pitch)?);
+    }
+    Ok(())
+}
+
+/// 一台机架或者鼓机的几行字。
+fn show_other(cur: &Value) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "{}{}",
+        cur["spec"].as_str().unwrap_or(""),
+        if cur["editable"] == true { "  (yours: `muser yinse set` changes it)" } else { "  (in a library: `muser yinse new <name> --from` it to change it)" }
+    );
+    if let Some(d) = cur["description"].as_str().filter(|d| !d.is_empty()) {
+        let _ = writeln!(out, "  {d}");
+    }
+    let _ = writeln!(out, "  {}", cur["summary"].as_str().unwrap_or(""));
+    let fields = |v: &Value, skip: &[&str]| -> String {
+        v.as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(k, _)| !skip.contains(&k.as_str()))
+            .map(|(k, v)| format!("{k} {}", if v.is_number() { num(v) } else { v.to_string() }))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    if cur["rack"].is_object() {
+        let r = &cur["rack"];
+        for d in r["devices"].as_array().into_iter().flatten() {
+            let id = d["id"].as_str().unwrap_or("");
+            let what = match d["type"].as_str().unwrap_or("") {
+                "instrument" => format!(
+                    "instrument {}{}{}",
+                    d["instrument"].as_str().unwrap_or(""),
+                    if d["params"].as_object().is_some_and(|p| !p.is_empty()) { format!(" ({})", fields(&d["params"], &[])) } else { String::new() },
+                    {
+                        let x = fields(d, &["id", "type", "instrument", "params"]);
+                        if x.is_empty() {
+                            x
+                        } else {
+                            format!("; {x}")
+                        }
+                    }
+                ),
+                "effect" => format!("effect {}", effects_text(&json!([d["effect"]]))),
+                other => format!("{other} {}", fields(d, &["id", "type"])),
+            };
+            let _ = writeln!(out, "  {id}: {what}");
+        }
+        let cables: Vec<String> = r["cables"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .map(|(n, c)| {
+                format!(
+                    "{}. {} → {}{}",
+                    n + 1,
+                    c["from"].as_str().unwrap_or(""),
+                    c["to"].as_str().unwrap_or(""),
+                    if c["amount"].is_number() { format!(" × {}", num(&c["amount"])) } else { String::new() }
+                )
+            })
+            .collect();
+        let _ = writeln!(out, "  cables: {}", cables.join("; "));
+        let macros: Vec<String> =
+            r["macros"].as_array().into_iter().flatten().map(|m| format!("{} = {}", m["name"].as_str().unwrap_or(""), num(&m["value"]))).collect();
+        let _ = writeln!(out, "  macros: {}", if macros.is_empty() { "none".to_string() } else { macros.join(", ") });
+    } else {
+        for p in cur["drum"]["pieces"].as_array().into_iter().flatten() {
+            let count = |k: &str| p[k].as_array().map_or(0, Vec::len);
+            let mut parts = Vec::new();
+            for (n, t) in p["tones"].as_array().into_iter().flatten().enumerate() {
+                parts.push(format!("tones{} {} Hz decay {} s", n + 1, num(&t["hz"]), num(&t["decay"])));
+            }
+            if p["metal"].is_object() {
+                parts.push(format!("metal ({} oscillators, decay {} s)", p["metal"]["hz"].as_array().map_or(0, Vec::len), num(&p["metal"]["decay"])));
+            }
+            if count("noise") > 0 {
+                parts.push(format!("noise ×{}", count("noise")));
+            }
+            if p["borrow"].is_object() {
+                parts.push(format!("borrows key {} of {}", num(&p["borrow"]["key"]), p["borrow"]["instrument"].as_str().unwrap_or("")));
+            }
+            let _ = writeln!(
+                out,
+                "  {} (key {}): {}{}",
+                p["name"].as_str().unwrap_or(""),
+                num(&p["keys"][0]),
+                parts.join(", "),
+                if p["level_db"].is_number() { format!(", level_db {}", num(&p["level_db"])) } else { String::new() }
+            );
+        }
+        let _ = writeln!(out, "  (in a project every piece has <piece>.tune, .decay, .level_db as instrument_params)");
+    }
+    out
+}
+
 /// `muser yinse show`
 pub fn show(instrument: &str, project: Option<&str>, as_json: bool) -> Result<()> {
     let state = ed::state_for(project);
@@ -490,8 +710,11 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
     if cur["editable"] != true {
         bail!("{spec} is in a library. Make your own from it first: muser yinse new <name> --from {spec}");
     }
+    if cur["rack"].is_object() || cur["drum"].is_object() {
+        return set_other(&state, &spec, cur, sets, no_check, pitch);
+    }
     if !cur["stack"].is_array() {
-        bail!("{spec} is not a wavetable synth (racks and drum machines are edited on the page: muser yinse edit)");
+        bail!("{spec} is not a wavetable synth, a rack or a drum machine");
     }
     let before = if no_check { None } else { measure(&spec, pitch).ok() };
     let mut said = Vec::new();

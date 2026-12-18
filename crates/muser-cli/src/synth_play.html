@@ -152,7 +152,7 @@ const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-T
 function say(text, kind) { const m = $("msg"); m.textContent = text || ""; m.className = kind || ""; m.title = text || ""; }
 
 // —— 状态：现在这件乐器（info）、拧过的东西（params：写法和工程里的 instrument_params 一样） ——
-let cat = "mine", kind = "", KINDS = [], items = [], total = 0, cur = null, params = {}, layerGain = [], layerSend = [], dirty = false, live = false, base = 48;
+let selPiece = "", cat = "mine", kind = "", KINDS = [], items = [], total = 0, cur = null, params = {}, layerGain = [], layerSend = [], dirty = false, live = false, base = 48;
 
 // —— 左边：一类一类地找。清单不留着：点哪类才去要，一次一页 ——
 async function loadCats() {
@@ -245,7 +245,10 @@ function paintPanel() {
     return el("div", { class: "layer" + (sendBox ? " with-send" : "") }, el("span", { class: "id" }, "ABCD"[i]), el("div", {}, el("div", {}, l.what), el("div", { class: "fx" }, (l.effects || []).join(" → "))), s, out, sendBox,
       el("button", { class: "small", title: t("advanced"), onclick: () => advanced(i) }, "🔍"));
   })));
-  if ((cur.pieces || []).length) kids.push(el("div", { class: "block" }, el("h2", {}, t("pads")), el("div", { class: "pads" }, cur.pieces.map((p) => el("button", { onpointerdown: () => { noteOn(p.key, "pad" + p.key); setTimeout(() => noteOff("pad" + p.key), 80); } }, p.name)))));
+  // 鼓件：点一下响、也选中它；选中的那件的旋钮在下面（音调、衰减、音量、Tone、Snappy）
+  if ((cur.pieces || []).length) { if (!cur.pieces.some((p) => p.name === selPiece)) selPiece = cur.pieces[0].name;
+    kids.push(el("div", { class: "block" }, el("h2", {}, t("pads")), el("div", { class: "pads" }, cur.pieces.map((p) => el("button", { class: p.name === selPiece ? "on" : "", onpointerdown: () => { noteOn(p.key, "pad" + p.key); setTimeout(() => noteOff("pad" + p.key), 80); if (selPiece !== p.name) { selPiece = p.name; setTimeout(paintPanel, 0); } } }, p.name))),
+      (cur.piece_knobs || []).length ? el("div", { class: "knobs", style: "margin-top:16px" }, cur.piece_knobs.map((k) => knob(`${selPiece} ${k.name}`, k.min, k.max, k.value, params[`${selPiece}.${k.name}`] ?? ((cur.preset || {}).params || {})[`${selPiece}.${k.name}`] ?? k.value, (v) => setParam(`${selPiece}.${k.name}`, v), { small: true, colour: "var(--accent-2)" }))) : null)); }
   kids.push(rigBlock());
   box.replaceChildren(...kids.filter(Boolean));
 }
@@ -271,9 +274,11 @@ function rigBlock() {
 function paintHead() {
   $("name").textContent = cur ? shown(cur.item) + (dirty ? " •" : "") : "—"; document.title = (cur ? shown(cur.item) + " · " : "") + "MUSER " + t("sub"); $("spec").textContent = cur ? cur.spec.replace(/^yinse:\/.*\//, "yinse:…/") : "";
   // 波表合成器：存进音色（库里的另存）。别的乐器（物理建模的、内置的、采样的）：拧过了就能存成一件新乐器（预设）；自己存的预设直接保存
-  const synth = cur && cur.kind === "synth", presetable = cur && ["other", "kit"].includes(cur.kind) && cur.knobs.length > 0;
-  $("save").hidden = !(synth || (presetable && (dirty || cur.editable)));
-  $("save").textContent = !cur ? "" : synth ? (cur.editable ? t("save") : t("saveAs")) : cur.editable ? t("save") : t("saveNew"); $("save").disabled = !dirty && !!(cur && cur.editable);
+  const synth = cur && cur.kind === "synth", presetable = cur && (["other", "kit"].includes(cur.kind) && cur.knobs.length > 0 || cur.kind === "drum");
+  // 鼓机拧的是每个鼓件的旋钮（工程里的参数）：存成一件新乐器（预设）
+  const mine = cur && cur.editable && !!cur.preset, asPreset = cur && !synth && !mine;
+  $("save").hidden = !(synth || (presetable && (dirty || mine)));
+  $("save").textContent = !cur ? "" : synth ? (cur.editable ? t("save") : t("saveAs")) : asPreset ? t("saveNew") : t("save"); $("save").disabled = !dirty && !!(cur && (synth ? cur.editable : mine));
   $("reset").hidden = !dirty; $("reset").textContent = t("reset");
   // 删除：自己的、在音色库里的（磁盘上别处载入的文件不在这里删）
   $("del").hidden = !(cur && cur.editable && /^yinse:(synth|rack|drum|preset)\//.test(cur.spec)); $("del").textContent = t("del");
@@ -296,7 +301,7 @@ function changes() {
 $("reset").onclick = async () => { params = {}; layerGain = cur.layers.map((l) => Number(l.gain_db) || 0); layerSend = cur.layers.map((l) => Number(l.send) || 0); dirty = false; $("mod").value = 0; paintHead(); paintPanel(); await liveSet(); };
 async function savePreset() {
   const body = { spec: cur.spec, params };
-  if (!cur.editable) { const name = prompt(t("newAsk"), cur.item.name.replace(/[^a-z0-9_-]/g, "-").replace(/^-+|-+$/g, "") + "-mine"); if (!name) return null; body.name = name.trim(); body.zh = cur.item.zh || ""; }
+  if (!(cur.editable && cur.preset)) { const name = prompt(t("newAsk"), cur.item.name.replace(/[^a-z0-9_-]/g, "-").replace(/^-+|-+$/g, "") + "-mine"); if (!name) return null; body.name = name.trim(); body.zh = cur.item.zh || ""; }
   try { const r = await api("/api/save-preset", body); await openOne(r.spec, { name: r.spec.split("/").pop(), zh: body.zh || cur.zh, owner: "local" }); say(t("saved"), "ok"); if (cat === "mine") loadPage(0); return r.spec; } catch (e) { say(e.message, "err"); return null; }
 }
 async function save() {

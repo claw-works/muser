@@ -157,6 +157,8 @@ pub struct Rack {
     control: Vec<(Source, usize, String, f64, f64)>,
     /// 算的顺序（出声音的设备，前面的先算）。
     order: Vec<usize>,
+    /// 声音的线绕成了圈（反馈）：圈里往回送的那一段用的是上一块（64 个样本，一毫秒多）的声音；每台设备出来的声音封在 ±4 以内。
+    pub loops: bool,
     /// 它是从哪些文件来的：变了要重读。
     deps: Vec<(PathBuf, String)>,
 }
@@ -317,6 +319,7 @@ pub fn parse(text: &str, path: &Path) -> Result<Rack, String> {
     // 算的顺序：一台设备要等送声音给它的都算完
     let sounding: Vec<usize> = (0..file.devices.len()).filter(|i| file.devices[*i].kind.sounds()).collect();
     let mut order = Vec::new();
+    let mut loops = false;
     let mut done = vec![false; file.devices.len()];
     while order.len() < sounding.len() {
         let before = order.len();
@@ -327,8 +330,11 @@ pub fn parse(text: &str, path: &Path) -> Result<Rack, String> {
             }
         }
         if order.len() == before {
-            let stuck: Vec<&str> = sounding.iter().filter(|i| !done[**i]).map(|i| file.devices[*i].id.as_str()).collect();
-            return Err(format!("'{origin}': the sound cables go round in a circle ({})", stuck.join(", ")));
+            // 绕成圈了（反馈）：从圈里挑一台先算——它从还没算的那几台拿到的是上一块的声音
+            let first = *sounding.iter().find(|i| !done[**i]).expect("a device left");
+            done[first] = true;
+            order.push(first);
+            loops = true;
         }
     }
     if !audio.iter().any(|c| c.1.is_none()) {
@@ -343,7 +349,7 @@ pub fn parse(text: &str, path: &Path) -> Result<Rack, String> {
             }
         }
     }
-    Ok(Rack { file, path: path.to_path_buf(), audio, control, order, deps })
+    Ok(Rack { file, path: path.to_path_buf(), audio, control, order, loops, deps })
 }
 
 impl Rack {
@@ -601,6 +607,12 @@ impl Playing {
                 }
                 _ => {}
             }
+            // 有反馈的机架：每台出来的声音封个顶（圈里的增益过了 1 也不会一路涨上去），坏数清掉
+            if rack.loops {
+                for c in 0..2 {
+                    own.channel_mut(c).iter_mut().for_each(|v| *v = if v.is_finite() { v.clamp(-4.0, 4.0) } else { 0.0 });
+                }
+            }
         }
         // follower 听的声音：留到下一块用
         for &(from, to, _, gain) in &rack.audio {
@@ -816,10 +828,48 @@ mod tests {
         assert_eq!(rack.knob("wet"), Some((0.0, 0.0, 1.0)));
     }
 
+    /// 声音的线可以绕成圈：回声送回混音，一遍一遍地再来；增益过了 1 也不会涨到没边。
+    #[test]
+    fn sound_can_go_round_in_a_loop() {
+        let text = |gain: f64| {
+            format!(
+                r#"{{ "format": "muser-yinse-rack", "name": "loop", "devices": [
+              {{ "id": "a", "type": "instrument", "instrument": "organ.full" }}, {{ "id": "sum", "type": "mix" }},
+              {{ "id": "echo", "type": "effect", "effect": {{ "type": "delay", "time_seconds": 0.1, "feedback": 0.0, "mix": 1.0 }} }} ],
+              "cables": [ {{ "from": "a", "to": "sum" }}, {{ "from": "sum", "to": "out" }}, {{ "from": "sum", "to": "echo" }}, {{ "from": "echo", "to": "sum", "gain_db": {gain} }} ] }}"#
+            )
+        };
+        let run = |gain: f64| -> Vec<f32> {
+            let rack: &'static Rack = Box::leak(Box::new(parse(&text(gain), Path::new("/tmp/loop.yinse.json")).unwrap()));
+            assert!(rack.loops);
+            let mut p = Playing::new(rack, &Params::default());
+            p.prepare(&ProcessSpec { sample_rate: 48_000.0, max_block_size: 480, num_channels: 2 });
+            p.note_on(NoteRef { channel: 0, key: 60, id: None }, 0.8, false);
+            let mut out = Vec::new();
+            for block in 0..200 {
+                if block == 5 {
+                    p.note_off(NoteRef { channel: 0, key: 60, id: None }, 0.0);
+                }
+                let mut buf = AudioBuffer::<f32>::new(2, 480);
+                p.process(&mut buf);
+                out.extend_from_slice(buf.channel(0));
+            }
+            out
+        };
+        let peak = |y: &[f32]| y.iter().fold(0f32, |m, v| m.max(v.abs()));
+        // 松手半秒以后还有一遍遍的回声（-6 dB 一遍）；一秒半以后比半秒的时候轻
+        let y = run(-6.0);
+        assert!(peak(&y[24_000..33_600]) > 0.002 && peak(&y[72_000..81_600]) < 0.5 * peak(&y[24_000..33_600]), "echoes come round and die away");
+        // 一遍比一遍响的（+6 dB）：封了顶，不会涨到没边
+        assert!(peak(&run(6.0)) <= 4.0);
+    }
+
     #[test]
     fn says_what_is_wrong_with_the_cables() {
         let bad = |from: &str, to: &str| parse(&RACK.replace(from, to), Path::new("/tmp/t.yinse.json")).err().unwrap_or_default();
-        assert!(bad(r#"{ "from": "echo", "to": "out" }"#, r#"{ "from": "echo", "to": "sum" }"#).contains("circle"));
+        // 绕成圈不算错了（反馈）
+        assert!(parse(&RACK.replace(r#"{ "from": "echo", "to": "out" }"#, r#"{ "from": "echo", "to": "sum" }"#), Path::new("/tmp/t.yinse.json"))
+            .is_ok_and(|r| r.loops));
         assert!(bad(r#""to": "ring.a""#, r#""to": "ring""#).contains("ring.a"));
         assert!(bad(r#"{ "from": "a", "to": "sum" }"#, r#"{ "from": "a", "to": "b" }"#).contains("no sound input"));
         assert!(bad(r#""to": "echo.mix""#, r#""to": "echo.nope""#).contains("write 'nope' on the effect"));
@@ -828,10 +878,7 @@ mod tests {
         assert!(bad(r#""op": "multiply""#, r#""op": "divide""#).contains("one of add"));
         assert!(bad(r#""id": "sum""#, r#""id": "out""#).contains("device id"));
         // 什么都没接到出口
-        assert!(
-            bad(r#"{ "from": "echo", "to": "out" }"#, r#"{ "from": "echo", "to": "ring.a" }"#).contains("circle")
-                || bad(r#""to": "out""#, r#""to": "sum""#).len() > 5
-        );
+        assert!(bad(r#""to": "out""#, r#""to": "sum""#).len() > 5);
         assert!(bad(r#""instrument": "organ.full" }"#, r#""instrument": "no.such" }"#).contains("a:"));
     }
 }

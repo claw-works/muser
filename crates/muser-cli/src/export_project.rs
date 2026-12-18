@@ -128,6 +128,20 @@ pub fn export(project: &Path, out: &Path, force: bool) -> Result<Exported> {
                         left.insert(format!("{s}: not found in the yinse libraries on this machine"));
                     }
                 }
+            } else if !first {
+                // 音色文件里提到的、不在它自己文件夹里的东西（它的效果器用的插件、别处的采样、写着完整路径的脉冲响应）：带不走，列出来
+                if ["plugin:", "sfz:"].iter().any(|k| s.starts_with(k)) {
+                    left.insert(format!(
+                        "{s}: used inside an instrument; {} stay on this machine",
+                        if s.starts_with("plugin:") { "plugins" } else { "SFZ sample libraries" }
+                    ));
+                } else if s.len() < 400
+                    && !s.contains('\n')
+                    && (Path::new(&s).is_absolute() || s.starts_with('~'))
+                    && PathBuf::from(&*muser_engine::plugin::expand_home(&s)).is_file()
+                {
+                    left.insert(format!("{s}: a file an instrument points to by its full path (put it in that instrument's folder and write its name only)"));
+                }
             } else if first {
                 // 工程自己提到的东西（音色文件里的字不看这些）
                 let kind = ["ysvocal:", "yssinger:", "sfz:", "plugin:", "utau:"].iter().find(|k| s.starts_with(**k));
