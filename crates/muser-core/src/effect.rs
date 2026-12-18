@@ -447,6 +447,9 @@ pub enum Effect {
         /// 类型：`overdrive` `distortion` `fuzz` `fold`
         #[serde(default = "default_distortion_mode")]
         mode: String,
+        /// 哪一块踏板：音色库里的（`yinse:pedal/<作者>/<名>`，`muser-yinse-fuzz`：几级削波、偏置、级间滤波）；写了它 `mode` 不用
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        model: String,
         /// 驱动（dB）
         #[serde(default = "default_distortion_drive_db")]
         drive_db: f64,
@@ -1462,7 +1465,7 @@ pub static EFFECT_SPECS: &[EffectSpec] = &[
             p("mix", 0.0, 1.0, 1.0, "", "Dry/wet mix; around 0.5 on bass keeps the clean low end under the grit"),
         ],
         choices: &[
-            ChoiceSpec { name: "mode", choices: &["overdrive", "distortion", "fuzz", "fold"], default: "distortion", description: "overdrive: soft, asymmetric tube-like clipping; distortion: smooth saturation, rock / metal; fuzz: hard clipping, buzzy; fold: wavefolding, metallic synth sounds" },
+            ChoiceSpec { name: "mode", choices: &["overdrive", "distortion", "fuzz", "fold"], default: "distortion", description: "overdrive: soft, asymmetric tube-like clipping; distortion: smooth saturation, rock / metal; fuzz: hard clipping, buzzy; fold: wavefolding, metallic synth sounds. Ignored when \"model\" names a pedal of the yinse library (\"yinse:pedal/<owner>/<name>\", format muser-yinse-fuzz: its own clipping stages, bias and filters; see `muser yinse search pedal`)" },
             ChoiceSpec { name: "cabinet", choices: &["none", "guitar", "bass"], default: "none", description: "Speaker cabinet simulation after the distortion: guitar: a low bump, a scooped low-mid, a presence peak near 3 kHz and a steep roll-off above ~6.5 kHz; bass keeps the lows and rolls off above ~3 kHz" },
         ],
         example: r#"{ "type": "distortion", "mode": "distortion", "drive_db": 24, "cabinet": "guitar" }"#,

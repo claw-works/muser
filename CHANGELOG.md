@@ -44,6 +44,14 @@ In progress. A synthesizer of muser's own - wavetable instruments, racks, drum m
 - Folders added on the instrument page are remembered in `$MUSER_HOME/libraries.json` and searched like the others.
 - `muser yinse install` brings what a synth or rack needs; sounds in other people's repositories can be registered in the library.
 
+### Effects
+
+- **Fuzz pedals from the yinse library:** `distortion` takes `"model": "yinse:pedal/<owner>/<name>"` (format `muser-yinse-fuzz`: one to four clipping stages, each with its share of the drive and a bias, filters before and between them); `mode` is then not used. In the library: `yinse:pedal/cloudbeer/germanium-fuzz`, three germanium transistors in a row as in the 1960s three-transistor fuzz boxes (not measured from one pedal).
+
+### Fixed
+
+- `distortion` `mode: "fuzz"` no longer gates fading notes to silence. Its bias was added before the drive, so at 30 dB of drive the first stage sat clipped and anything below about -17 dBFS came out as nothing (a fading A2 was at -68 dB after 0.5 s). The bias is now relative to the clipping level; the other modes sound as before.
+
 ### Upgrading
 
 - This machine's yinse library moved from `~/.config/muser/yinse` to `$MUSER_HOME/yinse` (`~/.local/share/muser/yinse`). The old folder is still searched; nothing has to be moved.
