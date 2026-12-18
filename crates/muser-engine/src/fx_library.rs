@@ -130,6 +130,7 @@ pub fn missing(project: &muser_core::Project) -> Vec<String> {
             Effect::Wah { model, .. } => one("wah model", model, "the built-in sweep (400 Hz - 2.2 kHz)"),
             Effect::SpringReverb { model, .. } => one("spring tank", model, "the plain built-in tank"),
             Effect::Rotary { model, .. } => one("rotary speaker", model, "the plain built-in one"),
+            Effect::Distortion { model, .. } => one("distortion pedal", model, "the built-in mode"),
             _ => {}
         }
     };

@@ -12,7 +12,7 @@ Latest parameters: `muser effects distortion` (MCP: `describe_effect`)
 
 | Parameter | Default | Range | Description |
 |---|---|---|---|
-| `mode` | `distortion` | `overdrive` / `distortion` / `fuzz` / `fold` | overdrive: soft, asymmetric tube-like clipping; distortion: smooth saturation, rock / metal; fuzz: hard clipping, buzzy; fold: wavefolding, metallic synth sounds |
+| `mode` | `distortion` | `overdrive` / `distortion` / `fuzz` / `fold` | overdrive: soft, asymmetric tube-like clipping; distortion: smooth saturation, rock / metal; fuzz: hard clipping, buzzy; fold: wavefolding, metallic synth sounds. Ignored when "model" names a pedal of the yinse library ("yinse:pedal/<owner>/<name>", format muser-yinse-fuzz: its own clipping stages, bias and filters; see `muser yinse search pedal`) |
 | `cabinet` | `none` | `none` / `guitar` / `bass` | Speaker cabinet simulation after the distortion: guitar: a low bump, a scooped low-mid, a presence peak near 3 kHz and a steep roll-off above ~6.5 kHz; bass keeps the lows and rolls off above ~3 kHz |
 | `drive_db` | 18 | 0 – 48 dB | Drive. 6-12 crunch; 18-30 rock / metal; 36+ fuzz-like saturation |
 | `tone_hz` | 8000 | 500 – 12000 Hz | Low-pass after the distortion: lower is darker, higher adds fizz |

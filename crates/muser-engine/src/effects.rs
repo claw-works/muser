@@ -368,9 +368,9 @@ fn build_one(effect: &Effect, spec: &ProcessSpec, bpm: f64) -> Result<Fx, Effect
             Fx::Wah(crate::pedals::Wah::new(model, mode, *position, *rate_hz, *sensitivity, *q, *mix).map_err(EffectError::Library)?)
         }
         Effect::Cabinet { ir, gain_db, mix } => Fx::Cabinet(crate::pedals::Cabinet::new(ir, *gain_db, *mix, spec).map_err(EffectError::Library)?),
-        Effect::Distortion { mode, drive_db, tone_hz, low_cut_hz, cabinet, output_db, mix } => {
-            Fx::Distortion(crate::distortion::Distortion::new(mode, *drive_db, *tone_hz, *low_cut_hz, cabinet, *output_db, *mix))
-        }
+        Effect::Distortion { mode, model, drive_db, tone_hz, low_cut_hz, cabinet, output_db, mix } => Fx::Distortion(
+            crate::distortion::Distortion::load(mode, model, *drive_db, *tone_hz, *low_cut_hz, cabinet, *output_db, *mix).map_err(EffectError::Library)?,
+        ),
         Effect::Vocoder { bands, low_hz, high_hz, formant_shift, attack_ms, release_ms, gain_db, mix, .. } => Fx::Vocoder(MakeupVocoder {
             vocoder: Vocoder::new()
                 .with_bands(bands.round() as usize)
