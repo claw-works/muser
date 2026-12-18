@@ -66,7 +66,7 @@ pub(crate) fn mine(state: &State, path: &Path) -> bool {
     // 本机库里只有 local 这个作者名下的是自己做的（装下来的别人的音色也在这个库里）
     // 本机库里 local 名下的（以前的位置里的也算）、工程旁边的
     let local = |lib: PathBuf, family: &str| lib.join("instruments").join(family).join("local");
-    ["synth", "rack", "drum", "preset"].iter().any(|f| within(&local(state.home.clone(), f)) || within(&local(modal::old_library(), f)))
+    ["synth", "rack", "drum", "preset", "slice"].iter().any(|f| within(&local(state.home.clone(), f)) || within(&local(modal::old_library(), f)))
         || within(&state.beside)
 }
 
@@ -337,6 +337,7 @@ fn info(state: &State, spec: &str) -> Result<Value, String> {
             v["editable"] = json!(spec.strip_prefix("yinse:").is_some_and(|r| mine(state, &modal::resolve(r))));
             v["zh"] = p["zh"].clone();
             v["preset"] = json!({ "instrument": p["instrument"], "params": p["params"] });
+            v["arp"] = p["arp"].clone();
             return Ok(v);
         }
     }
@@ -390,7 +391,7 @@ fn info(state: &State, spec: &str) -> Result<Value, String> {
         let pieces: Vec<Value> = cur["drum"]["pieces"].as_array().into_iter().flatten().map(|p| json!({ "name": p["name"], "key": p["keys"][0] })).collect();
         return Ok(
             json!({ "spec": spec, "kind": kind, "editable": cur["editable"], "zh": cur["zh"], "description": cur["description"], "range": cur["range"], "summary": cur["summary"],
-            "play": [], "knobs": knobs, "layers": [], "pieces": pieces,
+            "play": [], "knobs": knobs, "layers": [], "pieces": pieces, "arp": cur["rack"]["arp"],
             // 每个鼓件的旋钮（工程里写 `<鼓件>.<旋钮>`）
             "piece_knobs": if kind == "drum" { muser_engine::drum_machine::KNOBS.iter().map(|(n, lo, hi, d, _)| knob(n, *lo, *hi, *d, "")).collect::<Vec<_>>() } else { Vec::new() } }),
         );
@@ -407,11 +408,13 @@ fn info(state: &State, spec: &str) -> Result<Value, String> {
     }
     let drums = serde_json::to_value(d.notes).is_ok_and(|n| n.to_string().to_lowercase().contains("drum"));
     let own = preset.is_some() && spec.strip_prefix("yinse:").is_some_and(|r| mine(state, &modal::resolve(r)));
-    // 切片乐器：每一片一个垫子（第一片前面那个键是整段）
-    let slices: Vec<Value> = spec
-        .strip_prefix("yinse:")
-        .filter(|r| muser_engine::slice::is_slice(r))
-        .and_then(|r| muser_engine::slice::load(r).ok())
+    // 切片乐器：每一片一个垫子（第一片前面那个键是整段）；切点、录音在哪、能不能改给页面画
+    let sliced = spec.strip_prefix("yinse:").filter(|r| muser_engine::slice::is_slice(r)).and_then(|r| muser_engine::slice::load(r).ok());
+    let slice_view = sliced.map(|l| {
+        let audio = l.path.parent().unwrap_or(Path::new(".")).join(&l.file.audio);
+        json!({ "audio": audio.display().to_string(), "cuts": l.file.slices, "beats": l.file.beats, "first_key": l.file.first_key, "editable": mine(state, &l.path) })
+    });
+    let slices: Vec<Value> = sliced
         .map(|l| {
             let first = l.file.first_key;
             std::iter::once(json!({ "name": "all", "key": first.saturating_sub(1) }))
@@ -422,7 +425,8 @@ fn info(state: &State, spec: &str) -> Result<Value, String> {
     Ok(
         json!({ "spec": spec, "kind": if drums { "kit" } else { "other" }, "editable": own, "zh": preset.as_ref().map_or("", |p| p["zh"].as_str().unwrap_or("")), "description": d.description,
         "range": [d.range.0, d.range.1], "summary": d.family, "play": [], "knobs": knobs, "layers": [], "mono": d.polyphony == 1, "pieces": slices,
-        "preset": preset.as_ref().map(|p| json!({ "instrument": p["instrument"], "params": p["params"] })) }),
+        "preset": preset.as_ref().map(|p| json!({ "instrument": p["instrument"], "params": p["params"] })),
+        "arp": preset.as_ref().map_or(Value::Null, |p| p["arp"].clone()), "slice": slice_view }),
     )
 }
 
@@ -481,8 +485,18 @@ fn save_preset(state: &State, body: &Value) -> Result<Value, String> {
         return Err("a name of lower-case letters, digits, - and _".into());
     }
     let d = muser_engine::instrument::describe(&instrument).ok_or_else(|| format!("'{instrument}' is not an instrument muser knows"))?;
-    let doc = json!({ "format": muser_engine::instrument::PRESET_FORMAT, "name": name, "zh": body["zh"].as_str().or(old.as_ref().and_then(|p| p["zh"].as_str())).unwrap_or(""),
+    let mut doc = json!({ "format": muser_engine::instrument::PRESET_FORMAT, "name": name, "zh": body["zh"].as_str().or(old.as_ref().and_then(|p| p["zh"].as_str())).unwrap_or(""),
         "description": body["description"].as_str().map(str::to_string).unwrap_or_else(|| format!("preset of {}", d.name.trim_start_matches("yinse:"))), "instrument": instrument, "params": params });
+    // 琶音器：给了就带上；没说就留着原来的（改自己的一件预设）；给 false 拿掉
+    if body["arp"].is_object() {
+        let setup: muser_engine::arp::ArpSetup = serde_json::from_value(body["arp"].clone()).map_err(|e| format!("arp: {e}"))?;
+        setup.check()?;
+        doc["arp"] = body["arp"].clone();
+    } else if body["arp"] != false {
+        if let Some(a) = old.as_ref().map(|p| &p["arp"]).filter(|a| a.is_object()) {
+            doc["arp"] = a.clone();
+        }
+    }
     // 先看这些参数那件乐器认不认
     let as_params: muser_core::InstrumentParams = params.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
     muser_engine::instrument::check(&instrument, &as_params).map_err(|e| e.to_string())?;
@@ -512,6 +526,30 @@ fn delete(state: &State, spec: &str) -> Result<Value, String> {
     }
     std::fs::remove_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     Ok(json!({ "deleted": spec }))
+}
+
+/// 切片乐器的切点改了：写回它的文件（自己的才行）。切点是每一片从第几秒起，从小到大；第一片从 0 起。
+fn save_slices(state: &State, body: &Value) -> Result<Value, String> {
+    let spec = body["spec"].as_str().ok_or("spec")?.trim();
+    let rel = spec.strip_prefix("yinse:").filter(|r| muser_engine::slice::is_slice(r)).ok_or("not a slice instrument")?;
+    let path = modal::resolve(rel);
+    if !mine(state, &path) {
+        return Err("this instrument is in a library: cut the recording yourself with `muser yinse slice`".into());
+    }
+    let mut cuts: Vec<f64> = body["slices"].as_array().ok_or("slices")?.iter().filter_map(Value::as_f64).filter(|c| c.is_finite() && *c >= 0.0).collect();
+    cuts.sort_by(f64::total_cmp);
+    cuts.dedup_by(|a, b| (*a - *b).abs() < 0.005);
+    if cuts.is_empty() || cuts.len() > 90 {
+        return Err("one to ninety slices".into());
+    }
+    cuts[0] = 0.0;
+    let mut doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    doc["slices"] = json!(cuts.iter().map(|c| (c * 10_000.0).round() / 10_000.0).collect::<Vec<_>>());
+    let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
+    // 读得了才写
+    serde_json::from_str::<muser_engine::slice::SliceFile>(&text).map_err(|e| e.to_string())?;
+    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(json!({ "spec": spec, "slices": cuts.len() }))
 }
 
 /// 正面上拧过的东西存进音色：六个大旋钮、宏、每层的音量和发送。库里的音色：先照着它做一件自己的（`name`），存进那一件。
@@ -1197,6 +1235,7 @@ fn handle(mut req: tiny_http::Request, port: u16, state: &State) {
         (Method::Post, "/api/delete") => answer(req, delete(state, body["spec"].as_str().unwrap_or(""))),
         (Method::Post, "/api/save-play") => answer(req, save_play(state, &body)),
         (Method::Post, "/api/save-preset") => answer(req, save_preset(state, &body)),
+        (Method::Post, "/api/save-slices") => answer(req, save_slices(state, &body)),
         (Method::Post, "/api/resynth") => answer(req, resynth(state, &body)),
         (Method::Post, "/api/loop-find") => answer(
             req,

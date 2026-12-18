@@ -133,8 +133,8 @@ const I18N = {
     pathAsk: "The path of a sound library (a folder with instruments/ in it), or of one instrument (.yinse.json or its folder):", addedSrc: (p) => `Added: ${p}. Its instruments are in the groups now.`,
     nameAsk: "A name for your own copy (lower-case letters, digits, - and _):", saved: "Saved", copied: "Copied: paste it into a track of a project", unsaved: "changed",
     catLab: "Group", kindLab: "For", arpT: "Arpeggiator", arpHint: "Hold a chord: its notes are played one after another, in time. With steps it is a sequence: every step has a level (a rest when empty) and a transposition - hold one key and a phrase runs. It belongs to the playing, not to the instrument (a synth can keep it: tick the box and save).",
-    arpOn: "on", arpMode: "order", arpRate: "step", arpOct: "octaves", arpLatch: "latch", arpGate: "gate", arpSwing: "swing", arpSteps: "steps", arpNone: "none", arpKeep: "keep it in the instrument when saving (a sequence sound)", arpOwn: "This instrument has its own:", arpDrop: "Remove it",
-    modes: { up: "up", down: "down", updown: "up & down", random: "random", played: "as played", chord: "chord" }, rig: "Performance effects", rigHint: "After the instrument, for playing live. They are not part of this instrument and stay when you change it; in a project they are the track\u2019s effects (\"Copy for a project\" includes them).", addFx: "+ effect…", bypass: "off", six: "The six knobs", own: "This instrument's own", layers: "Layers", pads: "Pieces", level: "level", phrase: "▶ Play a phrase", vel: "velocity", octave: "from",
+    arpOn: "on", arpMode: "order", arpRate: "step", arpOct: "octaves", arpLatch: "latch", arpGate: "gate", arpSwing: "swing", arpSteps: "steps", arpNone: "none", arpKeep: "keep it when saving (a sequence sound; other instruments are saved as a new instrument with it)", arpOwn: "This instrument has its own:", arpDrop: "Remove it",
+    modes: { up: "up", down: "down", updown: "up & down", random: "random", played: "as played", chord: "chord" }, cutsT: "Slices", cutsHint: "Every line is where a slice begins. Drag a line to move it; double-click the wave to add one, a line to remove it; click between lines to hear that slice.", cutsSave: "Save the cuts", cutsRo: "In a library: the cuts cannot be changed here.", rig: "Performance effects", rigHint: "After the instrument, for playing live. They are not part of this instrument and stay when you change it; in a project they are the track\u2019s effects (\"Copy for a project\" includes them).", addFx: "+ effect…", bypass: "off", six: "The six knobs", own: "This instrument's own", layers: "Layers", pads: "Pieces", level: "level", phrase: "▶ Play a phrase", vel: "velocity", octave: "from",
     kbHint: "A S D F G H J K… play; Z / X octave; Space = sustain pedal; a MIDI keyboard works too", send: "send", del: "Delete", delAsk: (n) => `Delete ${n}? Its folder is removed from this machine.`, dropSrc: "stop looking in this folder", noLive: "no sound card on the server: notes are rendered one by one (slower)", loading: "loading…",
     kind: { "": "All", pad: "Pads", keys: "Keys", bass: "Basses", lead: "Leads", pluck: "Plucks", bell: "Bells", fx: "Effects" }, bend: "Bend", mod: "Mod",
     k: { bright: "Bright", attack: "Attack", release: "Release", motion: "Motion", width: "Width", space: "Space" },
@@ -143,8 +143,8 @@ const I18N = {
     pathAsk: "一个音色库的文件夹（里面有 instruments/），或者一件乐器（.yinse.json 文件或它的文件夹）的路径：", addedSrc: (p) => `加进来了：${p}。它的乐器已经在各类里。`,
     nameAsk: "给你自己的这一份起个名字（小写字母、数字、- 和 _）：", saved: "存好了", copied: "复制了：贴到工程的一条轨里", unsaved: "改过",
     catLab: "类别", kindLab: "用途", arpT: "琶音器", arpHint: "按住一个和弦：它的音一个一个地弹出来，跟着速度走。加上「步」就是音序：每一步有轻重（空着就是休止）、能移调——按一个键就是一条走着的句子。它是演奏的一部分，不属于乐器（合成器可以带上：勾上再保存）。",
-    arpOn: "开", arpMode: "顺序", arpRate: "一步", arpOct: "八度", arpLatch: "锁住", arpGate: "长短", arpSwing: "摇摆", arpSteps: "步", arpNone: "不用", arpKeep: "保存音色时带上（做成音序音色）", arpOwn: "这件音色自己带着：", arpDrop: "去掉它",
-    modes: { up: "从低到高", down: "从高到低", updown: "上去再下来", random: "乱着来", played: "照按的先后", chord: "和弦一起" }, rig: "演奏效果器", rigHint: "接在乐器后面，现场演奏用。它们不属于这件乐器，换乐器也留着；写进工程的时候是音轨上的效果器（「复制到工程里用」会带上）。", addFx: "+ 效果器…", bypass: "关", six: "六个大旋钮", own: "这件音色自己的", layers: "层", pads: "鼓件", level: "音量", phrase: "▶ 来一句", vel: "力度", octave: "从",
+    arpOn: "开", arpMode: "顺序", arpRate: "一步", arpOct: "八度", arpLatch: "锁住", arpGate: "长短", arpSwing: "摇摆", arpSteps: "步", arpNone: "不用", arpKeep: "保存时带上（做成音序音色；别的乐器是存成一件带着它的新乐器）", arpOwn: "这件音色自己带着：", arpDrop: "去掉它",
+    modes: { up: "从低到高", down: "从高到低", updown: "上去再下来", random: "乱着来", played: "照按的先后", chord: "和弦一起" }, cutsT: "切片", cutsHint: "每条线是一片的开头。拖线挪它；双击波形加一条，双击一条线去掉它；点两条线之间听那一片。", cutsSave: "保存切点", cutsRo: "库里的：切点在这里改不了。", rig: "演奏效果器", rigHint: "接在乐器后面，现场演奏用。它们不属于这件乐器，换乐器也留着；写进工程的时候是音轨上的效果器（「复制到工程里用」会带上）。", addFx: "+ 效果器…", bypass: "关", six: "六个大旋钮", own: "这件音色自己的", layers: "层", pads: "鼓件", level: "音量", phrase: "▶ 来一句", vel: "力度", octave: "从",
     kbHint: "A S D F G H J K… 弹；Z / X 换八度；空格 = 延音踏板；MIDI 键盘也能弹", send: "发送", del: "删除", delAsk: (n) => `删除 ${n}？它的文件夹会从这台机器上删掉。`, dropSrc: "不再到这个文件夹里找", noLive: "服务器上没有声卡：一个音一个音地渲染（慢一点）", loading: "载入中…",
     kind: { "": "全部", pad: "铺底", keys: "键盘", bass: "贝斯", lead: "主音", pluck: "拨弦", bell: "钟", fx: "音效" }, bend: "弯音", mod: "调制",
     k: { bright: "亮度", attack: "起音", release: "收尾", motion: "动静", width: "宽度", space: "空间" },
@@ -198,7 +198,7 @@ $("folder").onclick = async () => {
 async function openOne(spec, item) {
   try { cur = await api("/api/info?spec=" + encodeURIComponent(spec)); } catch (e) { say(e.message, "err"); return; }
   cur.item = item || { name: spec.replace(/^yinse:/, "").split("/").pop().replace(/\.yinse\.json$/, ""), zh: cur.zh, owner: "" };
-  $("mod").value = 0; arpKeep = false; params = {}; layerGain = cur.layers.map((l) => Number(l.gain_db) || 0); layerSend = cur.layers.map((l) => Number(l.send) || 0); dirty = false;
+  $("mod").value = 0; arpKeep = false; cuts = null; params = {}; layerGain = cur.layers.map((l) => Number(l.gain_db) || 0); layerSend = cur.layers.map((l) => Number(l.send) || 0); dirty = false;
   const [lo, hi] = cur.range || [36, 84]; base = Math.max(0, Math.min(96, Math.floor(((lo + hi) / 2 - 18) / 12) * 12));
   try { localStorage.setItem("muser-play-last", spec); } catch (_) {}
   paintHead(); paintPanel(); paintKb(); [...$("list").querySelectorAll(".it")].forEach((b, n) => b.classList.toggle("on", !!items[n] && items[n].spec === cur.spec));
@@ -258,8 +258,31 @@ function paintPanel() {
   if ((cur.pieces || []).length) { if (!cur.pieces.some((p) => p.name === selPiece)) selPiece = cur.pieces[0].name;
     kids.push(el("div", { class: "block" }, el("h2", {}, t("pads")), el("div", { class: "pads" }, cur.pieces.map((p) => el("button", { class: p.name === selPiece ? "on" : "", onpointerdown: () => { noteOn(p.key, "pad" + p.key); setTimeout(() => noteOff("pad" + p.key), 80); if (selPiece !== p.name) { selPiece = p.name; setTimeout(paintPanel, 0); } } }, p.name))),
       (cur.piece_knobs || []).length ? el("div", { class: "knobs", style: "margin-top:16px" }, cur.piece_knobs.map((k) => knob(`${selPiece} ${k.name}`, k.min, k.max, k.value, params[`${selPiece}.${k.name}`] ?? ((cur.preset || {}).params || {})[`${selPiece}.${k.name}`] ?? k.value, (v) => setParam(`${selPiece}.${k.name}`, v), { small: true, colour: "var(--accent-2)" }))) : null)); }
+  if (cur.slice) kids.push(cutsBlock());
   kids.push(arpBlock(), rigBlock());
   box.replaceChildren(...kids.filter(Boolean));
+}
+
+// —— 切片乐器的切点：波形上的线 ——
+let cuts = null, cutsDirty = false, cutWave = null;
+function cutsBlock() {
+  const sl = cur.slice; if (!cuts) { cuts = [...sl.cuts]; cutsDirty = false; cutWave = null; fetch("/api/wave?path=" + encodeURIComponent(sl.audio)).then((r) => r.json()).then((w) => { cutWave = w; paintPanel(); }).catch(() => {}); }
+  const secs = (cutWave && cutWave.seconds) || Math.max(...cuts, 1), c = el("canvas", { width: 1600, height: 240, style: "width:100%;height:120px;display:block;border-radius:8px;background:#0b0d10;cursor:crosshair;touch-action:none" });
+  const X = (t) => 8 + (t / secs) * (c.width - 16), T = (px, w) => Math.max(0, Math.min(secs, ((px / w) * c.width - 8) / (c.width - 16) * secs));
+  const draw = () => { const g = c.getContext("2d"), H = c.height, mid = H / 2, pk = (cutWave && cutWave.peaks) || [];
+    g.clearRect(0, 0, c.width, H); const cs = getComputedStyle(document.documentElement), dim = cs.getPropertyValue("--dim").trim(), acc = cs.getPropertyValue("--accent").trim();
+    g.strokeStyle = dim; g.globalAlpha = 0.8; g.lineWidth = 2; g.beginPath(); pk.forEach((v, k) => { const x = 8 + (k / Math.max(1, pk.length - 1)) * (c.width - 16); g.moveTo(x, mid - v * (mid - 10)); g.lineTo(x, mid + v * (mid - 10)); }); g.stroke(); g.globalAlpha = 1;
+    cuts.forEach((t, n) => { g.strokeStyle = acc; g.lineWidth = 3; g.beginPath(); g.moveTo(X(t), 4); g.lineTo(X(t), H - 4); g.stroke(); g.fillStyle = acc; g.font = "22px monospace"; g.fillText(String(n + 1), X(t) + 6, 26); }); };
+  const near = (t) => { let best = -1; cuts.forEach((x, n) => { if (Math.abs(X(x) - X(t)) < 14 && (best < 0 || Math.abs(x - t) < Math.abs(cuts[best] - t))) best = n; }); return best; };
+  const changed = () => { cuts.sort((a, b) => a - b); cuts[0] = 0; cutsDirty = true; };
+  c.onpointerdown = (e) => { const r = c.getBoundingClientRect(), t0 = T(e.clientX - r.left, r.width), n = near(t0);
+    if (n > 0 && sl.editable) { c.setPointerCapture(e.pointerId); c.onpointermove = (m) => { cuts[n] = Math.round(Math.max(cuts[n - 1] + 0.01, Math.min((cuts[n + 1] ?? secs) - 0.01, T(m.clientX - r.left, r.width))) * 1000) / 1000; cutsDirty = true; draw(); }; c.onpointerup = () => { c.onpointermove = null; paintPanel(); }; }
+    else { // 点在两条线之间：听那一片
+      let i = 0; cuts.forEach((x, k) => { if (x <= t0) i = k; }); const key = sl.first_key + i; noteOn(key, "cut"); setTimeout(() => noteOff("cut"), 250); } };
+  c.ondblclick = (e) => { if (!sl.editable) return; const r = c.getBoundingClientRect(), t0 = T(e.clientX - r.left, r.width), n = near(t0); if (n > 0) cuts.splice(n, 1); else if (n < 0 && cuts.length < 90) cuts.push(Math.round(t0 * 1000) / 1000); changed(); paintPanel(); };
+  setTimeout(draw, 0);
+  return el("div", { class: "block" }, el("h2", {}, `${t("cutsT")} · ${cuts.length}`), el("div", { class: "muted small", style: "margin:-6px 0 10px" }, sl.editable ? t("cutsHint") : t("cutsRo")), c,
+    cutsDirty ? el("div", { style: "margin-top:10px" }, el("button", { class: "primary", onclick: async () => { try { await api("/api/save-slices", { spec: cur.spec, slices: cuts }); const spec = cur.spec, item = cur.item; cuts = null; await openOne(spec, item); say(t("saved"), "ok"); } catch (e) { say(e.message, "err"); } } }, t("cutsSave"))) : null);
 }
 
 // —— 琶音器 / 音序：演奏用的（记在这个浏览器里）；合成器保存的时候可以带上 ——
@@ -280,8 +303,12 @@ function arpBlock() {
     el("button", { class: "lv" + (v >= 0.9 ? " full" : v > 0 ? " half" : ""), title: String(v), onclick: () => { arp.steps[i] = v >= 0.9 ? 0.55 : v > 0 ? 0 : 1; arpSend(); paintPanel(); } }, v >= 0.9 ? "●" : v > 0 ? "•" : ""),
     el("button", { class: "tr", onclick: () => { arp.transpose[i] = SHIFTS[(SHIFTS.indexOf(arp.transpose[i] || 0) + 1) % SHIFTS.length]; arpSend(); paintPanel(); } }, (arp.transpose[i] || 0) > 0 ? "+" + arp.transpose[i] : String(arp.transpose[i] || 0))));
   const own = cur && cur.arp && typeof cur.arp === "object" ? el("div", { class: "row muted small", style: "margin-top:10px" }, `${t("arpOwn")} ${arpText(cur.arp)}`,
-    cur.kind === "synth" ? el("button", { class: "small", onclick: async () => { try { const body = { spec: cur.spec, play: {}, macros: {}, layers: [], arp: false }; if (!cur.editable) { const name = prompt(t("nameAsk"), cur.item.name + "-mine"); if (!name) return; body.name = name.trim(); } const r = await api("/api/save-play", body); await openOne(r.spec, { ...cur.item, name: r.spec.split("/").pop() }); } catch (e) { say(e.message, "err"); } } }, t("arpDrop")) : null) : null;
-  const keep = cur && cur.kind === "synth" ? (() => { const k = el("input", { type: "checkbox", checked: arpKeep }); k.onchange = () => { arpKeep = k.checked; dirty = dirty || arpKeep; paintHead(); }; return el("label", { class: "muted small", style: "display:block;margin-top:10px" }, k, " ", t("arpKeep")); })() : null;
+    cur.kind === "synth" || (cur.editable && cur.preset) ? el("button", { class: "small", onclick: async () => { try {
+      // 合成器：从音色文件里拿掉；自己存的预设：从预设里拿掉
+      const synth = cur.kind === "synth", body = synth ? { spec: cur.spec, play: {}, macros: {}, layers: [], arp: false } : { spec: cur.spec, params: {}, arp: false };
+      if (synth && !cur.editable) { const name = prompt(t("nameAsk"), cur.item.name + "-mine"); if (!name) return; body.name = name.trim(); }
+      const r = await api(synth ? "/api/save-play" : "/api/save-preset", body); await openOne(r.spec, { ...cur.item, name: r.spec.split("/").pop() }); } catch (e) { say(e.message, "err"); } } }, t("arpDrop")) : null) : null;
+  const keep = cur ? (() => { const k = el("input", { type: "checkbox", checked: arpKeep }); k.onchange = () => { arpKeep = k.checked; dirty = dirty || arpKeep; paintHead(); }; return el("label", { class: "muted small", style: "display:block;margin-top:10px" }, k, " ", t("arpKeep")); })() : null;
   return el("div", { class: "block" + (arp.on ? "" : " dim") }, el("h2", {}, t("arpT")), el("div", { class: "muted small", style: "margin:-6px 0 10px" }, t("arpHint")),
     el("div", { class: "arprow" }, el("label", {}, on, " ", t("arpOn")), el("label", {}, t("arpMode"), sel("mode", Object.entries(t("modes")).map(([v, label]) => [label, v]))), el("label", {}, t("arpRate"), sel("rate", RATES, true)),
       el("label", {}, t("arpOct"), sel("octaves", [["1", 1], ["2", 2], ["3", 3], ["4", 4]], true)), el("label", {}, latch, " ", t("arpLatch")), el("label", {}, t("arpSteps"), count)),
@@ -297,7 +324,7 @@ const rigSend = () => { rigKeep(); if (live) api("/api/live/effects", { effects:
 async function fxInfo(type) { if (!FXINFO[type]) { try { FXINFO[type] = await api("/api/device", { type: "effect", effect: { type } }); } catch (_) { FXINFO[type] = { knobs: [] }; } } return FXINFO[type]; }
 async function rigWarm() { if (!FXLIST.length) { try { FXLIST = (await api("/api/catalog")).effects; } catch (_) {} } await Promise.all(rig.map((e) => fxInfo(e.type))); if (cur) paintPanel(); }
 function rigBlock() {
-  const add = el("select", {}, el("option", { value: "" }, t("addFx")), FXLIST.filter((e) => !["plugin", "vocoder", "cabinet", "amp"].includes(e.name)).map((e) => el("option", { value: e.name, title: e.summary }, e.name)));
+  const add = el("select", {}, el("option", { value: "" }, t("addFx")), FXLIST.filter((e) => !["plugin", "vocoder", "cabinet", "amp", "rack"].includes(e.name)).map((e) => el("option", { value: e.name, title: e.summary }, e.name)));
   add.onchange = async () => { if (!add.value) return; await fxInfo(add.value); rig.push({ type: add.value }); rigSend(); paintPanel(); };
   return el("div", { class: "block" }, el("h2", {}, t("rig")), el("div", { class: "muted small", style: "margin:-6px 0 6px" }, t("rigHint")),
     rig.map((e, n) => { const info = FXINFO[e.type] || { knobs: [] }; const off = el("input", { type: "checkbox", checked: !!e.bypass });
@@ -310,7 +337,7 @@ function rigBlock() {
 function paintHead() {
   $("name").textContent = cur ? shown(cur.item) + (dirty ? " •" : "") : "—"; document.title = (cur ? shown(cur.item) + " · " : "") + "MUSER " + t("sub"); $("spec").textContent = cur ? cur.spec.replace(/^yinse:\/.*\//, "yinse:…/") : "";
   // 波表合成器：存进音色（库里的另存）。别的乐器（物理建模的、内置的、采样的）：拧过了就能存成一件新乐器（预设）；自己存的预设直接保存
-  const synth = cur && cur.kind === "synth", presetable = cur && (["other", "kit"].includes(cur.kind) && cur.knobs.length > 0 || cur.kind === "drum");
+  const synth = cur && cur.kind === "synth", presetable = cur && ["other", "kit", "drum", "rack"].includes(cur.kind);
   // 鼓机拧的是每个鼓件的旋钮（工程里的参数）：存成一件新乐器（预设）
   const mine = cur && cur.editable && !!cur.preset, asPreset = cur && !synth && !mine;
   $("save").hidden = !(synth || (presetable && (dirty || mine)));
@@ -336,7 +363,8 @@ function changes() {
 // 复位：拧过的都回到这件乐器本来的样子
 $("reset").onclick = async () => { params = {}; layerGain = cur.layers.map((l) => Number(l.gain_db) || 0); layerSend = cur.layers.map((l) => Number(l.send) || 0); dirty = false; $("mod").value = 0; paintHead(); paintPanel(); await liveSet(); };
 async function savePreset() {
-  const body = { spec: cur.spec, params };
+  const body = { spec: cur.spec, params, ...(arpKeep ? { arp: { ...arp, on: true } } : {}) };
+  if (arpKeep) { arp.on = false; arpSend(); }
   if (!(cur.editable && cur.preset)) { const name = prompt(t("newAsk"), cur.item.name.replace(/[^a-z0-9_-]/g, "-").replace(/^-+|-+$/g, "") + "-mine"); if (!name) return null; body.name = name.trim(); body.zh = cur.item.zh || ""; }
   try { const r = await api("/api/save-preset", body); await openOne(r.spec, { name: r.spec.split("/").pop(), zh: body.zh || cur.zh, owner: "local" }); say(t("saved"), "ok"); if (cat === "mine") loadPage(0); return r.spec; } catch (e) { say(e.message, "err"); return null; }
 }

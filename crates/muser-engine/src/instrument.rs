@@ -86,6 +86,96 @@ impl<V: Voice<f32>> Playable for Synth<V, f32> {
     }
 }
 
+/// 换乐器的里子时垫一下用的：不出声。
+struct Silent;
+
+impl Playable for Silent {
+    fn prepare(&mut self, _spec: &ProcessSpec) {}
+    fn note_on(&mut self, _note: NoteRef, _velocity: f32, _accent: bool) {}
+    fn note_off(&mut self, _note: NoteRef, _velocity: f32) {}
+    fn process(&mut self, _buffer: &mut AudioBuffer<f32>) {}
+}
+
+/// 外面套一个琶音器的乐器（预设带着的、机架带着的）：键交给琶音器，它到时候再弹里面那件。64 个样本一段地走。
+struct Arped {
+    inner: Box<dyn Playable>,
+    arp: crate::arp::Arp,
+    sr: f64,
+    bpm: f64,
+    piece: AudioBuffer<f32>,
+}
+
+impl Playable for Arped {
+    fn prepare(&mut self, spec: &ProcessSpec) {
+        self.sr = spec.sample_rate;
+        self.inner.prepare(spec);
+    }
+    fn note_on(&mut self, note: NoteRef, velocity: f32, accent: bool) {
+        self.arp.note_on(note.key, velocity * if accent { 1.15 } else { 1.0 });
+    }
+    fn note_off(&mut self, note: NoteRef, _velocity: f32) {
+        self.arp.note_off(note.key);
+    }
+    fn process(&mut self, buffer: &mut AudioBuffer<f32>) {
+        let (frames, channels) = (buffer.num_frames(), buffer.num_channels());
+        let mut at = 0;
+        while at < frames {
+            let n = 64.min(frames - at);
+            let mut events = Vec::new();
+            self.arp.advance(n, self.sr, self.bpm, &mut |e| events.push(e));
+            for e in events {
+                match e {
+                    crate::arp::Event::On(k, v) => self.inner.note_on(NoteRef { channel: 0, key: k, id: None }, v, false),
+                    crate::arp::Event::Off(k) => self.inner.note_off(NoteRef { channel: 0, key: k, id: None }, 0.0),
+                }
+            }
+            if self.piece.num_frames() != n || self.piece.num_channels() != channels {
+                self.piece = AudioBuffer::new(channels, n);
+            }
+            self.piece.clear();
+            self.inner.process(&mut self.piece);
+            for c in 0..channels {
+                buffer.channel_mut(c)[at..at + n].copy_from_slice(self.piece.channel(c));
+            }
+            at += n;
+        }
+    }
+    fn midi(&mut self, message: MidiMessage) {
+        self.inner.midi(message);
+    }
+    fn set_param(&mut self, name: &str, value: f64) {
+        self.inner.set_param(name, value);
+    }
+    fn set_tuning(&mut self, tuning: &manguebyte::dsp::Tuning) {
+        self.inner.set_tuning(tuning);
+    }
+    fn set_tempo(&mut self, bpm: f64) {
+        if bpm > 0.0 {
+            self.bpm = bpm;
+        }
+        self.inner.set_tempo(bpm);
+    }
+}
+
+/// 一件乐器外面有没有套着琶音器：预设里写的（一路找到头一个）、机架文件里写的。波表合成器自己的在它自己里面。
+fn outer_arp(name: &str) -> Option<crate::arp::ArpSetup> {
+    let mut now = name.trim().to_string();
+    for _ in 0..5 {
+        let rel = now.strip_prefix("yinse:")?.to_string();
+        if let Some(doc) = preset_of(&rel) {
+            if doc["arp"].is_object() {
+                return serde_json::from_value::<crate::arp::ArpSetup>(doc["arp"].clone()).ok().filter(|a| a.on && a.check().is_ok());
+            }
+            now = doc["instrument"].as_str()?.to_string();
+        } else if crate::rack::is_rack(&rel) {
+            return crate::rack::load(&rel).ok()?.file.arp.clone().filter(|a| a.on);
+        } else {
+            return None;
+        }
+    }
+    None
+}
+
 /// 一件已就绪、可渲染的音轨乐器。
 pub struct TrackInstrument {
     inner: Box<dyn Playable>,
@@ -1724,6 +1814,11 @@ pub fn resolve_for(name: &str, params: &InstrumentParams, spec: &ProcessSpec) ->
     let trim = trim_of(&info, &patch, params);
     let mut inst = patch.instantiate().map_err(|detail| InstrumentError::Load { detail })?;
     inst.trim = decibels::db_to_gain(trim) as f32;
+    // 预设或者机架带着琶音器：套在外面
+    if let Some(setup) = outer_arp(trimmed) {
+        let inner = std::mem::replace(&mut inst.inner, Box::new(Silent));
+        inst.inner = Box::new(Arped { inner, arp: crate::arp::Arp::new(setup), sr: spec.sample_rate, bpm: 120.0, piece: AudioBuffer::new(2, 64) });
+    }
     Ok(inst)
 }
 

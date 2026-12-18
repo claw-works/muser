@@ -156,7 +156,7 @@ const ro = () => !cur || !cur.editable;
 let LA = 0;
 const stacked = () => !!(cur && cur.stack && (cur.stack.length > 1 || (cur.common || []).length || (cur.aux || []).length));
 function setLayer(n) { LA = Math.min(Math.max(0, n), cur.stack.length - 1); const l = cur.stack[LA]; P = l.patch; if (!P.effects) P.effects = []; if (!P.play) P.play = {}; cur.shapes = l.shapes; cur.zoom = {}; cur.prevTable = {}; cur.lastMine = {}; lfoTab = 0; envTab = "amp"; drawer = null; pick1 = null; selCable = -1; }
-const stackBody = () => ({ stack: cur.stack.map((l) => ({ patch: clean(l.patch), base: l.base || null, gain_db: l.gain_db, transpose: l.transpose, keys: l.keys, velocities: l.velocities, send: l.send || 0, send_pre: !!l.send_pre })), effects: cur.common || [], aux: cur.aux || [], range: cur.range || null, level_db: cur.level_db || 0, kind: cur.kind || "" });
+const stackBody = () => ({ stack: cur.stack.map((l) => ({ patch: clean(l.patch), base: l.base || null, gain_db: l.gain_db, transpose: l.transpose, keys: l.keys, velocities: l.velocities, send: l.send || 0, send_pre: !!l.send_pre })), effects: cur.common || [], aux: cur.aux || [], range: cur.range || null, level_db: cur.level_db || 0, kind: cur.kind || "", arp: cur.arp || cur.stack[0].patch.arp || null });
 const withSound = (b) => { if (ro()) b.spec = cur.spec; else if (isDrum()) b.drum = D; else if (isRack()) b.rack = R; else if (stacked()) Object.assign(b, stackBody()); else b.patch = clean(); return b; };
 function touched(redraw = true) { if (ro()) return; dirty = true; paintHead(); if (redraw) { drawAll(); rots.forEach((f) => f()); } bankSoon(); }
 
@@ -371,6 +371,26 @@ async function harmonics(i, kind) {
   touched(); await reshape(i); say(t("harmDone", v));
 }
 // 抽屉顶上：声源（内置波表 / 我的声音）；选了我的声音：文件 + 怎么合成（谐波重建的波表 / 音频）
+// —— 音色自己的琶音器 / 音序 ——
+const ARP0 = { on: true, mode: "up", rate: 0.25, gate: 0.8, octaves: 1, swing: 0, latch: false, steps: [], transpose: [] };
+const arpLayered = () => cur.stack.length > 1;
+function arpHome() { const a = arpLayered() ? cur.arp || cur.stack[0].patch.arp : P.arp; return a && typeof a === "object" ? a : null; }
+function arpSet(v) { if (arpLayered()) cur.arp = v; else P.arp = v; touched(); paintEditor(); }
+function arpCard() {
+  const A = arpHome(), zh = lang === "zh";
+  if (!A) return el("div", { class: "card edit" }, el("h2", {}, zh ? "琶音器 · 音序" : "Arpeggiator"), el("div", { class: "muted small" }, zh ? "按着的键照一个顺序一个个弹出来，跟着速度走；加上「步」就是音序（每步的轻重、移调）。存在音色里，工程里写一个长和弦就是琶好的。" : "Held keys are played one after another in time; with steps it is a sequence. Kept in the instrument: a long chord in a project is rendered arpeggiated."),
+    ro() ? null : el("div", { class: "row" }, el("button", { class: "primary", onclick: () => arpSet({ ...ARP0 }) }, zh ? "+ 琶音器" : "+ arpeggiator")));
+  const list = (key, label, hint) => { const inp = el("input", { type: "text", value: (A[key] || []).join(" "), placeholder: hint, style: "flex:1" });
+    inp.onchange = () => { A[key] = inp.value.trim() ? inp.value.trim().split(/[\s,]+/).map(Number).filter((x) => Number.isFinite(x)) : []; touched(); paintEditor(); }; return el("div", { class: "row" }, el("span", { class: "muted", style: "width:110px" }, label), inp); };
+  return el("div", { class: "card edit" }, el("h2", {}, zh ? "琶音器 · 音序" : "Arpeggiator"),
+    el("div", { class: "row" }, tick(A, "on", zh ? "开着" : "on", { after: paintEditor }), tick(A, "latch", zh ? "锁住（松手接着走）" : "latch")),
+    pick(A, "mode", zh ? "顺序" : "order", [["up", zh ? "从低到高" : "up"], ["down", zh ? "从高到低" : "down"], ["updown", zh ? "上去再下来" : "up & down"], ["random", zh ? "乱着来" : "random"], ["played", zh ? "照按的先后" : "as played"], ["chord", zh ? "和弦一起" : "chord"]], { after: paintEditor }),
+    pick(A, "rate", zh ? "一步多长" : "step", [[1, "1/4"], [0.5, "1/8"], [0.3333, "1/8T"], [0.25, "1/16"], [0.1667, "1/16T"], [0.125, "1/32"]], { num: true, after: paintEditor }),
+    knob(A, "gate", zh ? "长短" : "gate", 0.05, 1, 0.01), knob(A, "octaves", zh ? "八度" : "octaves", 1, 4, 1, { int: true }), knob(A, "swing", zh ? "摇摆" : "swing", 0, 0.5, 0.01),
+    list("steps", zh ? "每步的轻重" : "step levels", "1 0 0.6 1"), list("transpose", zh ? "每步移几个半音" : "step transpose", "0 0 12 7"),
+    el("div", { class: "muted small" }, zh ? "轻重：1 是按键的力度，0 是休止。两行都空着就是普通的琶音器。" : "Levels: 1 is the key's own velocity, 0 a rest. Leave both empty for a plain arpeggiator."),
+    ro() ? null : el("div", { class: "row" }, el("button", { class: "small", onclick: () => arpSet(null) }, zh ? "去掉琶音器" : "remove")));
+}
 // —— 音色自己的效果器 ——
 const FXI = {};
 async function fxInfo(type) { if (!FXI[type]) { try { FXI[type] = await api("/api/device", { type: "effect", effect: { type } }); } catch (_) { FXI[type] = { knobs: [] }; } } return FXI[type]; }
@@ -384,7 +404,7 @@ function allTargets() {
 }
 function fxCard(list = P.effects, title = t("sFx"), hint = t("fxHint")) {
   const ed = !ro();
-  const add = el("select", {}, el("option", { value: "" }, t("addFx")), (CAT ? CAT.effects : []).map((e) => el("option", { value: e.name, title: e.summary }, e.name)));
+  const add = el("select", {}, el("option", { value: "" }, t("addFx")), (CAT ? CAT.effects : []).filter((e) => e.name !== "rack").map((e) => el("option", { value: e.name, title: e.summary }, e.name)));
   add.onchange = async () => { if (!add.value) return; await fxInfo(add.value); list.push({ type: add.value }); touched(); paintEditor(); };
   const move = (n, d) => { const m = n + d; if (m < 0 || m >= list.length) return; [list[n], list[m]] = [list[m], list[n]]; touched(); paintEditor(); };
   return el("div", { class: "card edit" }, el("h2", {}, title), el("div", { class: "muted small" }, hint),
@@ -724,6 +744,11 @@ function synthRack() {
       // 正面：每个效果器头两个旋钮
       main: P.effects.flatMap((e) => ((FXI[e.type] || { knobs: [] }).knobs.slice(0, 2)).map((k) => rot(e, k.name, k.name, k.min, k.max, k.default, { unit: k.unit, colour: "var(--accent-2)" }))), more: [],
       detail: () => openDrawer({ title: t("sFx"), build: () => [fxCard()] }) }),
+    // 琶音器 / 音序：音色自己的（一层的写在这一层里，几层的写在最外面）
+    (() => { const A = arpHome();
+      return unit({ id: "arp", badge: "lfo", badgeText: "ARP", name: el("span", { class: "name" }, lang === "zh" ? "琶音器 · 音序" : "Arpeggiator"), what: A ? `${A.on === false ? "(off) " : ""}${A.mode} · ${A.rate}${(A.steps || []).length ? " · " + A.steps.length + " steps" : ""}` : t("noFx"),
+        main: A ? [rot(A, "rate", lang === "zh" ? "一步 拍" : "step beats", 0.0625, 2, 0.25, { colour: "var(--warn)" }), rot(A, "gate", lang === "zh" ? "长短" : "gate", 0.05, 1, 0.8, { colour: "var(--warn)" }), rot(A, "octaves", lang === "zh" ? "八度" : "octaves", 1, 4, 1, { int: true, colour: "var(--warn)" }), rot(A, "swing", lang === "zh" ? "摇摆" : "swing", 0, 0.5, 0, { colour: "var(--warn)" })] : [], more: [],
+        detail: () => openDrawer({ title: lang === "zh" ? "琶音器 · 音序" : "Arpeggiator", build: () => [arpCard()] }) }); })(),
     // 几层的：加在一起以后的公共效果器
     cur.stack.length > 1 || cur.common.length ? unit({ id: "cfx", badge: "mix", badgeText: "ALL", name: el("span", { class: "name" }, t("sCommonFx")), what: cur.common.length ? cur.common.map((e) => e.type).join(" → ") : t("noFx"),
       main: cur.common.flatMap((e) => ((FXI[e.type] || { knobs: [] }).knobs.slice(0, 2)).map((k) => rot(e, k.name, k.name, k.min, k.max, k.default, { unit: k.unit, colour: "var(--warn)" }))), more: [],
@@ -775,10 +800,12 @@ function rackView() {
     el("div", { class: "acts" }, ed ? el("button", { class: "small", onclick: () => { const name = (prompt(t("macroName"), "macro" + (R.macros.length + 1)) || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, ""); if (!name || devOf(name) || R.macros.some((m) => m.name === name)) return; R.macros.push({ name, value: 0 }); touched(); paintEditor(); } }, t("add")) : null)),
     side === "back" ? el("div", { class: "jacks" }, el("div", {}), el("div", {}, R.macros.map((m) => jack("out ctl", m.name, m.name)))) : null);
   const units = R.devices.map((d, i) => side === "front" ? frontUnit(d, i) : backUnit(d));
+  // 入口：这台机架当效果器用的时候（工程里 { "type": "rack", "rack": … }），进来的声音从这儿出发
+  const inUnit = side === "back" ? el("div", { class: "unit", "data-id": "in" }, el("div", { class: "top" }, el("span", { class: "name" }, "IN"), el("span", { class: "badge" }, lang === "zh" ? "当效果器用时进来的声音" : "the sound coming in, as an effect")), el("div", { class: "jacks" }, el("div", {}), el("div", {}, jack("out", "in", "out")))) : null;
   const outUnit = side === "back" ? el("div", { class: "unit", "data-id": "out" }, el("div", { class: "top" }, el("span", { class: "name" }, "OUT"), el("span", { class: "badge" }, t("toOut"))), el("div", { class: "jacks" }, el("div", {}, jack("in", "out", "in")), el("div", {}))) : null;
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.id = "cables";
   return el("div", {}, el("div", { class: "row rack-toolbar" }, el("b", {}, t("rackTitle")), flip, ed ? add : null, side === "back" ? el("span", { class: "muted small" }, t("backHint")) : null),
-    el("div", { class: "rack" + (side === "back" ? " back" : ""), id: "rackBox" }, macros, units, outUnit, side === "back" ? svg : null));
+    el("div", { class: "rack" + (side === "back" ? " back" : ""), id: "rackBox" }, macros, inUnit, units, outUnit, side === "back" ? svg : null));
 }
 function whatOf(d) { return d.type === "instrument" ? String(d.instrument).replace("yinse:", "") : d.type === "effect" ? d.effect.type : d.type === "math" ? d.op : d.type === "lfo" ? d.shape + (d.beats != null ? ` · ${d.beats} ${t("beats")}` : ` · ${d.rate} Hz`) : ""; }
 function rename(d, to) {
@@ -819,7 +846,30 @@ function deviceCard(d) {
 // —— 背面：口和线 ——
 function jack(cls, id, label) {
   const j = el("div", { class: "jack " + cls + (pick1 && pick1.id === id ? " sel" : ""), "data-jack": id }, el("i"), label);
-  j.onclick = () => clickJack(cls, id); return j;
+  j.onclick = () => { if (jackDragged) { jackDragged = false; return; } clickJack(cls, id); };
+  // 从出口拖一根线到入口（点一下出口再点入口也还行）
+  if (cls.startsWith("out")) j.onpointerdown = (e) => dragCable(e, cls, id);
+  return j;
+}
+let jackDragged = false;
+function dragCable(e, cls, id) {
+  if (ro() || e.button !== 0) return; const svg = $("cables"), box = $("rackBox"); if (!svg || !box) return;
+  const b = box.getBoundingClientRect(), dot = e.currentTarget.querySelector("i").getBoundingClientRect(), p0 = [dot.left - b.left + dot.width / 2, dot.top - b.top + dot.height / 2], x0 = e.clientX, y0 = e.clientY;
+  let line = null, over = null;
+  const move = (m) => {
+    if (!line && Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return;
+    if (!line) { line = document.createElementNS("http://www.w3.org/2000/svg", "path"); line.setAttribute("stroke", color("--accent")); line.setAttribute("stroke-dasharray", "6 5"); line.style.pointerEvents = "none"; svg.append(line); closePop(); }
+    const p1 = [m.clientX - b.left, m.clientY - b.top], sag = 30 + Math.abs(p1[1] - p0[1]) * 0.25;
+    line.setAttribute("d", `M ${p0[0]} ${p0[1]} C ${p0[0] - 10} ${p0[1] + sag}, ${p1[0] + 10} ${p1[1] + sag}, ${p1[0]} ${p1[1]}`);
+    const hit = document.elementFromPoint(m.clientX, m.clientY), jk = hit && hit.closest ? hit.closest(".jack.in") : null;
+    if (over && over !== jk) over.classList.remove("sel"); if (jk) jk.classList.add("sel"); over = jk;
+  };
+  const up = () => {
+    document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up);
+    if (!line) return; line.remove(); jackDragged = true; setTimeout(() => { jackDragged = false; }, 50);
+    if (over) { pick1 = { id, ctl: cls.includes("ctl") }; clickJack("in", over.dataset.jack); } else paintEditor();
+  };
+  document.addEventListener("pointermove", move); document.addEventListener("pointerup", up);
 }
 function backUnit(d) {
   const left = [], right = [];
@@ -850,7 +900,7 @@ function clickJack(cls, id) {
 function closePop() { const p = $("cablePop"); if (p) p.remove(); }
 function showPop(anchor, kids) { closePop(); const box = $("rackBox"); if (!box || !anchor) return; const a = anchor.getBoundingClientRect(), b = box.getBoundingClientRect(); const p = el("div", { id: "cablePop", style: `left:${Math.max(8, a.left - b.left - 40)}px;top:${a.bottom - b.top + 6}px` }, kids); box.append(p); }
 function cableList() {
-  if (isRack()) return R.cables.map((c, n) => { const src = devOf(c.from), ctl = !src || !soundsOut(src), toDev = devOf(c.to.split(".")[0]), isKnob = c.to !== "out" && c.to.includes(".") && !(toDev && toDev.type === "math");
+  if (isRack()) return R.cables.map((c, n) => { const src = devOf(c.from), ctl = c.from !== "in" && (!src || !soundsOut(src)), toDev = devOf(c.to.split(".")[0]), isKnob = c.to !== "out" && c.to.includes(".") && !(toDev && toDev.type === "math");
     return { from: c.from, to: isKnob ? c.to.split(".")[0] + ".*" : c.to, label: `${c.from} → ${c.to}`, ctl, obj: c, key: ctl ? "amount" : "gain_db", del: () => R.cables.splice(n, 1) }; });
   if (!P) return [];
   const src = (s) => { const m = /^macro([1-4])$/.exec(s); return m && P.macros[m[1] - 1] && P.macros[m[1] - 1].name ? P.macros[m[1] - 1].name : s; };

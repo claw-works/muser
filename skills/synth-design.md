@@ -220,7 +220,7 @@ the share of the step a note lasts, `octaves` 1 … 4, `swing` 0 … 0.5. `steps
 `transpose` semitones for every step, both going round - hold one key and a phrase runs. This is what "sequence" presets of other synths are.
 In a project write the chord as long notes; the instrument does the rest (and the notes sound in the render exactly as when played).
 `muser yinse set name arp.mode=updown 'arp.steps=[1,0,1,1]'` makes or changes it, `arp=off` removes it. In a layered file `arp` is written outside
-the layers. On the instrument page the arpeggiator belongs to the playing (any instrument, live); a synth keeps it when the box is ticked on saving.
+the layers. Any other instrument gets one by being saved as a new instrument (a preset, `"arp"` beside its `params`); a rack has its own `"arp"`. On the instrument page the arpeggiator belongs to the playing (any instrument, live); a synth keeps it when the box is ticked on saving.
 
 ## An oscillator that plays a recording
 
@@ -299,6 +299,9 @@ Cables: **sound** goes from a device to a device (`"to": "hall"`, with `gain_db`
 go round in a circle (feedback: the sound sent back is one block, 64 samples, late; give the cable back a negative `gain_db` - every device's output is
 held within limits in such a rack, so a loop that grows saturates instead of running away). A **control signal** (an lfo, a follower, a macro of the rack) goes to a knob, `"<device>.<parameter>"`, with `amount` in that
 parameter's own unit; it swings around the value written on the device (so write the parameter there). Several cables on one knob add up.
+A rack can also be **an effect**: sound cables from `"in"` carry what comes into it, and a track uses it as
+`{ "type": "rack", "rack": "yinse:rack/local/my-room", "mix": 0.5 }` (64 samples of latency; a rack without a cable from `in` is refused there).
+A rack may have an `"arp": { … }` of its own (as a synth: the held keys go through it before they reach the instruments).
 Notes reach every instrument device. In a project the rack's macros and `"<device>.<parameter>"` are `instrument_params` and can be automated.
 `muser yinse check yinse:rack/…` measures a rack like a synth, macro by macro. Knobs move every 64 samples; a follower hears the block before.
 In the library: `breathing-keys` (a follower), `split-stage` (two instruments on two halves of the keyboard, each with its effect, one lfo on both),

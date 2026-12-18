@@ -347,6 +347,17 @@ EFFECT_EXTRA = {
             "A wav response is resampled to the render's rate, its leading silence removed, cut at 0.5 s and scaled to keep the loudness (white noise is as loud after as before).",
         ],
     },
+    "rack": {
+        "presets": [
+            ("A rack of your own as the effect, half wet", {"type": "rack", "rack": "yinse:rack/local/my-echo-room", "mix": 0.5}),
+        ],
+        "tips": [
+            "A rack is devices and cables (see [../synth-design.md](../synth-design.md), Racks). As an effect its sound cables start at `\"in\"`: `{ \"from\": \"in\", \"to\": \"echo\" }`, and `{ \"from\": \"in\", \"to\": \"out\" }` for the dry sound beside it.",
+            "What a chain cannot do: effects side by side, an echo sent back through a filter (cables may go round in a loop), an lfo or a follower on any knob.",
+            "Make one with `muser yinse new my-room --from yinse:rack/…` and `muser yinse set my-room 'devices+=echo:delay(time_beats=0.75, mix=1)' 'cables+=in>echo' 'cables+=echo>out'`, or on the Synth page (the back of the rack has an IN jack).",
+            "The sound comes out 64 samples late (1.3 ms); the dry part of `mix` is delayed by the same amount.",
+        ],
+    },
     "spring_reverb": {
         "presets": [
             ("The reverb of a guitar amp (clean arpeggios)", {"type": "spring_reverb", "mix": 0.3}),

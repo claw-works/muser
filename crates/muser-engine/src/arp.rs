@@ -159,7 +159,8 @@ impl Arp {
             let level = if self.setup.steps.is_empty() { 1.0 } else { self.setup.steps[at % self.setup.steps.len()] };
             let shift = if self.setup.transpose.is_empty() { 0 } else { self.setup.transpose[at % self.setup.transpose.len()] };
             // 这一步多长：摇摆让单数步（0 起数）长一点、双数步短一点
-            let this = if self.setup.swing > 0.0 { len * if self.step.is_multiple_of(2) { 1.0 + self.setup.swing } else { 1.0 - self.setup.swing } } else { len };
+            let this =
+                if self.setup.swing > 0.0 { len * if self.step.is_multiple_of(2) { 1.0 + self.setup.swing } else { 1.0 - self.setup.swing } } else { len };
             if level > 0.0 {
                 let chosen: Vec<(u8, f32)> = match self.setup.mode.as_str() {
                     "chord" => notes.clone(),

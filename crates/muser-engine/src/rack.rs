@@ -50,6 +50,9 @@ pub struct RackFile {
     pub cables: Vec<Cable>,
     #[serde(default)]
     pub level_db: f64,
+    /// 琶音器 / 音序（见 [`crate::arp::ArpSetup`]）：按着的键先过它，再到机架里的各件乐器。
+    #[serde(default)]
+    pub arp: Option<crate::arp::ArpSetup>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -264,16 +267,20 @@ pub fn parse(text: &str, path: &Path) -> Result<Rack, String> {
             return Err(format!("'{origin}': macro '{}': a name of its own (not a device's)", m.name));
         }
     }
+    if let Some(a) = &file.arp {
+        a.check().map_err(|e| format!("'{origin}': {e}"))?;
+    }
     let (mut audio, mut control) = (Vec::new(), Vec::new());
     for (n, c) in file.cables.iter().enumerate() {
         let at = format!("'{origin}': cables[{n}] ({} -> {})", c.from, c.to);
         let source = match (index.get(c.from.as_str()), file.macros.iter().position(|m| m.name == c.from)) {
             (Some(i), _) => Source::Device(*i),
             (None, Some(m)) => Source::Macro(m),
-            _ if c.from == "in" => return Err(format!("{at}: a sound input (the rack as an effect) is not there yet")),
+            // 声音的入口：这台机架当效果器用的时候，进来的声音从这儿出发
+            _ if c.from == "in" => Source::Device(IN),
             _ => return Err(format!("{at}: no device or macro called '{}'", c.from)),
         };
-        let from_sound = matches!(source, Source::Device(i) if file.devices[i].kind.sounds());
+        let from_sound = matches!(source, Source::Device(i) if i == IN || file.devices[i].kind.sounds());
         if from_sound {
             let Source::Device(from) = source else { unreachable!() };
             let (id, port) = c.to.split_once('.').map_or((c.to.as_str(), ""), |(a, b)| (a, b));
@@ -324,7 +331,7 @@ pub fn parse(text: &str, path: &Path) -> Result<Rack, String> {
     while order.len() < sounding.len() {
         let before = order.len();
         for &i in &sounding {
-            if !done[i] && audio.iter().filter(|c| c.1 == Some(i)).all(|c| done[c.0]) {
+            if !done[i] && audio.iter().filter(|c| c.1 == Some(i)).all(|c| c.0 == IN || done[c.0]) {
                 done[i] = true;
                 order.push(i);
             }
@@ -447,6 +454,8 @@ pub struct Playing {
     level: f32,
     /// 多出来没交出去的样本（外面要的块不是 64 的整数倍时）。
     pending: Vec<[f32; 2]>,
+    /// 从入口进来的声音（当效果器用的时候；当乐器用是空的）。
+    input: AudioBuffer<f32>,
 }
 
 impl Playing {
@@ -464,6 +473,7 @@ impl Playing {
             bpm: 120.0,
             level: gain_of(rack.file.level_db),
             pending: Vec::new(),
+            input: AudioBuffer::new(2, BLOCK),
         };
         for (k, v) in &params.values {
             p.set(k, *v);
@@ -492,6 +502,24 @@ impl Playing {
             Some(Unit::Lfo { rate, .. }) if param == "rate" => *rate = value.max(0.0),
             _ => {}
         }
+    }
+
+    /// 算 64 帧，把接到出口的声音加起来。
+    fn one_block(&mut self) -> [[f32; 2]; BLOCK] {
+        self.block();
+        let rack = self.rack;
+        let mut mix = [[0f32; 2]; BLOCK];
+        for &(from, to, _, gain) in &rack.audio {
+            if to.is_none() {
+                let src = if from == IN { &self.input } else { &self.outs[from] };
+                let (l, r) = (src.channel(0), src.channel(1));
+                for (j, m) in mix.iter_mut().enumerate() {
+                    m[0] += l[j] * gain * self.level;
+                    m[1] += r[j] * gain * self.level;
+                }
+            }
+        }
+        mix
     }
 
     /// 算 64 帧。
@@ -567,7 +595,13 @@ impl Playing {
                 if to != Some(i) {
                     continue;
                 }
-                let src = if from < i { &before[from] } else { &after[from - i - 1] };
+                let src = if from == IN {
+                    &self.input
+                } else if from < i {
+                    &before[from]
+                } else {
+                    &after[from - i - 1]
+                };
                 let dst = if input == 0 { &mut *own } else { &mut self.side[i] };
                 for c in 0..2 {
                     for (d, s) in dst.channel_mut(c).iter_mut().zip(src.channel(c)) {
@@ -618,7 +652,7 @@ impl Playing {
         for &(from, to, _, gain) in &rack.audio {
             if let Some(t) = to.filter(|t| matches!(self.units[*t], Unit::Follower { .. })) {
                 for c in 0..2 {
-                    let src = self.outs[from].channel(c).to_vec();
+                    let src = if from == IN { self.input.channel(c).to_vec() } else { self.outs[from].channel(c).to_vec() };
                     for (d, s) in self.side[t].channel_mut(c).iter_mut().zip(&src) {
                         *d += s * gain;
                     }
@@ -635,6 +669,74 @@ impl Playing {
         }
     }
 }
+
+/// 一台机架当效果器用（工程里的 `{ "type": "rack", "rack": "yinse:rack/…" }`）：进来的声音攒够 64 个样本过一遍机架，
+/// 所以出来晚 64 个样本；干声也晚这么多，混起来是齐的。
+pub struct RackFx {
+    playing: Playing,
+    mix: f32,
+    gain: f32,
+    /// 攒着的进来的声音、算好等着出去的（湿的、干的）。
+    waiting: Vec<[f32; 2]>,
+    ready: std::collections::VecDeque<([f32; 2], [f32; 2])>,
+}
+
+impl RackFx {
+    pub fn new(spec: &str, gain_db: f64, mix: f64, bpm: f64) -> Result<Self, String> {
+        let rel = spec
+            .trim()
+            .strip_prefix("yinse:")
+            .filter(|r| is_rack(r))
+            .ok_or_else(|| format!("'{spec}' is not a rack of the yinse library (yinse:rack/<owner>/<name>)"))?;
+        let rack = load(rel)?;
+        if !rack.audio.iter().any(|c| c.0 == IN) {
+            return Err(format!(
+                "'{spec}' has no cable from \"in\": as an effect a rack takes the sound at \"in\" (e.g. {{ \"from\": \"in\", \"to\": \"echo\" }})"
+            ));
+        }
+        let mut playing = Playing::new(rack, &Params::default());
+        playing.bpm = if bpm > 0.0 { bpm } else { 120.0 };
+        // 一开始垫 64 个空的：以后每进来一个样本都有一个能出去
+        let ready = (0..BLOCK).map(|_| ([0.0; 2], [0.0; 2])).collect();
+        Ok(Self { playing, mix: mix.clamp(0.0, 1.0) as f32, gain: 10f32.powf(gain_db as f32 / 20.0), waiting: Vec::with_capacity(BLOCK), ready })
+    }
+}
+
+impl manguebyte::prelude::Processor<f32> for RackFx {
+    fn prepare(&mut self, spec: &ProcessSpec) {
+        let bpm = self.playing.bpm;
+        Playable::prepare(&mut self.playing, spec);
+        self.playing.bpm = bpm;
+    }
+
+    fn process(&mut self, buffer: &mut AudioBuffer<f32>) {
+        let stereo = buffer.num_channels() > 1;
+        for j in 0..buffer.num_frames() {
+            let dry = [buffer.channel(0)[j], if stereo { buffer.channel(1)[j] } else { buffer.channel(0)[j] }];
+            self.waiting.push(dry);
+            if self.waiting.len() == BLOCK {
+                for (k, s) in self.waiting.iter().enumerate() {
+                    self.playing.input.channel_mut(0)[k] = s[0];
+                    self.playing.input.channel_mut(1)[k] = s[1];
+                }
+                let wet = self.playing.one_block();
+                for (k, w) in wet.iter().enumerate() {
+                    self.ready.push_back((*w, self.waiting[k]));
+                }
+                self.waiting.clear();
+            }
+            let (wet, late) = self.ready.pop_front().unwrap_or(([0.0; 2], [0.0; 2]));
+            let out = [(wet[0] * self.mix + late[0] * (1.0 - self.mix)) * self.gain, (wet[1] * self.mix + late[1] * (1.0 - self.mix)) * self.gain];
+            buffer.channel_mut(0)[j] = out[0];
+            if stereo {
+                buffer.channel_mut(1)[j] = out[1];
+            }
+        }
+    }
+}
+
+/// 声音的线从"入口"来的时候，"从第几台"写这个数。
+const IN: usize = usize::MAX;
 
 /// 机架套机架最多几层。
 const DEPTH: usize = 4;
@@ -737,18 +839,7 @@ impl Playable for Playing {
         let mut written = 0;
         while written < n {
             if self.pending.is_empty() {
-                self.block();
-                let rack = self.rack;
-                let mut mix = [[0f32; 2]; BLOCK];
-                for &(from, to, _, gain) in &rack.audio {
-                    if to.is_none() {
-                        let (l, r) = (self.outs[from].channel(0), self.outs[from].channel(1));
-                        for (j, m) in mix.iter_mut().enumerate() {
-                            m[0] += l[j] * gain * self.level;
-                            m[1] += r[j] * gain * self.level;
-                        }
-                    }
-                }
+                let mix = self.one_block();
                 // 倒着放：从尾巴上取
                 self.pending.extend(mix.iter().rev());
             }
@@ -862,6 +953,42 @@ mod tests {
         assert!(peak(&y[24_000..33_600]) > 0.002 && peak(&y[72_000..81_600]) < 0.5 * peak(&y[24_000..33_600]), "echoes come round and die away");
         // 一遍比一遍响的（+6 dB）：封了顶，不会涨到没边
         assert!(peak(&run(6.0)) <= 4.0);
+    }
+
+    /// 一台机架当效果器：声音从 in 进去；干的直接到出口、另一路过回声再到出口。
+    #[test]
+    fn a_rack_can_be_an_effect() {
+        use manguebyte::prelude::Processor;
+        let dir = std::env::temp_dir().join(format!("muser-rack-fx-{}", std::process::id())).join("instruments").join("rack").join("t").join("room");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("room.yinse.json");
+        std::fs::write(
+            &file,
+            r#"{ "format": "muser-yinse-rack", "name": "room", "devices": [
+              { "id": "echo", "type": "effect", "effect": { "type": "delay", "time_seconds": 0.05, "feedback": 0.0, "mix": 1.0 } } ],
+              "cables": [ { "from": "in", "to": "out" }, { "from": "in", "to": "echo" }, { "from": "echo", "to": "out", "gain_db": -6 } ] }"#,
+        )
+        .unwrap();
+        let mut fx = RackFx::new(&format!("yinse:{}", file.display()), 0.0, 1.0, 120.0).unwrap();
+        fx.prepare(&ProcessSpec { sample_rate: 48_000.0, max_block_size: 100, num_channels: 2 });
+        // 一下脉冲：64 个样本以后出来（干的），再过 50 毫秒一个回声，轻 6 dB
+        let mut out = Vec::new();
+        for block in 0..40 {
+            let mut buf = AudioBuffer::<f32>::new(2, 100);
+            if block == 0 {
+                buf.channel_mut(0)[0] = 1.0;
+                buf.channel_mut(1)[0] = 1.0;
+            }
+            fx.process(&mut buf);
+            out.extend_from_slice(buf.channel(0));
+        }
+        assert!((out[64] - 1.0).abs() < 1e-4 && out[..64].iter().all(|v| v.abs() < 1e-6), "the dry sound comes out 64 samples late: {:?}", &out[60..68]);
+        let echo = out[64 + 2300..64 + 2500].iter().fold(0f32, |m, v| m.max(v.abs()));
+        assert!((echo - 0.5).abs() < 0.1, "an echo 50 ms later, 6 dB down: {echo}");
+        // 没有从 in 出来的线的机架当不了效果器
+        let rack: &'static Rack = Box::leak(Box::new(parse(RACK, Path::new("/tmp/t.yinse.json")).unwrap()));
+        assert!(!rack.audio.iter().any(|c| c.0 == IN));
+        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("muser-rack-fx-{}", std::process::id())));
     }
 
     #[test]

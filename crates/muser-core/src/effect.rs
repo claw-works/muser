@@ -672,6 +672,16 @@ pub enum Effect {
         #[serde(default = "default_one")]
         mix: f64,
     },
+    /// 一台机架当效果器用：声音从它的 `in` 进去，过它里面的设备和线，从 `out` 出来。
+    Rack {
+        /// 音色库里的一台机架（`yinse:rack/<作者>/<名>`）：它的线里要有从 `in` 出来的
+        #[serde(default)]
+        rack: String,
+        #[serde(default)]
+        gain_db: f64,
+        #[serde(default = "default_one")]
+        mix: f64,
+    },
 }
 
 // —— 各参数的默认值（选取音乐上常用、安全的起点）——
@@ -1374,6 +1384,14 @@ pub static EFFECT_SPECS: &[EffectSpec] = &[
         example: r#"{ "type": "cabinet", "ir": "yinse:cabinet/cloudbeer/stack-4x12" }"#,
     },
     EffectSpec {
+        name: "rack",
+        summary: "A rack as an effect: the sound goes into the rack's \"in\", through its devices and cables (effects side by side, feedback loops, followers, LFOs on knobs), and comes out of its \"out\".",
+        placement: "Where one effect is not enough: parallel chains, an echo fed back through a filter, an effect that follows the playing. Build the rack on the Synth page or with `muser yinse set` (cables from \"in\"); 64 samples of latency.",
+        params: &[p("gain_db", -24.0, 24.0, 0.0, "dB", "Output level"), p("mix", 0.0, 1.0, 1.0, "", "Dry/wet mix")],
+        choices: &[],
+        example: r#"{ "type": "rack", "rack": "yinse:rack/local/my-echo-room", "mix": 0.5 }"#,
+    },
+    EffectSpec {
         name: "spring_reverb",
         summary: "Spring reverb: the reverb tank of a guitar amp - a bright, boingy tail with the 'drip' of the springs after a sharp attack. Which tank (how many springs, how long) is a `model` of the yinse library; without one it is a plain three-spring tank.",
         placement: "After the amp on a clean or crunch guitar (surf, rockabilly, blues, reggae skank); also on organ and vintage keys. Not a room: for space on a whole mix use `reverb`.",
@@ -1569,6 +1587,7 @@ impl Effect {
             Effect::Gate { .. } => "gate",
             Effect::Wah { .. } => "wah",
             Effect::Cabinet { .. } => "cabinet",
+            Effect::Rack { .. } => "rack",
         }
     }
 
@@ -1705,6 +1724,7 @@ impl Effect {
                 vec![("position", position), ("rate_hz", rate_hz), ("sensitivity", sensitivity), ("q", q), ("mix", mix)]
             }
             Effect::Cabinet { gain_db, mix, .. } => vec![("gain_db", gain_db), ("mix", mix)],
+            Effect::Rack { gain_db, mix, .. } => vec![("gain_db", gain_db), ("mix", mix)],
             Effect::Plugin { .. } => Vec::new(),
         }
     }
@@ -1780,6 +1800,9 @@ impl Effect {
             Effect::Cabinet { ir, .. } if ir.trim().is_empty() => {
                 return Err("cabinet.ir must not be empty: the path of an impulse response wav".to_string());
             }
+            Effect::Rack { rack, .. } if rack.trim().is_empty() => {
+                return Err("rack.rack must not be empty: a rack of the yinse library (yinse:rack/<owner>/<name>)".to_string());
+            }
             Effect::Plugin { path, .. } if path.trim().is_empty() => {
                 return Err("plugin.path must not be empty".to_string());
             }
@@ -1810,7 +1833,7 @@ mod tests {
                 assert_eq!(value, ps.default, "{}.{} 默认值不一致", spec.name, field);
             }
             // 声码器必须写调制信号（sidechain），最小 JSON 校验不过；示例里有。箱体必须写脉冲响应文件，同理。
-            if spec.name != "vocoder" && spec.name != "cabinet" {
+            if spec.name != "vocoder" && spec.name != "cabinet" && spec.name != "rack" {
                 e.validate().unwrap();
             }
             // 示例 JSON 必须能解析并通过校验。

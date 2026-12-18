@@ -432,6 +432,24 @@ fn set_other(state: &ed::State, spec: &str, mut cur: Value, sets: &[String], no_
         let rest = lhs.split_once('.').map(|x| x.1);
         if matches!(lhs, "zh" | "description") {
             cur[lhs] = json!(rhs);
+        } else if rack && (lhs == "arp" || lhs.starts_with("arp.")) {
+            // 机架的琶音器：按着的键先过它
+            let home = &mut doc["arp"];
+            if lhs == "arp" {
+                *home = if matches!(rhs, "off" | "none" | "null") {
+                    Value::Null
+                } else {
+                    serde_json::from_str(rhs).map_err(|e| anyhow!("arp as JSON, or arp=off ({e})"))?
+                };
+            } else {
+                if !home.is_object() {
+                    *home = serde_json::to_value(muser_engine::arp::ArpSetup::default())?;
+                }
+                if home.get(&lhs[4..]).is_none() {
+                    bail!("arp has: on, mode, rate, gate, octaves, swing, latch, steps, transpose");
+                }
+                home[&lhs[4..]] = value_of(rhs);
+            }
         } else if rack && lhs == "devices" && op == "+=" {
             let (id, what) = rhs.split_once(':').ok_or_else(|| anyhow!("devices+=<name>:<what> - an instrument (devices+=lead:yinse:synth/cloudbeer/supersaw), an effect (devices+=hall:reverb(mix=0.3)), or mix, math, lfo, follower"))?;
             let (id, what) = (id.trim(), what.trim());
@@ -574,7 +592,13 @@ fn show_other(cur: &Value) -> String {
                     n + 1,
                     c["from"].as_str().unwrap_or(""),
                     c["to"].as_str().unwrap_or(""),
-                    if c["amount"].is_number() { format!(" × {}", num(&c["amount"])) } else { String::new() }
+                    if c["amount"].is_number() {
+                        format!(" × {}", num(&c["amount"]))
+                    } else if c["gain_db"].as_f64().is_some_and(|g| g != 0.0) {
+                        format!(" ({} dB)", num(&c["gain_db"]))
+                    } else {
+                        String::new()
+                    }
                 )
             })
             .collect();
@@ -582,6 +606,9 @@ fn show_other(cur: &Value) -> String {
         let macros: Vec<String> =
             r["macros"].as_array().into_iter().flatten().map(|m| format!("{} = {}", m["name"].as_str().unwrap_or(""), num(&m["value"]))).collect();
         let _ = writeln!(out, "  macros: {}", if macros.is_empty() { "none".to_string() } else { macros.join(", ") });
+        if r["arp"].is_object() {
+            let _ = writeln!(out, "  arp: {}", arp_text(&r["arp"]));
+        }
     } else {
         for p in cur["drum"]["pieces"].as_array().into_iter().flatten() {
             let count = |k: &str| p[k].as_array().map_or(0, Vec::len);
