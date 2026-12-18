@@ -173,6 +173,7 @@ pub(crate) fn body_of(cur: &Value) -> Value {
         body["range"] = cur["range"].clone();
         body["level_db"] = cur["level_db"].clone();
         body["kind"] = cur["kind"].clone();
+        body["arp"] = cur["arp"].clone();
     } else {
         body["patch"] = clean(&stack[0]["patch"]);
         body["base"] = stack[0]["base"].clone();
@@ -208,6 +209,20 @@ fn effects_text(list: &Value) -> String {
         Some(l) if !l.is_empty() => l.iter().map(one).collect::<Vec<_>>().join(" → "),
         _ => "none".into(),
     }
+}
+
+fn arp_text(a: &Value) -> String {
+    format!(
+        "{}mode {}, a step every {} beat(s), gate {}, {} octave(s){}{}{}",
+        if a["on"] == false { "(off) " } else { "" },
+        a["mode"].as_str().unwrap_or("up"),
+        num(&a["rate"]),
+        num(&a["gate"]),
+        num(&a["octaves"]),
+        if a["swing"].as_f64().is_some_and(|s| s > 0.0) { format!(", swing {}", num(&a["swing"])) } else { String::new() },
+        if a["steps"].as_array().is_some_and(|s| !s.is_empty()) { format!(", steps {}", a["steps"]) } else { String::new() },
+        if a["transpose"].as_array().is_some_and(|s| !s.is_empty()) { format!(", transpose {}", a["transpose"]) } else { String::new() }
+    )
 }
 
 /// 几行字说一件音色。
@@ -371,6 +386,9 @@ pub fn show_text(cur: &Value) -> String {
             num(&p["velocity"])
         );
         let _ = writeln!(out, "  effects: {}", effects_text(&p["effects"]));
+        if p["arp"].is_object() {
+            let _ = writeln!(out, "  arp: {}", arp_text(&p["arp"]));
+        }
         let knobs: Vec<String> = ys::PLAY.iter().map(|(k, ..)| format!("{k} {}", num(&p["play"].get(*k).cloned().unwrap_or(json!(0))))).collect();
         let _ = writeln!(out, "  knobs: {}", knobs.join(", "));
     }
@@ -378,6 +396,9 @@ pub fn show_text(cur: &Value) -> String {
         let _ = writeln!(out, "common (all layers together): {}", effects_text(&cur["common"]));
         let _ = writeln!(out, "aux (fed by each layer's send): {}", effects_text(&cur["aux"]));
         let _ = writeln!(out, "level_db (the whole instrument): {}", num(&cur["level_db"]));
+        if cur["arp"].is_object() {
+            let _ = writeln!(out, "arp: {}", arp_text(&cur["arp"]));
+        }
     }
     out
 }
@@ -745,7 +766,26 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
         let first = path.split('.').next().unwrap_or("");
         let layers = || layer.map_or(0..count, |l| l..l + 1);
         // 整件的东西
-        if layer.is_none() && path == "kind" {
+        if layer.is_none() && (path == "arp" || path.starts_with("arp.")) {
+            // 琶音器 / 音序：一层的写在那一层里，几层的写在最外面。`arp=off` 拿掉，`arp.mode=up`、`arp.steps=[1,0,0.6,1]` 改它（没有就先开一个）
+            let home = if count > 1 { &mut cur["arp"] } else { &mut cur["stack"][0]["patch"]["arp"] };
+            if path == "arp" {
+                *home = if matches!(rhs, "off" | "none" | "null") {
+                    Value::Null
+                } else {
+                    serde_json::from_str(rhs).map_err(|e| anyhow!("arp as JSON, or arp=off ({e})"))?
+                };
+            } else {
+                if !home.is_object() {
+                    *home = serde_json::to_value(muser_engine::arp::ArpSetup::default())?;
+                }
+                let field = &path[4..];
+                if home.get(field).is_none() {
+                    bail!("arp has: on, mode, rate, gate, octaves, swing, latch, steps, transpose");
+                }
+                home[field] = value_of(rhs);
+            }
+        } else if layer.is_none() && path == "kind" {
             // 做什么用的：一层的写在那一层里，几层的写在最外面
             if !ys::KINDS.contains(&rhs) {
                 bail!("kind is one of: {}", ys::KINDS.join(", "));

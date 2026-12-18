@@ -208,6 +208,20 @@ An effect's parameter can be moved by a macro, an LFO or the wheel (not by a not
 On the Synth page: the layer tabs (A B C D, "+ layer…"), the layer strip (level, transpose, keys, velocities, send), and the units
 "Effects", "Effects for all layers" and "Aux effects".
 
+## An arpeggiator, or a sequence, inside the instrument
+
+```json
+"arp": { "mode": "up", "rate": 0.25, "gate": 0.6, "octaves": 2, "steps": [1, 0, 0.6, 1], "transpose": [0, 0, 12, 7] }
+```
+
+With `arp` the keys that are held are played one after another in time with the project: `mode` `up`, `down`, `updown`, `random`, `played`
+(the order they were pressed) or `chord` (all of them on every step); `rate` is a step in beats (0.25 a sixteenth, 0.333 an eighth triplet), `gate`
+the share of the step a note lasts, `octaves` 1 … 4, `swing` 0 … 0.5. `steps` turns it into a sequence: a level for every step (0 is a rest),
+`transpose` semitones for every step, both going round - hold one key and a phrase runs. This is what "sequence" presets of other synths are.
+In a project write the chord as long notes; the instrument does the rest (and the notes sound in the render exactly as when played).
+`muser yinse set name arp.mode=updown 'arp.steps=[1,0,1,1]'` makes or changes it, `arp=off` removes it. In a layered file `arp` is written outside
+the layers. On the instrument page the arpeggiator belongs to the playing (any instrument, live); a synth keeps it when the box is ticked on saving.
+
 ## An oscillator that plays a recording
 
 ```json

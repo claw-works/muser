@@ -65,6 +65,7 @@
   #panel { overflow: auto; padding: 22px 28px; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
   .about { color: var(--dim); max-width: 900px; }
   .block { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 18px 20px; }
+  .block.dim .arprow, .block.dim .knobs { opacity: .55; }
   .block h2 { margin: 0 0 14px; font-size: 12px; letter-spacing: .12em; color: var(--faint); text-transform: uppercase; font-weight: 650; }
   .knobs { display: flex; flex-wrap: wrap; gap: 18px 26px; }
   .knob { width: 104px; text-align: center; user-select: none; touch-action: none; }
@@ -78,6 +79,10 @@
   .layer.with-send { grid-template-columns: 28px minmax(120px, 1fr) minmax(120px, 1.5fr) 60px minmax(150px, 1.2fr) auto; }
   .layer:first-of-type { border-top: 0; } .layer .id { font-weight: 800; color: var(--accent-2); font-size: 16px; } .layer .fx { font: 11px var(--mono); color: var(--faint); }
   input[type=range] { accent-color: var(--accent); width: 100%; }
+  .arprow { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; font-size: 13px; } .arprow label { display: inline-flex; gap: 6px; align-items: center; color: var(--dim); }
+  .steps { display: grid; grid-auto-flow: column; grid-auto-columns: 30px; gap: 4px; align-self: center; margin-left: 8px; } .step { display: grid; gap: 3px; }
+  .step button { min-height: 0; height: 26px; padding: 0; border-radius: 4px; font-size: 12px; } .step .lv.full { background: var(--accent); color: var(--on-accent); border-color: var(--accent); } .step .lv.half { background: color-mix(in srgb, var(--accent) 40%, var(--button)); }
+  .step .tr { height: 20px; font: 10px var(--mono); color: var(--dim); } .step:nth-child(4n+1) .lv { box-shadow: inset 0 2px 0 var(--accent-2); }
   .fxrow { display: grid; grid-template-columns: 150px 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
   .fxrow .nm b { display: block; } .fxrow .nm label { font-size: 12px; color: var(--dim); } .fxrow.off .knobs { opacity: .35; }
   .block select { min-height: 30px; padding: 0 10px; color: var(--text); border: 1px solid var(--line-hi); border-radius: 6px; background: var(--button); }
@@ -119,7 +124,7 @@
 </main>
 <footer>
   <div class="kbbar"><button id="phrase" class="small"></button><button id="octDown" class="small">◀</button><span id="octNow"></span><button id="octUp" class="small">▶</button>
-    <span id="velLab"></span><input type="range" id="vel" min="0.1" max="1" step="0.05" value="0.8"><span id="velNow">80%</span><span style="flex:1"></span><span id="kbHint"></span><span id="midiLamp" hidden><i></i><span id="midiName"></span></span><span id="dev" class="muted"></span></div>
+    <label style="display:inline-flex;gap:6px;align-items:center">BPM <input type="number" id="bpm" value="120" min="30" max="300" style="width:64px;min-height:26px;padding:0 6px;color:var(--text);border:1px solid var(--line-hi);border-radius:6px;background:var(--button)"></label><span id="velLab"></span><input type="range" id="vel" min="0.1" max="1" step="0.05" value="0.8"><span id="velNow">80%</span><span style="flex:1"></span><span id="kbHint"></span><span id="midiLamp" hidden><i></i><span id="midiName"></span></span><span id="dev" class="muted"></span></div>
   <div class="play"><div class="wheels"><label><input type="range" id="bend" min="-1" max="1" step="0.01" value="0"><span id="bendLab"></span></label><label><input type="range" id="mod" min="0" max="127" step="1" value="0"><span id="modLab"></span></label></div><div id="kb"></div></div>
 </footer>
 <script>
@@ -127,7 +132,9 @@ const I18N = {
   en: { sub: "INSTRUMENT", save: "Save", saveAs: "Save as mine", saveNew: "Save as a new instrument", reset: "Reset", newAsk: "A name for the new instrument (lower-case letters, digits, - and _):", copy: "Copy for a project", advanced: "Advanced ▸", find: "Search this group", folder: "Load from a folder…", more: "more…", none: "nothing here",
     pathAsk: "The path of a sound library (a folder with instruments/ in it), or of one instrument (.yinse.json or its folder):", addedSrc: (p) => `Added: ${p}. Its instruments are in the groups now.`,
     nameAsk: "A name for your own copy (lower-case letters, digits, - and _):", saved: "Saved", copied: "Copied: paste it into a track of a project", unsaved: "changed",
-    catLab: "Group", kindLab: "For", rig: "Performance effects", rigHint: "After the instrument, for playing live. They are not part of this instrument and stay when you change it; in a project they are the track\u2019s effects (\"Copy for a project\" includes them).", addFx: "+ effect…", bypass: "off", six: "The six knobs", own: "This instrument's own", layers: "Layers", pads: "Pieces", level: "level", phrase: "▶ Play a phrase", vel: "velocity", octave: "from",
+    catLab: "Group", kindLab: "For", arpT: "Arpeggiator", arpHint: "Hold a chord: its notes are played one after another, in time. With steps it is a sequence: every step has a level (a rest when empty) and a transposition - hold one key and a phrase runs. It belongs to the playing, not to the instrument (a synth can keep it: tick the box and save).",
+    arpOn: "on", arpMode: "order", arpRate: "step", arpOct: "octaves", arpLatch: "latch", arpGate: "gate", arpSwing: "swing", arpSteps: "steps", arpNone: "none", arpKeep: "keep it in the instrument when saving (a sequence sound)", arpOwn: "This instrument has its own:", arpDrop: "Remove it",
+    modes: { up: "up", down: "down", updown: "up & down", random: "random", played: "as played", chord: "chord" }, rig: "Performance effects", rigHint: "After the instrument, for playing live. They are not part of this instrument and stay when you change it; in a project they are the track\u2019s effects (\"Copy for a project\" includes them).", addFx: "+ effect…", bypass: "off", six: "The six knobs", own: "This instrument's own", layers: "Layers", pads: "Pieces", level: "level", phrase: "▶ Play a phrase", vel: "velocity", octave: "from",
     kbHint: "A S D F G H J K… play; Z / X octave; Space = sustain pedal; a MIDI keyboard works too", send: "send", del: "Delete", delAsk: (n) => `Delete ${n}? Its folder is removed from this machine.`, dropSrc: "stop looking in this folder", noLive: "no sound card on the server: notes are rendered one by one (slower)", loading: "loading…",
     kind: { "": "All", pad: "Pads", keys: "Keys", bass: "Basses", lead: "Leads", pluck: "Plucks", bell: "Bells", fx: "Effects" }, bend: "Bend", mod: "Mod",
     k: { bright: "Bright", attack: "Attack", release: "Release", motion: "Motion", width: "Width", space: "Space" },
@@ -135,7 +142,9 @@ const I18N = {
   zh: { sub: "乐器", save: "保存", saveAs: "另存为我的音色", saveNew: "保存成新乐器", reset: "复位", newAsk: "给新乐器起个名字（小写字母、数字、- 和 _）：", copy: "复制到工程里用", advanced: "高级 ▸", find: "在这一类里找", folder: "从文件夹载入…", more: "更多…", none: "这里还没有",
     pathAsk: "一个音色库的文件夹（里面有 instruments/），或者一件乐器（.yinse.json 文件或它的文件夹）的路径：", addedSrc: (p) => `加进来了：${p}。它的乐器已经在各类里。`,
     nameAsk: "给你自己的这一份起个名字（小写字母、数字、- 和 _）：", saved: "存好了", copied: "复制了：贴到工程的一条轨里", unsaved: "改过",
-    catLab: "类别", kindLab: "用途", rig: "演奏效果器", rigHint: "接在乐器后面，现场演奏用。它们不属于这件乐器，换乐器也留着；写进工程的时候是音轨上的效果器（「复制到工程里用」会带上）。", addFx: "+ 效果器…", bypass: "关", six: "六个大旋钮", own: "这件音色自己的", layers: "层", pads: "鼓件", level: "音量", phrase: "▶ 来一句", vel: "力度", octave: "从",
+    catLab: "类别", kindLab: "用途", arpT: "琶音器", arpHint: "按住一个和弦：它的音一个一个地弹出来，跟着速度走。加上「步」就是音序：每一步有轻重（空着就是休止）、能移调——按一个键就是一条走着的句子。它是演奏的一部分，不属于乐器（合成器可以带上：勾上再保存）。",
+    arpOn: "开", arpMode: "顺序", arpRate: "一步", arpOct: "八度", arpLatch: "锁住", arpGate: "长短", arpSwing: "摇摆", arpSteps: "步", arpNone: "不用", arpKeep: "保存音色时带上（做成音序音色）", arpOwn: "这件音色自己带着：", arpDrop: "去掉它",
+    modes: { up: "从低到高", down: "从高到低", updown: "上去再下来", random: "乱着来", played: "照按的先后", chord: "和弦一起" }, rig: "演奏效果器", rigHint: "接在乐器后面，现场演奏用。它们不属于这件乐器，换乐器也留着；写进工程的时候是音轨上的效果器（「复制到工程里用」会带上）。", addFx: "+ 效果器…", bypass: "关", six: "六个大旋钮", own: "这件音色自己的", layers: "层", pads: "鼓件", level: "音量", phrase: "▶ 来一句", vel: "力度", octave: "从",
     kbHint: "A S D F G H J K… 弹；Z / X 换八度；空格 = 延音踏板；MIDI 键盘也能弹", send: "发送", del: "删除", delAsk: (n) => `删除 ${n}？它的文件夹会从这台机器上删掉。`, dropSrc: "不再到这个文件夹里找", noLive: "服务器上没有声卡：一个音一个音地渲染（慢一点）", loading: "载入中…",
     kind: { "": "全部", pad: "铺底", keys: "键盘", bass: "贝斯", lead: "主音", pluck: "拨弦", bell: "钟", fx: "音效" }, bend: "弯音", mod: "调制",
     k: { bright: "亮度", attack: "起音", release: "收尾", motion: "动静", width: "宽度", space: "空间" },
@@ -189,21 +198,21 @@ $("folder").onclick = async () => {
 async function openOne(spec, item) {
   try { cur = await api("/api/info?spec=" + encodeURIComponent(spec)); } catch (e) { say(e.message, "err"); return; }
   cur.item = item || { name: spec.replace(/^yinse:/, "").split("/").pop().replace(/\.yinse\.json$/, ""), zh: cur.zh, owner: "" };
-  $("mod").value = 0; params = {}; layerGain = cur.layers.map((l) => Number(l.gain_db) || 0); layerSend = cur.layers.map((l) => Number(l.send) || 0); dirty = false;
+  $("mod").value = 0; arpKeep = false; params = {}; layerGain = cur.layers.map((l) => Number(l.gain_db) || 0); layerSend = cur.layers.map((l) => Number(l.send) || 0); dirty = false;
   const [lo, hi] = cur.range || [36, 84]; base = Math.max(0, Math.min(96, Math.floor(((lo + hi) / 2 - 18) / 12) * 12));
   try { localStorage.setItem("muser-play-last", spec); } catch (_) {}
   paintHead(); paintPanel(); paintKb(); [...$("list").querySelectorAll(".it")].forEach((b, n) => b.classList.toggle("on", !!items[n] && items[n].spec === cur.spec));
   const on = $("list").querySelector(".it.on"); if (on) on.scrollIntoView({ block: "nearest" });
   await liveSet(); say("");
 }
-const liveBody = () => ({ spec: cur.spec, params, tempo: 120 });
+const liveBody = () => ({ spec: cur.spec, params, tempo: tempoNow() });
 // 测试的时候（?nolive）不碰声卡：正在弹的那一路是大家共用的
 const NOLIVE = new URLSearchParams(location.search).has("nolive") || (() => { try { return localStorage.getItem("muser-nolive") === "1"; } catch (_) { return false; } })();
 async function liveSet() {
   if (NOLIVE) return;
   try { const first = !live; const st = await api(live ? "/api/live/set" : "/api/live/on", liveBody()); live = true; $("dev").textContent = `${st.device} · ${st.buffer_ms} ms`; listenMidi();
     // 头一回接上（或者从高级页回来）：把演奏效果器挂上
-    if (first) rigSend(); }
+    if (first) { rigSend(); arpSend(); } }
   catch (e) { if (live) say(e.message, "err"); else { $("dev").textContent = t("noLive"); } }
 }
 // 拧一样东西：马上听得到（现弹的那一路直接改），记在 params 里
@@ -249,8 +258,35 @@ function paintPanel() {
   if ((cur.pieces || []).length) { if (!cur.pieces.some((p) => p.name === selPiece)) selPiece = cur.pieces[0].name;
     kids.push(el("div", { class: "block" }, el("h2", {}, t("pads")), el("div", { class: "pads" }, cur.pieces.map((p) => el("button", { class: p.name === selPiece ? "on" : "", onpointerdown: () => { noteOn(p.key, "pad" + p.key); setTimeout(() => noteOff("pad" + p.key), 80); if (selPiece !== p.name) { selPiece = p.name; setTimeout(paintPanel, 0); } } }, p.name))),
       (cur.piece_knobs || []).length ? el("div", { class: "knobs", style: "margin-top:16px" }, cur.piece_knobs.map((k) => knob(`${selPiece} ${k.name}`, k.min, k.max, k.value, params[`${selPiece}.${k.name}`] ?? ((cur.preset || {}).params || {})[`${selPiece}.${k.name}`] ?? k.value, (v) => setParam(`${selPiece}.${k.name}`, v), { small: true, colour: "var(--accent-2)" }))) : null)); }
-  kids.push(rigBlock());
+  kids.push(arpBlock(), rigBlock());
   box.replaceChildren(...kids.filter(Boolean));
+}
+
+// —— 琶音器 / 音序：演奏用的（记在这个浏览器里）；合成器保存的时候可以带上 ——
+let arp = { on: false, mode: "up", rate: 0.25, gate: 0.8, octaves: 1, swing: 0, latch: false, steps: [], transpose: [] }, arpKeep = false;
+try { arp = { ...arp, ...JSON.parse(localStorage.getItem("muser-play-arp") || "{}") }; } catch (_) {}
+const tempoNow = () => Math.min(300, Math.max(30, Number($("bpm").value) || 120));
+function arpSend() { try { localStorage.setItem("muser-play-arp", JSON.stringify(arp)); } catch (_) {} if (live) api("/api/live/arp", { arp: arp.on ? arp : null, tempo: tempoNow() }).catch((e) => say(e.message, "err")); }
+const RATES = [["1/4", 1], ["1/8", 0.5], ["1/8T", 0.3333], ["1/16", 0.25], ["1/16T", 0.1667], ["1/32", 0.125]], SHIFTS = [0, 12, 7, 5, 3, -12];
+function arpText(a) { return `${t("modes")[a.mode] || a.mode} · ${(RATES.find((r) => Math.abs(r[1] - a.rate) < 0.01) || [a.rate])[0]}${(a.steps || []).length ? ` · ${a.steps.length} ${t("arpSteps")}` : ""}`; }
+function arpBlock() {
+  const sel = (key, options, num) => { const x = el("select", {}, options.map(([label, v]) => el("option", { value: v, selected: String(arp[key]) === String(v) }, label))); x.onchange = () => { arp[key] = num ? Number(x.value) : x.value; arpSend(); }; return x; };
+  const on = el("input", { type: "checkbox", checked: arp.on }); on.onchange = () => { arp.on = on.checked; arpSend(); paintPanel(); };
+  const latch = el("input", { type: "checkbox", checked: arp.latch }); latch.onchange = () => { arp.latch = latch.checked; arpSend(); };
+  const count = el("select", {}, [[t("arpNone"), 0], ["4", 4], ["8", 8], ["16", 16]].map(([label, v]) => el("option", { value: v, selected: (arp.steps || []).length === v }, label)));
+  count.onchange = () => { const n = Number(count.value); arp.steps = Array.from({ length: n }, (_, i) => arp.steps[i] ?? 1); arp.transpose = n ? Array.from({ length: n }, (_, i) => arp.transpose[i] ?? 0) : []; arpSend(); paintPanel(); };
+  // 每一步：上面一格轻重（点一下：响 → 轻 → 空），下面一格移几个半音（点一下换一个）
+  const cells = (arp.steps || []).map((v, i) => el("div", { class: "step" },
+    el("button", { class: "lv" + (v >= 0.9 ? " full" : v > 0 ? " half" : ""), title: String(v), onclick: () => { arp.steps[i] = v >= 0.9 ? 0.55 : v > 0 ? 0 : 1; arpSend(); paintPanel(); } }, v >= 0.9 ? "●" : v > 0 ? "•" : ""),
+    el("button", { class: "tr", onclick: () => { arp.transpose[i] = SHIFTS[(SHIFTS.indexOf(arp.transpose[i] || 0) + 1) % SHIFTS.length]; arpSend(); paintPanel(); } }, (arp.transpose[i] || 0) > 0 ? "+" + arp.transpose[i] : String(arp.transpose[i] || 0))));
+  const own = cur && cur.arp && typeof cur.arp === "object" ? el("div", { class: "row muted small", style: "margin-top:10px" }, `${t("arpOwn")} ${arpText(cur.arp)}`,
+    cur.kind === "synth" ? el("button", { class: "small", onclick: async () => { try { const body = { spec: cur.spec, play: {}, macros: {}, layers: [], arp: false }; if (!cur.editable) { const name = prompt(t("nameAsk"), cur.item.name + "-mine"); if (!name) return; body.name = name.trim(); } const r = await api("/api/save-play", body); await openOne(r.spec, { ...cur.item, name: r.spec.split("/").pop() }); } catch (e) { say(e.message, "err"); } } }, t("arpDrop")) : null) : null;
+  const keep = cur && cur.kind === "synth" ? (() => { const k = el("input", { type: "checkbox", checked: arpKeep }); k.onchange = () => { arpKeep = k.checked; dirty = dirty || arpKeep; paintHead(); }; return el("label", { class: "muted small", style: "display:block;margin-top:10px" }, k, " ", t("arpKeep")); })() : null;
+  return el("div", { class: "block" + (arp.on ? "" : " dim") }, el("h2", {}, t("arpT")), el("div", { class: "muted small", style: "margin:-6px 0 10px" }, t("arpHint")),
+    el("div", { class: "arprow" }, el("label", {}, on, " ", t("arpOn")), el("label", {}, t("arpMode"), sel("mode", Object.entries(t("modes")).map(([v, label]) => [label, v]))), el("label", {}, t("arpRate"), sel("rate", RATES, true)),
+      el("label", {}, t("arpOct"), sel("octaves", [["1", 1], ["2", 2], ["3", 3], ["4", 4]], true)), el("label", {}, latch, " ", t("arpLatch")), el("label", {}, t("arpSteps"), count)),
+    el("div", { class: "knobs", style: "margin-top:12px" }, knob(t("arpGate"), 0.05, 1, 0.8, arp.gate, (v) => { arp.gate = v; arpSend(); }, { small: true, colour: "var(--warn)" }), knob(t("arpSwing"), 0, 0.5, 0, arp.swing, (v) => { arp.swing = v; arpSend(); }, { small: true, colour: "var(--warn)" }),
+      cells.length ? el("div", { class: "steps" }, cells) : null), own, keep);
 }
 
 // —— 演奏效果器：接在乐器后面，现场用；不属于乐器（记在这个浏览器里，换乐器也留着） ——
@@ -295,7 +331,7 @@ $("language").onclick = () => { lang = lang === "zh" ? "en" : "zh"; try { localS
 // 波表合成器：六个旋钮、宏、各层的音量存进音色（库里的：先另存成自己的一件）。别的乐器没有可存的文件：复制参数到工程里用
 function changes() {
   const play = {}, macros = {}; for (const [k, v] of Object.entries(params)) { if (cur.play.some((p) => p.name === k)) play[k] = v; else if (cur.knobs.some((p) => p.name === k)) macros[k] = v; }
-  return { spec: cur.spec, play, macros, layers: cur.layers.length > 1 ? layerGain.map((g, i) => ({ gain_db: g, send: layerSend[i] })) : [] };
+  return { spec: cur.spec, play, macros, ...(arpKeep ? { arp: { ...arp, on: true } } : {}), layers: cur.layers.length > 1 ? layerGain.map((g, i) => ({ gain_db: g, send: layerSend[i] })) : [] };
 }
 // 复位：拧过的都回到这件乐器本来的样子
 $("reset").onclick = async () => { params = {}; layerGain = cur.layers.map((l) => Number(l.gain_db) || 0); layerSend = cur.layers.map((l) => Number(l.send) || 0); dirty = false; $("mod").value = 0; paintHead(); paintPanel(); await liveSet(); };
@@ -308,6 +344,8 @@ async function save() {
   if (cur.kind !== "synth") return savePreset();
   const body = changes();
   if (!cur.editable) { const name = prompt(t("nameAsk"), cur.item.name.replace(/[^a-z0-9_-]/g, "-") + "-mine"); if (!name) return null; body.name = name.trim(); }
+  // 琶音器存进了音色：演奏用的那个关掉（不然两个一起琶）
+  const kept = !!body.arp; if (kept) { arp.on = false; arpSend(); }
   try { const r = await api("/api/save-play", body); await openOne(r.spec, { name: r.spec.split("/").pop(), zh: cur.zh, owner: "local" }); say(t("saved"), "ok"); if (cat === "mine") loadPage(0); return r.spec; } catch (e) { say(e.message, "err"); return null; }
 }
 $("save").onclick = save;
@@ -359,6 +397,8 @@ $("octDown").onclick = () => { base = Math.max(0, base - 12); paintKb(); }; $("o
 $("bend").oninput = () => post("/api/live/bend", { value: Math.round(Number($("bend").value) * 8191 * 2 / 24) });
 $("bend").onpointerup = $("bend").onchange = () => { $("bend").value = 0; post("/api/live/bend", { value: 0 }); };
 $("mod").oninput = () => post("/api/live/wheel", { value: Number($("mod").value) });
+$("bpm").onchange = () => { try { localStorage.setItem("muser-play-bpm", $("bpm").value); } catch (_) {} if (cur) liveSet().then(arpSend); };
+try { $("bpm").value = localStorage.getItem("muser-play-bpm") || 120; } catch (_) {}
 $("vel").oninput = () => { $("velNow").textContent = Math.round($("vel").value * 100) + "%"; };
 const KEYMAP = { KeyA: 0, KeyW: 1, KeyS: 2, KeyE: 3, KeyD: 4, KeyF: 5, KeyT: 6, KeyG: 7, KeyY: 8, KeyH: 9, KeyU: 10, KeyJ: 11, KeyK: 12, KeyO: 13, KeyL: 14, KeyP: 15, Semicolon: 16, Quote: 17 };
 document.addEventListener("keydown", (e) => {

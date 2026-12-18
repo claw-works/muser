@@ -370,6 +370,9 @@ pub struct SynthPatch {
     /// 每件波表合成器都有这六个，意思都一样；工程里写在 `instrument_params` 里的盖过这里的。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub play: BTreeMap<String, f64>,
+    /// 琶音器 / 音序：按着的键照一个顺序一个个弹出来（见 [`crate::arp::ArpSetup`]）。几层的音色写在最外面。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arp: Option<crate::arp::ArpSetup>,
     /// 这一件（这一层）自己的效果器，一个接一个（和工程里轨道上的 `effects` 一个写法）。
     /// 几层叠起来的音色：每层各有各的，最外面再写一串 `effects` 是几层加在一起以后过的。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -2090,6 +2093,8 @@ pub struct Instrument {
     pub common: Vec<muser_core::EffectSlot>,
     /// 辅助效果器：各层照自己的 `send` 分一路过来，过完加回总的声音里（和公共效果器并排，不串着）。
     pub aux: Vec<muser_core::EffectSlot>,
+    /// 琶音器（开着才有）。
+    pub arp: Option<crate::arp::ArpSetup>,
     /// 整件的音量（已经加在每层的音量里了；从效果器之前分去辅助的那一路不过层的音量，单独乘它）。
     pub level_db: f64,
     pub path: PathBuf,
@@ -2133,7 +2138,11 @@ fn instrument_from(mut doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>
         let loaded = build(doc, path, deps)?;
         let p = &loaded.patch;
         check_effects(&p.effects, &format!("'{origin}': "))?;
+        if let Some(a) = &p.arp {
+            a.check().map_err(|e| format!("'{origin}': {e}"))?;
+        }
         return Ok(Instrument {
+            arp: p.arp.clone().filter(|a| a.on),
             common: Vec::new(),
             aux: Vec::new(),
             level_db: 0.0,
@@ -2225,7 +2234,15 @@ fn instrument_from(mut doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>
         Some(v) => serde_json::from_value(v.clone()).map_err(|e| format!("'{origin}': aux: {e}"))?,
     };
     check_effects(&aux, &format!("'{origin}': aux: "))?;
+    let arp: Option<crate::arp::ArpSetup> = match doc.get("arp") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(serde_json::from_value(v.clone()).map_err(|e| format!("'{origin}': arp: {e}"))?),
+    };
+    if let Some(a) = &arp {
+        a.check().map_err(|e| format!("'{origin}': {e}"))?;
+    }
     Ok(Instrument {
+        arp: arp.filter(|a| a.on),
         common,
         aux,
         level_db: overall,
@@ -2334,6 +2351,9 @@ pub struct Layered {
     /// 管效果器参数的调制：（哪一层的来源, 来源, 哪一串, 第几个, 参数, 多少, 文件里写的值, 最小, 最大）和每个参数上回设成多少。
     fx_mods: Vec<FxMod>,
     dry: bool,
+    /// 音色自己的琶音器和它一小段一小段算的时候用的缓冲。
+    arp: Option<crate::arp::Arp>,
+    piece: AudioBuffer<f32>,
     /// 大旋钮"空间"用的厅（拧起来了才建）和它的那一路。
     hall: Vec<crate::effects::Fx>,
     hall_buf: AudioBuffer<f32>,
@@ -2356,6 +2376,8 @@ impl Layered {
             aux_buf: AudioBuffer::new(2, 1),
             fx_mods: Vec::new(),
             dry: params.dry,
+            arp: inst.arp.clone().map(crate::arp::Arp::new),
+            piece: AudioBuffer::new(2, 64),
             hall: Vec::new(),
             hall_buf: AudioBuffer::new(2, 1),
             spec: None,
@@ -2538,19 +2560,17 @@ impl Playable for Layered {
     }
 
     fn note_on(&mut self, note: NoteRef, velocity: f32, accent: bool) {
-        for i in 0..self.synths.len() {
-            let (lo, hi) = self.inst.layers[i].velocities;
-            if let Some(n) = self.key_in(i, note).filter(|_| (lo..=hi).contains(&f64::from(velocity))) {
-                self.synths[i].note_on(n, velocity, accent);
-            }
+        // 有琶音器：键交给它，它到时候再弹
+        match &mut self.arp {
+            Some(a) => a.note_on(note.key, velocity * if accent { 1.15 } else { 1.0 }),
+            None => self.layers_on(note, velocity, accent),
         }
     }
 
     fn note_off(&mut self, note: NoteRef, velocity: f32) {
-        for i in 0..self.synths.len() {
-            if let Some(n) = self.key_in(i, note) {
-                self.synths[i].note_off(n, velocity);
-            }
+        match &mut self.arp {
+            Some(a) => a.note_off(note.key),
+            None => self.layers_off(note, velocity),
         }
     }
 
@@ -2566,6 +2586,59 @@ impl Playable for Layered {
     }
 
     fn process(&mut self, buffer: &mut AudioBuffer<f32>) {
+        // 有琶音器：64 个样本一小段地算，每段开头把它该弹、该放的音给各层（一毫秒多一格，够准了）
+        if self.arp.is_some() && buffer.num_channels() >= 2 {
+            let (frames, sr) = (buffer.num_frames(), self.spec.map_or(48_000.0, |s| s.sample_rate));
+            let mut at = 0;
+            while at < frames {
+                let n = 64.min(frames - at);
+                let mut events = Vec::new();
+                if let Some(a) = &mut self.arp {
+                    a.advance(n, sr, self.bpm, &mut |e| events.push(e));
+                }
+                for e in events {
+                    match e {
+                        crate::arp::Event::On(k, v) => self.layers_on(NoteRef { channel: 0, key: k, id: None }, v, false),
+                        crate::arp::Event::Off(k) => self.layers_off(NoteRef { channel: 0, key: k, id: None }, 0.0),
+                    }
+                }
+                if self.piece.num_frames() != n {
+                    self.piece = AudioBuffer::new(2, n);
+                }
+                let mut piece = std::mem::replace(&mut self.piece, AudioBuffer::new(2, 1));
+                self.process_whole(&mut piece);
+                for c in 0..2 {
+                    buffer.channel_mut(c)[at..at + n].copy_from_slice(piece.channel(c));
+                }
+                self.piece = piece;
+                at += n;
+            }
+            return;
+        }
+        self.process_whole(buffer);
+    }
+}
+
+impl Layered {
+    fn layers_on(&mut self, note: NoteRef, velocity: f32, accent: bool) {
+        for i in 0..self.synths.len() {
+            let (lo, hi) = self.inst.layers[i].velocities;
+            if let Some(n) = self.key_in(i, note).filter(|_| (lo..=hi).contains(&f64::from(velocity))) {
+                self.synths[i].note_on(n, velocity, accent);
+            }
+        }
+    }
+
+    fn layers_off(&mut self, note: NoteRef, velocity: f32) {
+        for i in 0..self.synths.len() {
+            if let Some(n) = self.key_in(i, note) {
+                self.synths[i].note_off(n, velocity);
+            }
+        }
+    }
+
+    /// 一块声音：各层、效果器、"空间"。
+    fn process_whole(&mut self, buffer: &mut AudioBuffer<f32>) {
         if !self.fx_mods.is_empty() {
             self.move_effects();
         }
@@ -2738,6 +2811,40 @@ mod tests {
     }
 
     /// 几层叠成一件：各层按自己的音区、移调响；宏按名字跨层共用；`2.` 只管第二层。
+    /// 音色自己的琶音器：按着一个和弦，出来的是一个一个的音（响度一起一落）；没有琶音器是一片不断的声音。
+    #[test]
+    fn an_instrument_with_an_arp_plays_the_chord_note_by_note() {
+        let text = |arp: &str| {
+            format!(
+                r#"{{ "format": "muser-yinse-synth", "name": "a", "tables": {{ "a": "saw" }}, "osc": [ {{ "table": "a", "level": 0.8 }} ],
+            "env": {{ "amp": {{ "attack": 0.001, "decay": 0.05, "sustain": 0.6, "release": 0.01 }} }}{arp} }}"#
+            )
+        };
+        let run = |arp: &str| -> Vec<f64> {
+            let inst: &'static Instrument = Box::leak(Box::new(parse(&text(arp), Path::new("/tmp/a.yinse.json")).unwrap()));
+            let mut w = Layered::new(inst, Params::of(inst));
+            w.prepare(&ProcessSpec { sample_rate: 48_000.0, max_block_size: 480, num_channels: 2 });
+            w.set_tempo(120.0);
+            for k in [60, 64, 67] {
+                w.note_on(NoteRef { channel: 0, key: k, id: None }, 0.8, false);
+            }
+            // 每 10 毫秒的响度
+            (0..100)
+                .map(|_| {
+                    let mut buf = AudioBuffer::<f32>::new(2, 480);
+                    w.process(&mut buf);
+                    (buf.channel(0).iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / 480.0).sqrt()
+                })
+                .collect()
+        };
+        let (plain, arped) = (run(""), run(r#", "arp": { "mode": "up", "rate": 0.25, "gate": 0.4 }"#));
+        let dips = |e: &[f64]| e[5..].windows(2).filter(|w| w[0] > 0.02 && w[1] < 0.005).count();
+        assert_eq!(dips(&plain), 0, "held chord: no gaps");
+        // 一秒里八个十六分音符，每个后面有一段空的
+        assert!((6..=9).contains(&dips(&arped)), "the arp leaves a gap after every note: {}", dips(&arped));
+        assert!(parse(&text(r#", "arp": { "mode": "sideways" }"#), Path::new("/tmp/a.yinse.json")).err().unwrap_or_default().contains("arp.mode"));
+    }
+
     /// 六个大旋钮：哪件音色上都是一个意思。
     #[test]
     fn the_six_play_knobs() {

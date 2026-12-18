@@ -14,7 +14,6 @@ and you install what the project needs. Files are small JSON tables (no audio), 
 | A pedal (the sweep of a wah) | `{ "type": "wah", "model": "yinse:pedal/<owner>/<name>" }` | a `wah` effect |
 | A spring reverb tank | `{ "type": "spring_reverb", "model": "yinse:pedal/<owner>/<name>" }` | a `spring_reverb` effect |
 | A rotary speaker | `{ "type": "rotary", "model": "yinse:pedal/<owner>/<name>" }` | a `rotary` effect |
-| A fuzz / distortion pedal (its clipping stages, bias, filters) | `{ "type": "distortion", "model": "yinse:pedal/<owner>/<name>", "drive_db": 36 }` (`mode` is then not used) | a `distortion` effect |
 
 ## Find, install, use
 

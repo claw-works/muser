@@ -38,6 +38,8 @@ enum Cmd {
     Effects(Vec<muser_core::EffectSlot>, mpsc::Sender<Result<(), String>>),
     /// 第几个效果器的一个参数。
     EffectParam(usize, String, f64),
+    /// 演奏用的琶音器（哪件乐器都行；不属于乐器）：开、换设置、关（None）；后面是速度。
+    Arp(Option<crate::arp::ArpSetup>, f64),
     AllOff,
 }
 
@@ -162,6 +164,14 @@ impl Keys {
         rx.recv_timeout(Duration::from_secs(20)).map_err(|_| "the effects took too long to build".to_string())?
     }
 
+    /// 演奏用的琶音器：按着的键照它的顺序一个个弹出来，跟着 `tempo` 走。`None` 关掉。
+    pub fn set_arp(&self, arp: Option<crate::arp::ArpSetup>, tempo: f64) -> Result<(), String> {
+        if let Some(a) = &arp {
+            a.check()?;
+        }
+        self.cmd.send(Cmd::Arp(arp, tempo)).map_err(|_| "the instrument thread has stopped".to_string())
+    }
+
     /// 拧第 `index` 个效果器的一个参数（不重建）。
     pub fn set_effect_param(&self, index: usize, name: &str, value: f64) {
         let _ = self.cmd.send(Cmd::EffectParam(index, name.to_string(), value));
@@ -211,6 +221,8 @@ struct Engine {
     /// 延音踏板踩着没有；踩着的时候松开了、还没放的键。
     pedal: bool,
     waiting: Vec<u8>,
+    /// 演奏用的琶音器（开着的时候按键都交给它）。
+    arp: Option<crate::arp::Arp>,
 }
 
 impl Engine {
@@ -228,6 +240,7 @@ impl Engine {
             tempo: 120.0,
             pedal: false,
             waiting: Vec::new(),
+            arp: None,
         }
     }
 
@@ -252,14 +265,69 @@ impl Engine {
                 self.tempo = tempo;
                 inst.bend(None, self.bend);
                 inst.control(1, self.wheel);
-                for (k, v) in &self.held {
-                    inst.note_on(Self::note(*k), *v, false);
+                // 按着的键在新乐器上接着响（琶音器开着的时候它自己会接着弹）
+                if self.arp.is_none() {
+                    for (k, v) in &self.held {
+                        inst.note_on(Self::note(*k), *v, false);
+                    }
                 }
                 if let Some(mut old) = self.now.replace(inst) {
                     for (k, _) in &self.held {
                         old.note_off(Self::note(*k), 0.0);
                     }
                     self.old = Some((old, (FADE * self.sr) as usize));
+                }
+            }
+            Cmd::Arp(setup, tempo) => {
+                if tempo > 0.0 {
+                    self.tempo = tempo;
+                }
+                // 旧的停掉（它弹着的音放掉）；按着的键：有新的琶音器交给它，没有就照常响起来
+                if let Some(mut old) = self.arp.take() {
+                    let mut off = Vec::new();
+                    old.stop(&mut |e| off.push(e));
+                    if let Some(i) = &mut self.now {
+                        for e in off {
+                            if let crate::arp::Event::Off(k) = e {
+                                i.note_off(Self::note(k), 0.0);
+                            }
+                        }
+                    }
+                } else if setup.is_some() {
+                    if let Some(i) = &mut self.now {
+                        for (k, _) in &self.held {
+                            i.note_off(Self::note(*k), 0.0);
+                        }
+                    }
+                }
+                match setup.filter(|a| a.on) {
+                    Some(a) => {
+                        let mut arp = crate::arp::Arp::new(a);
+                        for (k, v) in &self.held {
+                            arp.note_on(*k, *v);
+                        }
+                        self.arp = Some(arp);
+                    }
+                    None => {
+                        if let Some(i) = &mut self.now {
+                            for (k, v) in &self.held {
+                                i.note_on(Self::note(*k), *v, false);
+                            }
+                        }
+                    }
+                }
+            }
+            Cmd::On(key, velocity) if self.arp.is_some() => {
+                self.held.retain(|h| h.0 != key);
+                self.held.push((key, velocity));
+                if let Some(a) = &mut self.arp {
+                    a.note_on(key, velocity);
+                }
+            }
+            Cmd::Off(key) if self.arp.is_some() => {
+                self.held.retain(|h| h.0 != key);
+                if let Some(a) = &mut self.arp {
+                    a.note_off(key);
                 }
             }
             Cmd::On(key, velocity) => {
@@ -346,6 +414,19 @@ impl Engine {
 
     /// 算一块，写进 `out`；返回这一块的峰值。
     fn block(&mut self, out: &mut [[f32; 2]; BLOCK]) -> f32 {
+        // 琶音器：这一块里该弹、该放的音
+        if let Some(a) = &mut self.arp {
+            let mut events = Vec::new();
+            a.advance(BLOCK, self.sr, self.tempo, &mut |e| events.push(e));
+            if let Some(i) = &mut self.now {
+                for e in events {
+                    match e {
+                        crate::arp::Event::On(k, v) => i.note_on(Self::note(k), v, false),
+                        crate::arp::Event::Off(k) => i.note_off(Self::note(k), 0.0),
+                    }
+                }
+            }
+        }
         self.buf.clear();
         if let Some(i) = &mut self.now {
             i.process(&mut self.buf);
@@ -452,6 +533,28 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         e.handle(Cmd::Instrument("no-such-instrument".into(), InstrumentParams::new(), 120.0, tx));
         assert!(rx.recv().unwrap().is_err() && e.now.is_some());
+        // 演奏用的琶音器：按着一个和弦，一秒里响度起落好几回；关掉又是一片
+        e.handle(Cmd::Arp(Some(crate::arp::ArpSetup { gate: 0.3, ..Default::default() }), 120.0));
+        for k in [60, 64, 67] {
+            e.handle(Cmd::On(k, 0.8));
+        }
+        let arped = run(&mut e, 750);
+        // 数响度从"响"掉到"轻"了几回
+        let (mut gaps, mut loud, top) = (0, false, arped.iter().fold(0f32, |m, p| m.max(*p)));
+        for p in &arped {
+            if *p > 0.5 * top {
+                loud = true;
+            } else if loud && *p < 0.15 * top {
+                (gaps, loud) = (gaps + 1, false);
+            }
+        }
+        assert!(gaps >= 5, "the arp leaves gaps between its notes: {gaps}");
+        e.handle(Cmd::Arp(None, 120.0));
+        assert!(run(&mut e, 300)[100..].iter().all(|p| *p > 0.01), "without it the held chord sounds on");
+        for k in [60, 64, 67] {
+            e.handle(Cmd::Off(k));
+        }
+        run(&mut e, 1500);
         // 延音踏板：踩着的时候松开键还响，抬起来才收
         e.handle(Cmd::Pedal(true));
         e.handle(Cmd::On(60, 0.8));

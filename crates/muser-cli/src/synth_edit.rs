@@ -374,7 +374,8 @@ fn info(state: &State, spec: &str) -> Result<Value, String> {
                 .collect();
             return Ok(
                 json!({ "spec": spec, "kind": "synth", "editable": cur["editable"], "zh": cur["zh"], "description": cur["description"], "range": cur["range"], "summary": cur["summary"],
-                "play": play, "knobs": macros, "layers": layers, "use": cur["kind"], "has_aux": cur["aux"].as_array().is_some_and(|a| !a.is_empty()),
+                "play": play, "knobs": macros, "layers": layers, "use": cur["kind"],
+                "arp": if stack.len() > 1 { cur["arp"].clone() } else { stack[0]["patch"]["arp"].clone() }, "has_aux": cur["aux"].as_array().is_some_and(|a| !a.is_empty()),
                 "mono": stack[0]["patch"]["voice"]["mono"] }),
             );
         }
@@ -538,6 +539,15 @@ fn save_play(state: &State, body: &Value) -> Result<Value, String> {
             }
         }
     }
+    // 琶音器：给了就存进音色（做成"音序"音色）；给 false 就拿掉
+    if body["arp"].is_object() || body["arp"] == false {
+        let arp = if body["arp"].is_object() { body["arp"].clone() } else { Value::Null };
+        if cur["stack"].as_array().map_or(0, Vec::len) > 1 {
+            cur["arp"] = arp;
+        } else {
+            cur["stack"][0]["patch"]["arp"] = arp;
+        }
+    }
     for (i, l) in body["layers"].as_array().into_iter().flatten().enumerate() {
         if let Some(to) = cur["stack"].get_mut(i) {
             for k in ["gain_db", "send"] {
@@ -596,6 +606,7 @@ fn open_at(state: &State, spec: &str, rel: &str) -> Result<Value, String> {
     let aux = if own["layers"].is_array() && own["aux"].is_array() { own["aux"].clone() } else { json!([]) };
     Ok(json!({ "spec": spec, "path": path.display().to_string(), "editable": mine(state, &path),
         "base": own["base"], "zh": own["zh"], "description": own["description"], "stack": stack, "common": common, "aux": aux, "kind": inst.kind,
+        "arp": if own["layers"].is_array() { own["arp"].clone() } else { Value::Null },
         "level_db": if own["layers"].is_array() { own["level_db"].as_f64().unwrap_or(0.0) } else { 0.0 },
         "range": inst.range, "summary": inst.summary() }))
 }
@@ -726,7 +737,7 @@ fn stack_doc(body: &Value, name: &str, layer: impl Fn(usize, &Value, Option<&str
         let mut doc = layer(i, &l["patch"], l["base"].as_str())?;
         let o = doc.as_object_mut().ok_or("a layer must be an object")?;
         // 层里不写这些：名字是整件的，说明、音域也是
-        for k in ["format", "name", "zh", "description", "source", "license", "range", "version", "kind"] {
+        for k in ["format", "name", "zh", "description", "source", "license", "range", "version", "kind", "arp"] {
             o.remove(k);
         }
         if l["gain_db"].as_f64().is_some_and(|g| g != 0.0) {
@@ -758,6 +769,9 @@ fn stack_doc(body: &Value, name: &str, layer: impl Fn(usize, &Value, Option<&str
     }
     if body["kind"].as_str().is_some_and(|k| !k.is_empty()) {
         doc["kind"] = body["kind"].clone();
+    }
+    if body["arp"].is_object() {
+        doc["arp"] = body["arp"].clone();
     }
     if body["aux"].as_array().is_some_and(|e| !e.is_empty()) {
         doc["aux"] = body["aux"].clone();
@@ -817,6 +831,12 @@ fn live(state: &State, what: &str, body: &Value) -> Result<Value, String> {
                 }
                 "param" => keys.set_param(body["name"].as_str().unwrap_or(""), body["value"].as_f64().unwrap_or(0.0)),
                 "pedal" => keys.pedal(body["down"].as_bool().unwrap_or(false)),
+                // 演奏用的琶音器（不属于乐器）：给一份设置就开，null 就关
+                "arp" => {
+                    let setup: Option<muser_engine::arp::ArpSetup> =
+                        if body["arp"].is_object() { Some(serde_json::from_value(body["arp"].clone()).map_err(|e| format!("arp: {e}"))?) } else { None };
+                    keys.set_arp(setup, body["tempo"].as_f64().unwrap_or(120.0).clamp(30.0, 300.0))?;
+                }
                 // 演奏用的效果器（不属于乐器）：整串换，或者拧其中一个的一个参数
                 "effects" => {
                     let list: Vec<muser_core::EffectSlot> = serde_json::from_value(body["effects"].clone()).map_err(|e| format!("effects: {e}"))?;

@@ -173,6 +173,7 @@ pub fn trace(msg: impl FnOnce() -> String) {
 
 mod accordion;
 pub mod amp;
+pub mod arp;
 mod chinese;
 pub mod drum_machine;
 mod electric;
