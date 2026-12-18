@@ -12,7 +12,12 @@ In progress. A synthesizer of muser's own - wavetable instruments, racks, drum m
 - **A wavetable synthesizer.** Two oscillators reading wavetables (position, unison up to 16 voices, six warp modes, FM, AM, ring modulation and sync between the two), sub, noise, filter, three envelopes, four LFOs (named shapes or drawn, in Hz or beats), a modulation matrix, four named macros, mono / legato / glide; up to four layers in one instrument. An instrument is a small JSON file; one based on another (`"base"`) holds only what differs. Wavetables are files of their own (`yinse:wavetable/<owner>/<name>`) and can be swapped in a project (`"table1"`).
 - **`muser yinse check`** holds a note and reports in words what the sound does, macro by macro - for agents designing sounds without hearing them.
 - **`muser yinse wavetable make`** builds tables from words (harmonics, formulas, two tables combined) or from recordings of held notes (`--from-recording`: a table of your own vowels).
-- **In the library:** fifteen instruments (supersaw, reese, wobble and growl basses, pluck, pad, sync lead, FM and ring bells, three 808 basses …), seven tables written for muser and the 4358 single-cycle waves of AKWF (CC0) as 65 tables sorted from dull to bright.
+- **An oscillator can play your own sound** instead of a built-in table: a recording played as audio (a stretch framed on the waveform; as recorded with a blended loop, back and forth, or in grains where time and pitch come apart - `speed` 0 freezes one moment into an endless tone), or taken apart into harmonics and rebuilt as a wavetable (perfectly steady, nothing loops). The file stays next to your instrument on this machine.
+- **Layers, effects and sends inside one instrument.** Up to four layers; each layer → its own `effects` → its level → all added → `effects` common to all; beside that an `aux` chain fed by every layer's `send` (before or after its effects). The same shape as the big "power synths": oscillator (sample or synth) → layer → part.
+- **Six knobs on every wavetable instrument,** meaning the same on each, 0 = as designed: `bright`, `attack`, `release`, `motion`, `width` (-1 … 1) and `space` (0 … 1). In `instrument_params` (automation too) or kept in the file as `"play"`. Measured on every instrument of the library and tuned so that none of them goes silent or clips at an extreme.
+- **`muser yinse new / show / set`** make, describe and change an instrument without writing its file - for agents: `new night --kind pad bright=-0.3 space=0.4` (pad, pluck, keys, bass, lead, bell, or `--from` another instrument), `show` in a few lines, `set night attack=-0.4 'effects+=phaser(rate_hz=0.2)' layers+=cloudbeer/fm-bell layer2.send=0.5`; every change is measured and answered in words (`loudness -24.8 → -26.1 LUFS · brightness 1183 → 615 Hz …`), a mistyped name is refused with the names that exist.
+- Velocity counts for more by default (`"velocity": 0.8`: velocity 0.3 is 10 dB softer than 0.8); notes that follow each other no longer click; an instrument has a `kind` (pad, keys, bass, lead, pluck, bell, fx) to be found by.
+- **In the library:** nineteen instruments (supersaw, reese, wobble and growl basses, pluck, pad, sync lead, FM and ring bells, three 808 basses, and four that use layers, effects and sends: aurora pad, tape keys, dub pluck, glass choir), seven tables written for muser and the 4358 single-cycle waves of AKWF (CC0) as 65 tables sorted from dull to bright.
 
 ### Racks (`yinse:rack/…`)
 
@@ -24,21 +29,26 @@ In progress. A synthesizer of muser's own - wavetable instruments, racks, drum m
 - **`grid` rolls:** `[xx]`, `[xxx]`, `[3579]` put several hits into one step.
 - **`muser yinse slice`** cuts a recording at its hits and makes an instrument with a slice on every key (`yinse:slice/…`): rearrange the notes to chop it; `stretch` fits slices to the tempo without changing pitch.
 
-### The Synth page and playing live
+### MUSER Instrument (the playing desk), the Synth page and playing live
 
-- **A page for sound design** (`muser yinse edit`, the Synth tab of `muser studio`): instruments and racks as racks of units with knobs, a drawer for details, a back side with cables.
-- **Played live:** computer keyboard, on-screen keys or a MIDI keyboard through this machine's sound card, following every change. In the engine this is `keys`: one instrument on the sound card, notes at any time.
+- **A page that looks like an instrument** (`muser yinse edit`, the Synth tab of `muser studio`): choose a sound, turn the six big knobs and the instrument's own, pull a layer's level and send, play. Any muser instrument can be loaded - synths, racks, drum machines, the sampled and modelled ones, the built-in ones. Sounds are listed a group at a time, a page at a time (nothing is kept in the page, so a library of thousands costs nothing); synths are also grouped by kind; a folder on disk can be added as a library or one instrument opened from it.
+- **What you turn can be kept.** On a synth: saved into it (a library sound is first saved as your own). On any other instrument: "save as a new instrument" makes a preset (`yinse:preset/local/<name>`: that instrument with these parameters), and "reset" puts everything back. "Copy for a project" gives the track's `instrument`, `instrument_params` and `effects`.
+- **Performance effects:** a chain after the instrument for playing live. It is not part of the instrument and stays when the instrument changes; in a project these are the track's effects.
+- **Advanced** opens the Synth page for sound design: instruments and racks as racks of units with knobs, a drawer for details, a back side with cables; layers A-D with their strips; effects, common effects and aux effects; the oscillator's source (built-in tables or your sound).
+- **Played live:** computer keyboard (space is the sustain pedal), on-screen keys with bend and modulation wheels, or a MIDI keyboard (shown when one is plugged in; velocity, bend, wheel, pedal) through this machine's sound card, with a level display. In the engine this is `keys`: one instrument on the sound card, notes at any time.
 
 ### Libraries and projects
 
 - **Where libraries are found:** every kind has its variable with several folders, and falls back to `$MUSER_HOME/<kind>`; `muser sounds paths` shows them. A `yinse/` folder next to a project is searched first.
 - **`muser export-project`** copies a project with every yinse sound it uses into one folder.
+- Folders added on the instrument page are remembered in `$MUSER_HOME/libraries.json` and searched like the others.
 - `muser yinse install` brings what a synth or rack needs; sounds in other people's repositories can be registered in the library.
 
 ### Upgrading
 
 - This machine's yinse library moved from `~/.config/muser/yinse` to `$MUSER_HOME/yinse` (`~/.local/share/muser/yinse`). The old folder is still searched; nothing has to be moved.
 - Unison voices of wavetable instruments are evenly spaced by default (`"jitter": 0`).
+- A macro of a wavetable instrument cannot be called `bright`, `attack`, `release`, `motion`, `width` or `space` (those are the six knobs). In the library `supersaw`'s `bright` is now `open`, `evolving-pad`'s `motion` is `travel`, `pwm-keys`' `width` is `squeeze`.
 
 ## v0.9.0
 
