@@ -5,7 +5,7 @@ Write the next version's section here before tagging; the heading must be `## vX
 
 ## v0.10.0
 
-In progress. A synthesizer of muser's own - wavetable instruments, racks, drum machines, slices - whose sounds are small files in the yinse library, and the tools to make them without ears.
+A synthesizer of muser's own - wavetable instruments, racks, drum machines, slices - whose sounds are small files in the yinse library; a page that looks like an instrument to choose and play them; and the tools for agents to make them without ears.
 
 ### Wavetable instruments (`yinse:synth/…`)
 
@@ -27,8 +27,9 @@ In progress. A synthesizer of muser's own - wavetable instruments, racks, drum m
 
 ### Drum machines, 808s, slices
 
-- **Drum machines as synthesis recipes (`yinse:drum/…`).** Every piece is a few decaying tones, pulse oscillators through filters (the metal of hats and cymbals, with jitter and hiss) and filtered noise; `<piece>.tune`, `.decay`, `.level_db` per piece. `606` and `808` are in the library, measured against recordings of the machines.
+- **Drum machines as synthesis recipes (`yinse:drum/…`).** Every piece is a few decaying tones, pulse oscillators through filters (the metal of hats and cymbals, with jitter and hiss) and filtered noise; `<piece>.tune`, `.decay`, `.level_db`, `.tone` (the filters of the noise and the metal, pitch untouched) and `.snap` (how much noise) per piece; a piece may borrow a hit from another instrument. `606`, `808` and `909` are in the library, measured against recordings of the machines.
 - **`grid` rolls:** `[xx]`, `[xxx]`, `[3579]` put several hits into one step.
+- **Rapping: a clip's `"rap"`.** The words in their rhythm (`"半夜 三点 屏幕 还亮 0 我在 写歌 0"`: a word takes half a beat, its characters share it, `-` holds, `0` rests) on a vocal track; every syllable's pitch follows its Mandarin tone around a speaking pitch instead of a melody, with the tone changes of speech and a phrase that sinks. `muser rap "<text>"` shows the readings, tones and beats; other readings are written `重(chong2)`. Three ways of saying it (`style`): `talk` (the default), `chant` (one pitch throughout), `wide` (the tones twice as far apart). Tones from Unihan.
 - **`muser yinse slice`** cuts a recording at its hits and makes an instrument with a slice on every key (`yinse:slice/…`): rearrange the notes to chop it; `stretch` fits slices to the tempo without changing pitch.
 
 ### MUSER Instrument (the playing desk), the Synth page and playing live
@@ -39,14 +40,14 @@ In progress. A synthesizer of muser's own - wavetable instruments, racks, drum m
 - **Slices can be recut on the page:** the recording with a line where every slice begins - drag a line, double-click to add or remove one, click between lines to hear the slice.
 - **Performance effects:** a chain after the instrument for playing live. It is not part of the instrument and stays when the instrument changes; in a project these are the track's effects.
 - **Advanced** opens the Synth page for sound design: instruments and racks as racks of units with knobs, a drawer for details, a back side with cables; layers A-D with their strips; effects, common effects and aux effects; the oscillator's source (built-in tables or your sound).
-- **Played live:** computer keyboard (space is the sustain pedal), on-screen keys with bend and modulation wheels, or a MIDI keyboard (shown when one is plugged in; velocity, bend, wheel, pedal) through this machine's sound card, with a level display. In the engine this is `keys`: one instrument on the sound card, notes at any time.
+- **Played live:** computer keyboard (space is the sustain pedal), 88 on-screen keys with bend and modulation wheels, or a MIDI keyboard (shown when one is plugged in; velocity, bend, wheel, pedal) through this machine's sound card, with a level display. In the engine this is `keys`: one instrument on the sound card, notes at any time.
 
 ### Libraries and projects
 
 - **Where libraries are found:** every kind has its variable with several folders, and falls back to `$MUSER_HOME/<kind>`; `muser sounds paths` shows them. A `yinse/` folder next to a project is searched first.
 - **`muser export-project`** copies a project with every yinse sound it uses into one folder.
 - Folders added on the instrument page are remembered in `$MUSER_HOME/libraries.json` and searched like the others.
-- `muser yinse install` brings what a synth or rack needs; sounds in other people's repositories can be registered in the library.
+- `muser yinse install` brings what a synth, a rack or a drum machine needs (wavetables, the instruments it is built on, a kit a drum machine borrows from); sounds in other people's repositories can be registered in the library. On a machine without any synth sounds the instrument page offers to install the official ones in one click.
 
 ### Effects
 
@@ -59,8 +60,7 @@ In progress. A synthesizer of muser's own - wavetable instruments, racks, drum m
 ### Upgrading
 
 - This machine's yinse library moved from `~/.config/muser/yinse` to `$MUSER_HOME/yinse` (`~/.local/share/muser/yinse`). The old folder is still searched; nothing has to be moved.
-- Unison voices of wavetable instruments are evenly spaced by default (`"jitter": 0`).
-- A macro of a wavetable instrument cannot be called `bright`, `attack`, `release`, `motion`, `width` or `space` (those are the six knobs). In the library `supersaw`'s `bright` is now `open`, `evolving-pad`'s `motion` is `travel`, `pwm-keys`' `width` is `squeeze`.
+- New on this machine: `muser yinse install synth/cloudbeer/<name>` (or the button on the instrument page) fetches the synth sounds of the library; the library itself is [muser-yinse](https://github.com/claw-works/muser-yinse).
 
 ## v0.9.0
 

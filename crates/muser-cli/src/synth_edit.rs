@@ -317,7 +317,18 @@ fn browse(state: &State, cat: &str, q: &str, kind: &str, offset: usize, limit: u
         .into_iter()
         .skip(offset)
         .take(limit)
-        .map(|(spec, name, owner, zh, description, _)| {
+        .map(|(spec, name, owner, mut zh, mut description, _)| {
+            // 没有清单的库（本机的）：这一页上的几件，中文名和说明到它自己的文件里看
+            if zh.is_empty() && description.is_empty() {
+                if let Some(doc) = spec
+                    .strip_prefix("yinse:")
+                    .and_then(|r| std::fs::read_to_string(modal::resolve(r)).ok())
+                    .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                {
+                    zh = doc["zh"].as_str().unwrap_or("").to_string();
+                    description = doc["description"].as_str().unwrap_or("").to_string();
+                }
+            }
             let short: String = description.chars().take(140).collect();
             json!({ "spec": spec, "name": name, "owner": owner, "zh": zh, "description": short })
         })
@@ -1229,6 +1240,13 @@ fn handle(mut req: tiny_http::Request, port: u16, state: &State) {
         (Method::Get, "/api/info") => answer(req, info(state, q.get("spec").map_or("", String::as_str))),
         (Method::Post, "/api/source") => answer(req, source(body["path"].as_str().unwrap_or(""))),
         (Method::Post, "/api/pick") => answer(req, pick_folder()),
+        // 这台机器上还没有合成器的音色：把官方库里的波表合成器、机架、鼓机装下来（要联网）
+        (Method::Post, "/api/starter") => answer(
+            req,
+            crate::synth_install::starter(crate::DEFAULT_YINSE_REPO)
+                .map(|(n, failed)| json!({ "installed": n, "failed": failed }))
+                .map_err(|e| format!("{e:#}")),
+        ),
         (Method::Post, "/api/source-remove") => {
             answer(req, muser_engine::profile::remove_library("yinse", Path::new(body["path"].as_str().unwrap_or(""))).map(|()| json!({})))
         }

@@ -141,6 +141,18 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Rap: show what a clip's "rap" text expands to - every syllable with its reading and tone, where it falls and how long it is, and how many
+    /// beats the text takes. Words separated by spaces take half a beat each and their characters share it; - holds, 0 rests, | is a bar line for the
+    /// eye, / or a new line ends a phrase, ^ accents the syllable before it, 重(chong2) gives a reading. Characters with several readings are marked: check them.
+    Rap {
+        /// The text, e.g. "今天 的 风 有点 大 0 | 吹得 我 头发 乱了 - 0 0".
+        text: String,
+        /// Beats per word.
+        #[arg(long, default_value_t = 0.5)]
+        unit: f64,
+        #[arg(long)]
+        json: bool,
+    },
     /// Luogu (锣鼓经, the spoken notation of Peking-opera percussion): list the syllables and named patterns, or show what a text expands to and how many beats it takes.
     Luogu {
         /// A luogu text, e.g. "大 台 | 仓 才 | 仓 才台 | 仓 -" or "@急急风*8"; default: list syllables and patterns.
@@ -971,6 +983,7 @@ fn run() -> Result<()> {
         Command::Instruments { name, family, json } => cmd_instruments(name.as_deref(), family.as_deref(), json),
         Command::Effects { name, json } => cmd_effects(name.as_deref(), json),
         Command::Luogu { text, unit } => cmd_luogu(text.as_deref(), unit).map_err(anyhow::Error::msg),
+        Command::Rap { text, unit, json } => cmd_rap(&text, unit, json).map_err(anyhow::Error::msg),
         Command::New { output } => cmd_new(output.as_deref()),
         Command::SelfUpdate { check, version } => self_update::run(check, version),
         Command::Migrate { projects, from, write } => cmd_migrate(&projects, &from, write),
@@ -1357,6 +1370,56 @@ fn cmd_instruments(name: Option<&str>, family: Option<&str>, json: bool) -> Resu
         "\n{} in total, level-calibrated: at gain_db 0 they are roughly equally loud (reference phrase about -20 LUFS). You can also load an SFZ sound library with sfz:/path/to.sfz, or a third-party VSTi with plugin:/path/to.vst3 (not calibrated; `muser sounds describe` tells how much louder/quieter than the built-in instruments it is).\n`muser instruments <name>` shows details and adjustable parameters.",
         list.len()
     );
+    Ok(())
+}
+
+/// `muser rap`：一段说唱的词展开成什么——每个字的读音、声调、落在哪儿，多音字标出来。
+fn cmd_rap(text: &str, unit: f64, json: bool) -> Result<(), String> {
+    use muser_core::rap::Rap;
+    let text = std::fs::read_to_string(text).unwrap_or_else(|_| text.to_string());
+    let rap = Rap::Full { text, unit: Some(unit), pitch: None, range: None, fall: None, velocity: None, tones: None, style: None };
+    let syl = rap.syllables()?;
+    let beats = rap.beats()?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "beats": beats, "syllables": syl })).map_err(|e| e.to_string())?);
+        return Ok(());
+    }
+    println!(
+        "{} syllables in {beats} beats ({} bars of 4/4), {} phrase(s)",
+        syl.len(),
+        (beats / 4.0 * 100.0).round() / 100.0,
+        syl.last().map_or(0, |s| s.line + 1)
+    );
+    let mut line = usize::MAX;
+    let mut check = Vec::new();
+    for s in &syl {
+        if s.line != line {
+            line = s.line;
+            print!("\n  ");
+        }
+        // 字 读音+声调 @第几拍（拖长的写出几拍）
+        let tone = if s.tone == 0 { String::new() } else { s.tone.to_string() };
+        let held = if s.length > unit + 1e-9 { format!("~{}", (s.length * 1000.0).round() / 1000.0) } else { String::new() };
+        print!("{}{}[{}{tone}@{}{held}] ", s.text, if s.accent { "^" } else { "" }, s.lyric, (s.start * 1000.0).round() / 1000.0);
+        // "一""不"的几个调是变调，已经照后面的字换好了，不用人核对
+        if s.others.len() > 1 && !matches!(s.text.as_str(), "一" | "不") {
+            check.push(format!(
+                "{} is read {}{} here (also: {})",
+                s.text,
+                s.lyric,
+                s.tone,
+                s.others.iter().filter(|o| **o != format!("{}{}", s.lyric, s.tone)).cloned().collect::<Vec<_>>().join(", ")
+            ));
+        }
+    }
+    println!();
+    if !check.is_empty() {
+        check.dedup();
+        println!("\ncharacters with more than one reading - if the other is meant write it after the character, e.g. 重(chong2):");
+        for c in check {
+            println!("  {c}");
+        }
+    }
     Ok(())
 }
 

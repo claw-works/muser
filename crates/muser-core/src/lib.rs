@@ -21,6 +21,7 @@ pub mod effect;
 pub mod grid;
 pub mod humanize;
 pub mod luogu;
+pub mod rap;
 pub mod routing;
 pub mod tempo;
 pub mod time;
@@ -382,6 +383,7 @@ impl Project {
                             || clip.abc.is_some()
                             || clip.grid.is_some()
                             || clip.luogu.is_some()
+                            || clip.rap.is_some()
                             || clip.follow.is_some()
                             || clip.drummer.is_some()
                             || !clip.pedal.is_empty()
@@ -761,6 +763,9 @@ pub struct Clip {
     /// 锣鼓经：京剧锣鼓的口念谱（`"大 台 | 仓 才 | 仓 才台 | 仓 -"`），展开成锣鼓套件上的音符。见 [`luogu`]。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub luogu: Option<luogu::Luogu>,
+    /// 说唱：词照节奏写（`"今天 的 风 有点 大 0 | 吹得 我 头发 乱了 - 0 0"`），每个字的音高照它的声调走，展开成带歌词的音符。见 [`rap`]。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rap: Option<rap::Rap>,
     /// 跟腔：这个 clip 的音符跟着另一条轨此刻的音生成（胡琴跟唱）。由引擎展开。见 [`Follow`]。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow: Option<Follow>,
@@ -790,6 +795,7 @@ impl Clip {
             abc: None,
             grid: None,
             luogu: None,
+            rap: None,
             follow: None,
             drummer: None,
             from: None,
@@ -808,7 +814,7 @@ impl Clip {
 
     /// 同 [`Clip::all_notes`]，`seconds_per_beat` 是这个 clip 所在处一拍多少秒。
     pub fn all_notes_at(&self, seconds_per_beat: f64) -> Result<std::borrow::Cow<'_, [Note]>, String> {
-        if self.abc.is_none() && self.grid.is_none() && self.luogu.is_none() {
+        if self.abc.is_none() && self.grid.is_none() && self.luogu.is_none() && self.rap.is_none() {
             return Ok(std::borrow::Cow::Borrowed(&self.notes));
         }
         let mut all = self.notes.clone();
@@ -820,6 +826,9 @@ impl Clip {
         }
         if let Some(l) = &self.luogu {
             all.extend(l.expand(self.length.0, seconds_per_beat).map_err(|e| format!("luogu: {e}"))?);
+        }
+        if let Some(r) = &self.rap {
+            all.extend(r.expand(self.length.0, seconds_per_beat)?);
         }
         Ok(std::borrow::Cow::Owned(all))
     }

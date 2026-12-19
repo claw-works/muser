@@ -67,6 +67,7 @@
   .rack.back { padding-bottom: 90px; }
   .back .unit { background: repeating-linear-gradient(180deg, #14161d 0, #14161d 3px, #171a22 3px, #171a22 6px); }
   .jacks { display: flex; justify-content: space-between; gap: 18px; padding: 4px 0 2px 30px; } .jacks > div { display: flex; gap: 12px; flex-wrap: wrap; }
+  .rack.back, .jack { user-select: none; -webkit-user-select: none; }
   .jack { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; color: var(--dim); cursor: pointer; position: relative; z-index: 6; }
   .jack i { width: 18px; height: 18px; border-radius: 50%; border: 3px solid #8b93a8; background: #05060a; display: block; box-shadow: inset 0 0 0 2px #2a2f3d; }
   .jack.out i { border-color: var(--accent); } .jack.ctl i { border-color: var(--accent-2); } .jack.sel i { background: var(--warn); } .jack:hover i { filter: brightness(1.4); }
@@ -847,27 +848,36 @@ function deviceCard(d) {
 function jack(cls, id, label) {
   const j = el("div", { class: "jack " + cls + (pick1 && pick1.id === id ? " sel" : ""), "data-jack": id }, el("i"), label);
   j.onclick = () => { if (jackDragged) { jackDragged = false; return; } clickJack(cls, id); };
-  // 从出口拖一根线到入口（点一下出口再点入口也还行）
-  if (cls.startsWith("out")) j.onpointerdown = (e) => dragCable(e, cls, id);
+  // 从哪一头都能拖：出口拖到入口，入口拖到出口（点一下出口再点入口也还行）
+  j.onpointerdown = (e) => dragCable(e, cls, id);
   return j;
 }
 let jackDragged = false;
 function dragCable(e, cls, id) {
   if (ro() || e.button !== 0) return; const svg = $("cables"), box = $("rackBox"); if (!svg || !box) return;
+  // 从出口起的找入口，从入口起的找出口
+  const fromOut = cls.startsWith("out"), want = fromOut ? ".jack.in" : ".jack.out";
   const b = box.getBoundingClientRect(), dot = e.currentTarget.querySelector("i").getBoundingClientRect(), p0 = [dot.left - b.left + dot.width / 2, dot.top - b.top + dot.height / 2], x0 = e.clientX, y0 = e.clientY;
   let line = null, over = null;
   const move = (m) => {
     if (!line && Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return;
-    if (!line) { line = document.createElementNS("http://www.w3.org/2000/svg", "path"); line.setAttribute("stroke", color("--accent")); line.setAttribute("stroke-dasharray", "6 5"); line.style.pointerEvents = "none"; svg.append(line); closePop(); }
+    if (!line) { line = document.createElementNS("http://www.w3.org/2000/svg", "path"); line.setAttribute("stroke", color("--accent")); line.setAttribute("stroke-dasharray", "6 5"); line.style.pointerEvents = "none"; svg.append(line); closePop();
+      // 拖着的时候别把字选上
+      document.body.style.userSelect = "none"; document.body.style.webkitUserSelect = "none"; const sel = getSelection(); if (sel) sel.removeAllRanges(); }
+    m.preventDefault();
     const p1 = [m.clientX - b.left, m.clientY - b.top], sag = 30 + Math.abs(p1[1] - p0[1]) * 0.25;
     line.setAttribute("d", `M ${p0[0]} ${p0[1]} C ${p0[0] - 10} ${p0[1] + sag}, ${p1[0] + 10} ${p1[1] + sag}, ${p1[0]} ${p1[1]}`);
-    const hit = document.elementFromPoint(m.clientX, m.clientY), jk = hit && hit.closest ? hit.closest(".jack.in") : null;
+    const hit = document.elementFromPoint(m.clientX, m.clientY), jk = hit && hit.closest ? hit.closest(want) : null;
     if (over && over !== jk) over.classList.remove("sel"); if (jk) jk.classList.add("sel"); over = jk;
   };
   const up = () => {
     document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up);
+    document.body.style.userSelect = ""; document.body.style.webkitUserSelect = "";
     if (!line) return; line.remove(); jackDragged = true; setTimeout(() => { jackDragged = false; }, 50);
-    if (over) { pick1 = { id, ctl: cls.includes("ctl") }; clickJack("in", over.dataset.jack); } else paintEditor();
+    if (!over) { paintEditor(); return; }
+    // 不管从哪头拖的：出口那一头是来源，入口那一头是去处
+    const out = fromOut ? { id, ctl: cls.includes("ctl") } : { id: over.dataset.jack, ctl: over.classList.contains("ctl") };
+    pick1 = out; clickJack("in", fromOut ? over.dataset.jack : id);
   };
   document.addEventListener("pointermove", move); document.addEventListener("pointerup", up);
 }
@@ -883,28 +893,31 @@ function clickJack(cls, id) {
   if (cls.startsWith("out")) { pick1 = pick1 && pick1.id === id ? null : { id, ctl: cls.includes("ctl") }; paintEditor(); return; }
   if (!pick1) return;
   const from = pick1.id, ctl = pick1.ctl; pick1 = null;
-  if (!isRack()) { if (!P.mod.some((m) => m.source === from && m.target === id)) { P.mod.push({ source: from, target: id, amount: id.endsWith("cutoff") ? 2 : id.endsWith("pitch") ? 12 : 0.5 }); touched(); } paintEditor(); return; }
+  if (!isRack()) { if (!P.mod.some((m) => m.source === from && m.target === id)) { const was = (cur.gone || {})[`${from}>${id}`];
+      // 这根线以前有过（刚删掉的）：还是原来的量；新的线给一个常用的量，点线可以改
+      P.mod.push({ source: from, target: id, amount: was !== undefined ? was : id.endsWith("cutoff") ? 2 : id.endsWith("pitch") ? 12 : 0.5 }); touched(); } paintEditor(); return; }
   if (id.endsWith(".*")) {
     if (!ctl) { paintEditor(); return; }
     const dev = devOf(id.slice(0, -2)), info = cur.info[dev.id] || { knobs: [] }, names = info.knobs.map((k) => k.name);
     if (!names.length) { paintEditor(); return; }
     const sel = el("select", {}, el("option", { value: "" }, t("pickKnob")), names.map((n) => el("option", { value: n }, n)));
     sel.onchange = () => { const k = info.knobs.find((x) => x.name === sel.value); if (!k) return; if (dev.type === "effect" && dev.effect[k.name] === undefined) dev.effect[k.name] = k.default; if (dev.type !== "effect" && dev.type !== "instrument" && dev[k.name] === undefined) dev[k.name] = k.default;
-      R.cables.push({ from, to: `${dev.id}.${k.name}`, amount: Math.round((k.max - k.min) * 0.25 * 1000) / 1000 }); closePop(); touched(); paintEditor(); };
+      const was = (cur.gone || {})[`${from}>${dev.id}.${k.name}`];
+      R.cables.push({ from, to: `${dev.id}.${k.name}`, amount: was !== undefined ? was : Math.round((k.max - k.min) * 0.25 * 1000) / 1000 }); closePop(); touched(); paintEditor(); };
     showPop(document.querySelector(`[data-jack="${CSS.escape(id)}"]`), [sel]); return;
   }
   if (ctl) { paintEditor(); return; }
-  if (from !== id.split(".")[0] && !R.cables.some((c) => c.from === from && c.to === id)) { R.cables.push({ from, to: id }); touched(); }
+  if (from !== id.split(".")[0] && !R.cables.some((c) => c.from === from && c.to === id)) { const was = (cur.gone || {})[`${from}>${id}`]; R.cables.push(was !== undefined && was !== 0 ? { from, to: id, gain_db: was } : { from, to: id }); touched(); }
   paintEditor();
 }
 function closePop() { const p = $("cablePop"); if (p) p.remove(); }
 function showPop(anchor, kids) { closePop(); const box = $("rackBox"); if (!box || !anchor) return; const a = anchor.getBoundingClientRect(), b = box.getBoundingClientRect(); const p = el("div", { id: "cablePop", style: `left:${Math.max(8, a.left - b.left - 40)}px;top:${a.bottom - b.top + 6}px` }, kids); box.append(p); }
 function cableList() {
   if (isRack()) return R.cables.map((c, n) => { const src = devOf(c.from), ctl = c.from !== "in" && (!src || !soundsOut(src)), toDev = devOf(c.to.split(".")[0]), isKnob = c.to !== "out" && c.to.includes(".") && !(toDev && toDev.type === "math");
-    return { from: c.from, to: isKnob ? c.to.split(".")[0] + ".*" : c.to, label: `${c.from} → ${c.to}`, ctl, obj: c, key: ctl ? "amount" : "gain_db", del: () => R.cables.splice(n, 1) }; });
+    return { from: c.from, to: isKnob ? c.to.split(".")[0] + ".*" : c.to, label: `${c.from} → ${c.to}`, ctl, obj: c, key: ctl ? "amount" : "gain_db", del: () => { (cur.gone = cur.gone || {})[`${c.from}>${c.to}`] = c[ctl ? "amount" : "gain_db"] ?? 0; R.cables.splice(n, 1); } }; });
   if (!P) return [];
   const src = (s) => { const m = /^macro([1-4])$/.exec(s); return m && P.macros[m[1] - 1] && P.macros[m[1] - 1].name ? P.macros[m[1] - 1].name : s; };
-  return P.mod.map((m, n) => ({ from: src(m.source), to: m.target, label: `${m.source} → ${m.target}`, ctl: true, obj: m, key: "amount", del: () => P.mod.splice(n, 1) }));
+  return P.mod.map((m, n) => ({ from: src(m.source), to: m.target, label: `${m.source} → ${m.target}`, ctl: true, obj: m, key: "amount", del: () => { (cur.gone = cur.gone || {})[`${src(m.source)}>${m.target}`] = m.amount; (cur.gone)[`${m.source}>${m.target}`] = m.amount; P.mod.splice(n, 1); } }));
 }
 function drawCables() {
   const svg = $("cables"), box = $("rackBox"); if (!svg || !box) return; const b = box.getBoundingClientRect();

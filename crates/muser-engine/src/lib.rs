@@ -229,6 +229,7 @@ pub(crate) fn bare_loop(clip: &muser_core::Clip) -> Option<&str> {
     let empty = clip.notes.is_empty()
         && clip.grid.is_none()
         && clip.luogu.is_none()
+        && clip.rap.is_none()
         && clip.follow.is_none()
         && clip.abc.is_none()
         && clip.drummer.is_none()
@@ -240,7 +241,7 @@ pub fn clip_notes(project: &muser_core::Project, ti: usize, ci: usize) -> Result
     let track = &project.tracks[ti];
     let clip = &track.clips[ci];
     // 锣鼓经的滚奏按秒排：要知道这里一拍多少秒（别的写法用不着，不去算速度表）。
-    let spb = if clip.luogu.is_some() { 60.0 / project.tempo_map().bpm_at(clip.start.0.max(0.0)) } else { 0.5 };
+    let spb = if clip.luogu.is_some() || clip.rap.is_some() { 60.0 / project.tempo_map().bpm_at(clip.start.0.max(0.0)) } else { 0.5 };
     let mut notes = clip.all_notes_at(spb)?.into_owned();
     if let Some(name) = bare_loop(clip) {
         // 只写了 `"from": "loop:<名字>"`：从 loop 库取它的节奏型 / 音符，在 clip 长度里循环。

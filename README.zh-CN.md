@@ -80,6 +80,9 @@ muser 开源、完全免费。《电子羊》四部曲的每一首，都是 agen
 - `muser lyrics edit` 唱词编辑：卷帘上每个音符显示它唱的字，拖一拖就能改字怎么落在旋律上（位置、长短、音高、力度），内置歌声即点即听；`muser lyrics write` 在工程旁边留一份歌词文件。
 - `muser voice record` 歌声录音：在本地网页里录自己的歌声音源，一个字一个字地唱（数拍、给参考音、每条当场检查、自动标注）；可以只录一首歌用到的字（`--for song.muser.json`），也可以录整张普通话音节表。录出来的目录用 `"instrument": "ysvocal:<目录>"` 唱。 把音源都放在一个文件夹里，设 `export MUSER_YSVOCAL_PATH=~/voices`：工程里只写名字就找得到，`"instrument": "ysvocal:me"`。
 - `muser singer` 用你的声音练一个歌手：在 studio 的"歌手"页（`muser singer record`）照着歌词平着念，一拍一个字，不用会唱；每条录音当场检查、画出每个字在哪，再由 [muser-singer](https://github.com/claw-works/muser-singer) 练出一个小模型（笔记本上第一次约一小时，以后每首歌十来分钟）。工程里写 `"instrument": "yssinger:<名字>"` 就由它唱。试验性的。
+- **muser 自己的波表合成器**（`yinse:synth/…`）：两个振荡器读波表，或者放你自己的录音（照音频放，或者拆成谐波重建成波表），齐奏、扭曲、调频 / 环形调制 / 同步，滤波器、包络、LFO、调制矩阵，最多四层、每层自己的效果器、公共效果器和发送，琶音器（也是步进音序器）——每件音色是一个小文件。六个大旋钮在每件音色上都是一个意思（`bright`、`attack`、`release`、`motion`、`width`、`space`）。AI 不用写文件就能做音色、改音色（`muser yinse new / show / set`），不用耳朵就能检查（`muser yinse check`）。
+- **MUSER 乐器**（`muser yinse edit`，studio 的 Synth 页）：一个长得像乐器的页面——选任何一件音色（合成器、机架、鼓机、采样和物理建模的乐器、内置的），拧大旋钮，用电脑键盘、屏幕上的 88 个键或者 MIDI 键盘弹，带琶音器和演奏效果器；"高级"进到做音色的那一页（一格一格的旋钮、背面的连线、层、手画的波表）。
+- **机架、鼓机、切片**：几台设备用线连起来当一件乐器弹，也能当效果器用（`yinse:rack/…`）；606、808、909 是合成的配方，每个鼓件有机器上的旋钮（`yinse:drum/…`）；一段录音照它的每一下切开、一个键一片（`muser yinse slice`）。**说唱**：片段的 `"rap"` 把词照节奏写出来，每个字的音高照它的声调走。
 - `muser poly edit` 音色编辑器：在本地网页里设计 poly 合成器音色（振荡器、滤波器、包络、LFO、调制矩阵），改完即时试听，存进本机音色库；agent 用 `muser poly show <名字>` 把音色写进工程
 - 给 agent 的简写音符：**ABC 记谱**写旋律（`"abc"`）、步进节奏（`"grid"`）、常见律动的 **loop 库**（`muser loop`）、每小节有变化会打过门的**生成式鼓手**——几行 JSON 代替一长串音符
 - **人性化演奏（humanize）**：时间漂移、力度与时值变化、swing、整体提前/拖后，可写在音轨或 clip 上；种子留住喜欢的一遍，换种子再弹一遍

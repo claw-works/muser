@@ -1,4 +1,4 @@
-# Beats: drum machine, 808, slicing
+# Beats: drum machine, 808, slicing, rapping
 
 For hip-hop, trap, drill, boom bap, jungle and anything else built from a drum machine, a sliding sub bass and chopped recordings.
 
@@ -52,3 +52,34 @@ the notes of that clip is chopping. `--beats` (or `--bpm`) says how long the rec
 Use only recordings you may use: your own playing or singing, something rendered with muser, or a source whose licence allows it (`--source` keeps
 a note of it in the file). The recording stays next to the project (or in this machine's library without `--project`) and travels with
 `muser export-project`.
+
+## Rapping: the words
+
+A clip of a vocal track can be written as rap: the words in their rhythm, and every syllable's pitch follows its tone instead of a melody.
+
+```json
+{ "name": "rap", "instrument": "yssinger:<your singer>",
+  "clips": [{ "start": 0, "length": 8,
+    "rap": "半夜 三点 屏幕 还亮 0 我在 写歌 0 / 键盘 敲出 鼓点 的 重量 - 0 0" }] }
+```
+
+- **Rhythm.** Every word (separated by spaces) takes one `unit` - half a beat by default - and its characters share it: `半夜` is two sixteenths,
+  `听不见` a triplet, `的` alone an eighth. `-` holds the syllable before it for another cell, `0` (or `.`) is a rest, `|` a bar line for the eye.
+  Eight words fill a bar of 4/4 at the default unit. `/` or a new line ends a phrase.
+- **Pitch.** Not a melody: speech. Around `pitch` (the speaking pitch, MIDI, default 50 = D3) tone 1 is high and level, tone 2 rises, tone 3 is
+  low, tone 4 falls, a neutral syllable follows the one before it; a phrase sinks by `fall` semitones (2) from its first syllable to its last.
+  `range` (6) is the distance between the highest and the lowest tone. `"tones": false` chants everything on one pitch.
+- **Readings.** Each character gets its most common reading; two third tones in a word, 一 and 不 change as in speech. Where another reading is
+  meant write it: `重(chong2)`, `得(de5)`, `行(hang2)`. Pinyin and English go in as they are (`yo`, `go2`). `^` after a syllable accents it.
+- **Check it without ears:** `muser rap "<text>"` prints every syllable with its reading, tone and beat, how many beats the text takes, and the
+  characters that have another reading. Fit the count to the bars before rendering.
+- **Ways of saying it** (`"style"`): `talk` - like speech, every syllable on its tone (the default); `chant` - everything on one pitch, a chant
+  or a machine; `wide` - the tones twice as wide, exaggerated. All of them are meant to be used: pick by the song. `pitch` moves the whole voice
+  (50 = D3 is low and close; 55 = G3 brighter).
+- **Options** as an object: `"rap": { "text": "…", "style": "talk", "unit": 0.5, "pitch": 50, "range": 6, "fall": 2, "velocity": 1, "tones": true }`
+  (`range` and `tones` written out override the style).
+
+Which voice: a singer trained with `muser singer` (`yssinger:<name>`) is a chanting voice and suits this best; a recorded voicebank
+(`ysvocal:<name>`) is silent on syllables it has no recording of (the render says which); `yinse.voice.*` always speaks, like a machine.
+What it does not do: no stress beyond `^`, no change of voice quality (shouting, whispering), no rhythm finer than the cells you write; English
+words are sung as written on the middle pitch. The tone values are the standard five-level ones for Mandarin (55, 35, 21(4), 51).

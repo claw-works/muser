@@ -129,6 +129,11 @@ The words and the sung melody.
   from before the first save) and the lyric file. Pitches are shown as sung (a project `transpose` is taken into account).
 - `write <project>`: writes `<name>.lyrics.txt` next to the project: each lyric line followed by the syllables sung on it. The project's `lyrics` must list every sung line in order (repeat the chorus) for the lines to match.
 
+### `muser rap "<text>" [--unit 0.5] [--json]`
+
+What a clip's `"rap"` expands to: every syllable with its reading and tone, where it falls and how long it is, how many beats the text takes, and
+the characters that have another reading (write it after the character: `重(chong2)`). See [skills/beats.md](skills/beats.md), Rapping.
+
 ### `muser singer prep|record|align|train|list`
 
 A singer trained on one person's voice (`"instrument": "yssinger:<name>"` sings with it). Singers live in `~/Music/singers/<name>` (or `MUSER_YSSINGER_PATH`); `<name>` may also be a folder.

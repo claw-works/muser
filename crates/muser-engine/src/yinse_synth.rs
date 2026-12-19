@@ -2263,6 +2263,8 @@ pub struct Params {
     pub layers: [SynthParams; MAX_LAYERS],
     /// 不过效果器（`"@dry": true`）：`muser yinse check` 量音色自己的起音和收尾的时候用。
     pub dry: bool,
+    /// 音色自己的琶音器先不走（`"@arp": false`：演奏的页面上由那里的开关管）。
+    pub no_arp: bool,
 }
 
 /// 一个参数名管哪几层、在层里叫什么。
@@ -2284,7 +2286,7 @@ impl Params {
         for (i, l) in inst.layers.iter().enumerate() {
             layers[i] = SynthParams::of(&l.loaded);
         }
-        Self { layers, dry: false }
+        Self { layers, dry: false, no_arp: false }
     }
 
     pub fn apply(&mut self, inst: &Instrument, params: &muser_core::InstrumentParams) -> Result<(), String> {
@@ -2376,7 +2378,7 @@ impl Layered {
             aux_buf: AudioBuffer::new(2, 1),
             fx_mods: Vec::new(),
             dry: params.dry,
-            arp: inst.arp.clone().map(crate::arp::Arp::new),
+            arp: inst.arp.clone().filter(|_| !params.no_arp).map(crate::arp::Arp::new),
             piece: AudioBuffer::new(2, 64),
             hall: Vec::new(),
             hall_buf: AudioBuffer::new(2, 1),

@@ -1110,6 +1110,7 @@ warnings lists silent tracks, post-fader peaks above 0, overload into the master
             clip.abc = None;
             clip.grid = None;
             clip.luogu = None;
+            clip.rap = None;
             clip.follow = None;
             clip.drummer = None;
             Ok(ok_text(format!("Cleared the clip, removed {n} notes")))

@@ -9,12 +9,19 @@ use serde_json::Value;
 /// `yinse:` 后面的名字是不是这一类（synth/… 或 wavetable/…）。
 pub fn is_ours(what: &str) -> bool {
     let w = what.trim().trim_start_matches("yinse:");
-    (w.starts_with("synth/") || w.starts_with("rack/") || w.starts_with("wavetable/")) && !w.ends_with(".json")
+    (w.starts_with("synth/") || w.starts_with("rack/") || w.starts_with("drum/") || w.starts_with("wavetable/")) && !w.ends_with(".json")
 }
 
+/// 库的清单。一次运行里同一个库只取一回（它有几百 KB，装一批的时候每件都要查它）。
 fn index_of(repo: &str) -> Result<Value> {
+    static SEEN: std::sync::Mutex<Vec<(String, Value)>> = std::sync::Mutex::new(Vec::new());
+    if let Some((_, v)) = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().find(|(r, _)| r == repo) {
+        return Ok(v.clone());
+    }
     let text = crate::library_file(repo, "index.json")?;
-    serde_json::from_slice(&text).context("index.json of the library is not valid JSON")
+    let v: Value = serde_json::from_slice(&text).context("index.json of the library is not valid JSON")?;
+    SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((repo.to_string(), v.clone()));
+    Ok(v)
 }
 
 /// 这个名字在哪个仓库：这个库里有就是它；不然看登记表（`external`）。
@@ -74,6 +81,20 @@ fn wavetable(rel: &str, repo: &str, force: bool) -> Result<()> {
 }
 
 /// 一个模式的文件里要的别的东西：（库里的波表, 库里的模式, 文件夹里的 wav）。
+/// 它还用到的别的乐器（不是波表音色、机架、鼓机的：采样的鼓组、钢琴 …）：机架里的设备、鼓机的鼓件借的。
+fn others(doc: &Value) -> Vec<String> {
+    let ours = |i: &str| i.starts_with("synth/") || i.starts_with("rack/") || i.starts_with("drum/");
+    let mut out: Vec<String> = Vec::new();
+    let devices = doc["devices"].as_array().into_iter().flatten().filter_map(|d| d["instrument"].as_str());
+    let borrowed = doc["pieces"].as_array().into_iter().flatten().filter_map(|p| p["borrow"]["instrument"].as_str());
+    for i in devices.chain(borrowed).filter_map(|i| i.trim().strip_prefix("yinse:")).filter(|i| !ours(i) && !i.ends_with(".json")) {
+        if !out.iter().any(|o| o == i) {
+            out.push(i.to_string());
+        }
+    }
+    out
+}
+
 fn needs(doc: &Value) -> (Vec<String>, Vec<String>, Vec<String>) {
     let (mut tables, mut bases, mut wavs) = (Vec::new(), Vec::new(), Vec::new());
     let mut one = |d: &Value| {
@@ -92,9 +113,23 @@ fn needs(doc: &Value) -> (Vec<String>, Vec<String>, Vec<String>) {
     };
     one(doc);
     doc["layers"].as_array().into_iter().flatten().for_each(&mut one);
-    // 机架：它的每台乐器（库里的波表音色、别的机架）、换上的波表
+    // 鼓机：鼓件借的别的鼓机、波表音色
+    for p in doc["pieces"].as_array().into_iter().flatten() {
+        if let Some(i) = p["borrow"]["instrument"]
+            .as_str()
+            .and_then(|i| i.strip_prefix("yinse:"))
+            .filter(|i| i.starts_with("synth/") || i.starts_with("rack/") || i.starts_with("drum/"))
+        {
+            bases.push(i.to_string());
+        }
+    }
+    // 机架：它的每台乐器（库里的波表音色、别的机架、鼓机）、换上的波表
     for d in doc["devices"].as_array().into_iter().flatten() {
-        if let Some(i) = d["instrument"].as_str().and_then(|i| i.strip_prefix("yinse:")).filter(|i| i.starts_with("synth/") || i.starts_with("rack/")) {
+        if let Some(i) = d["instrument"]
+            .as_str()
+            .and_then(|i| i.strip_prefix("yinse:"))
+            .filter(|i| i.starts_with("synth/") || i.starts_with("rack/") || i.starts_with("drum/"))
+        {
             bases.push(i.to_string());
         }
         for k in ["table1", "table2"] {
@@ -111,7 +146,7 @@ fn synth(rel: &str, repo: &str, force: bool, depth: usize) -> Result<()> {
     let rel = rel.trim().trim_start_matches("yinse:").trim_matches('/');
     let (family, name) = crate::library_name(rel)?;
     if family.split('/').count() != 2 {
-        bail!("write it as synth/<owner>/<name> or rack/<owner>/<name>");
+        bail!("write it as synth/<owner>/<name>, rack/<owner>/<name> or drum/<owner>/<name>");
     }
     let dir = muser_engine::modal::user_library().join("instruments").join(&family).join(&name);
     if dir.join(format!("{name}.yinse.json")).is_file() && !force {
@@ -129,8 +164,9 @@ fn synth(rel: &str, repo: &str, force: bool, depth: usize) -> Result<()> {
     let file = crate::library_file(&from, &format!("{base}/{name}.yinse.json"))?;
     let doc: Value = serde_json::from_slice(&file).with_context(|| format!("{spec}: not JSON"))?;
     let is_rack = doc["format"] == muser_engine::rack::FORMAT;
-    if doc["format"] != muser_engine::yinse_synth::FORMAT && !is_rack {
-        bail!("{spec} is not a yinse synth instrument or rack");
+    let is_drum = doc["format"] == muser_engine::drum_machine::FORMAT;
+    if doc["format"] != muser_engine::yinse_synth::FORMAT && !is_rack && !is_drum {
+        bail!("{spec} is not a yinse synth instrument, rack or drum machine");
     }
     let meta = crate::library_file(&from, &format!("{base}/meta.json")).unwrap_or_default();
     let (tables, bases, wavs) = needs(&doc);
@@ -152,6 +188,19 @@ fn synth(rel: &str, repo: &str, force: bool, depth: usize) -> Result<()> {
             synth(b, repo, false, depth + 1)?;
         }
     }
+    // 别的乐器（采样的鼓组 …）：照平常的装法装（叫自己再跑一遍 `yinse install`）；装不上只说一声，这一件照装
+    for o in others(&doc) {
+        if muser_engine::modal::resolve(&o).is_file() {
+            continue;
+        }
+        let done = std::env::current_exe()
+            .ok()
+            .and_then(|exe| std::process::Command::new(exe).args(["yinse", "install", &o, "--repo", repo]).status().ok())
+            .is_some_and(|s| s.success());
+        if !done {
+            eprintln!("  {spec} uses yinse:{o}, which could not be installed: install it with `muser yinse install {o}`");
+        }
+    }
     std::fs::create_dir_all(&dir)?;
     for (f, data) in &files {
         if let Some(parent) = dir.join(f).parent() {
@@ -160,7 +209,10 @@ fn synth(rel: &str, repo: &str, force: bool, depth: usize) -> Result<()> {
         std::fs::write(dir.join(f), data)?;
     }
     let file_name = dir.join(format!("{name}.yinse.json")).display().to_string();
-    let loaded = if is_rack {
+    let loaded = if is_drum {
+        muser_engine::drum_machine::load(&file_name)
+            .map(|d| (d.file.name.clone(), format!("drum machine: {} pieces: {}", d.file.pieces.len(), d.pieces_text()), String::new()))
+    } else if is_rack {
         muser_engine::rack::load(&file_name).map(|r| (r.file.name.clone(), r.summary(), r.macro_names().join(", ")))
     } else {
         muser_engine::yinse_synth::load(&file_name).map(|i| (i.name.clone(), i.summary(), i.macro_names().join(", ")))
@@ -182,6 +234,37 @@ fn synth(rel: &str, repo: &str, force: bool, depth: usize) -> Result<()> {
         println!("Use it with \"instrument\": \"{spec}\".");
     }
     Ok(())
+}
+
+/// 把官方库里的波表合成器、机架、鼓机都装到这台机器上（已经有的不动）。返回（装了几件, 没装上的）。
+/// 页面上头一回打开、这台机器上还一件都没有的时候用。
+pub fn starter(repo: &str) -> Result<(usize, Vec<String>)> {
+    let index = index_of(repo)?;
+    let todo: Vec<String> = index["instruments"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e["spec"].as_str())
+        .map(|s| s.trim_start_matches("yinse:").to_string())
+        .filter(|rel| (rel.starts_with("synth/") || rel.starts_with("rack/") || rel.starts_with("drum/")) && !muser_engine::modal::resolve(rel).is_file())
+        .collect();
+    // 六路一起取（每件是几个小文件，慢的是一来一回）。depth 1：它依赖的已经在的话不报错、不重装
+    let queue = std::sync::Mutex::new(todo);
+    let results = std::sync::Mutex::new((0usize, Vec::new()));
+    std::thread::scope(|scope| {
+        for _ in 0..6 {
+            scope.spawn(|| loop {
+                let Some(rel) = queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pop() else { break };
+                let got = synth(&rel, repo, false, 1);
+                let mut r = results.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                match got {
+                    Ok(()) => r.0 += 1,
+                    Err(e) => r.1.push(format!("yinse:{rel}: {e}")),
+                }
+            });
+        }
+    });
+    Ok(results.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner))
 }
 
 pub fn install(what: &str, repo: &str, force: bool) -> Result<()> {

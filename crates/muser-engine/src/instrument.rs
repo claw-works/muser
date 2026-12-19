@@ -1582,7 +1582,8 @@ pub fn available() -> Vec<String> {
 /// 去掉 muser 自己用、乐器不认识的键：`@label`（显示名）、`@consonants`（唱音节时辅音的音量，见 lyric.rs）、
 /// `@bend`（`"track"`：弯音都发在音轨自己的通道上，见 render.rs）。
 fn without_label(params: &InstrumentParams) -> std::borrow::Cow<'_, InstrumentParams> {
-    const OURS: [&str; 3] = ["@label", "@consonants", "@bend"];
+    // `@arp`：false = 这件乐器自己带的琶音器先不走（演奏的页面上由那里的开关管，见 resolve_for）
+    const OURS: [&str; 4] = ["@label", "@consonants", "@bend", "@arp"];
     if OURS.iter().any(|k| params.contains_key(*k)) {
         let mut p = params.clone();
         OURS.iter().for_each(|k| {
@@ -1804,6 +1805,7 @@ pub fn resolve_with(name: &str, params: &InstrumentParams) -> Result<TrackInstru
 
 /// 同 [`resolve_with`]，插件按给定的采样率与块大小激活。
 pub fn resolve_for(name: &str, params: &InstrumentParams, spec: &ProcessSpec) -> Result<TrackInstrument, InstrumentError> {
+    let own_arp = params.get("@arp").and_then(serde_json::Value::as_bool) != Some(false);
     let params = &*without_label(params);
     let trimmed = name.trim();
     if let Some(rest) = trimmed.strip_prefix("plugin:") {
@@ -1811,11 +1813,16 @@ pub fn resolve_for(name: &str, params: &InstrumentParams, spec: &ProcessSpec) ->
     }
     let (info, mut patch) = lookup(trimmed).ok_or_else(|| InstrumentError::Unknown { name: name.to_string() })?;
     patch.apply(params).map_err(|detail| InstrumentError::Param { detail })?;
+    if !own_arp {
+        if let Patch::YinseSynth(_, p) = &mut patch {
+            p.no_arp = true;
+        }
+    }
     let trim = trim_of(&info, &patch, params);
     let mut inst = patch.instantiate().map_err(|detail| InstrumentError::Load { detail })?;
     inst.trim = decibels::db_to_gain(trim) as f32;
     // 预设或者机架带着琶音器：套在外面
-    if let Some(setup) = outer_arp(trimmed) {
+    if let Some(setup) = outer_arp(trimmed).filter(|_| own_arp) {
         let inner = std::mem::replace(&mut inst.inner, Box::new(Silent));
         inst.inner = Box::new(Arped { inner, arp: crate::arp::Arp::new(setup), sr: spec.sample_rate, bpm: 120.0, piece: AudioBuffer::new(2, 64) });
     }
