@@ -132,7 +132,7 @@ fn needs(doc: &Value) -> (Vec<String>, Vec<String>, Vec<String>) {
         {
             bases.push(i.to_string());
         }
-        for k in ["table1", "table2"] {
+        for k in muser_engine::yinse_synth::TABLE_PARAMS {
             if let Some(t) = d["params"][k].as_str().and_then(|t| t.strip_prefix("yinse:")).filter(|t| t.starts_with("wavetable/")) {
                 tables.push(t.to_string());
             }

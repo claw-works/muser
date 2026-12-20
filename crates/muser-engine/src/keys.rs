@@ -74,6 +74,35 @@ pub struct Keys {
     _stream: OutputStream,
 }
 
+/// 往正在响的那件乐器送演奏的口子：能复制、能递给别的线程（MIDI 输入的线程用它，不必等乐器的锁）。
+/// 那件乐器停了以后送过来的就没人收了。
+#[derive(Clone)]
+pub struct KeysInput {
+    cmd: mpsc::Sender<Cmd>,
+}
+
+impl KeysInput {
+    pub fn note_on(&self, key: u8, velocity: f32) {
+        let _ = self.cmd.send(Cmd::On(key.min(127), velocity.clamp(0.0, 1.0)));
+    }
+    pub fn note_off(&self, key: u8) {
+        let _ = self.cmd.send(Cmd::Off(key.min(127)));
+    }
+    /// 同 [`Keys::bend`]。
+    pub fn bend(&self, value: i16) {
+        let _ = self.cmd.send(Cmd::Bend(value));
+    }
+    pub fn wheel(&self, value: u8) {
+        let _ = self.cmd.send(Cmd::Wheel(value.min(127)));
+    }
+    pub fn pedal(&self, down: bool) {
+        let _ = self.cmd.send(Cmd::Pedal(down));
+    }
+    pub fn all_off(&self) {
+        let _ = self.cmd.send(Cmd::AllOff);
+    }
+}
+
 /// 出声卡前的软限幅：0.7 以下不动，往上慢慢压到 1。
 #[inline]
 fn soft(x: f32) -> f32 {
@@ -119,6 +148,11 @@ impl Keys {
             })
             .map_err(|e| format!("failed to start audio output: {e}"))?;
         Ok(Keys { cmd, shared, sample_rate, device: name, _stream: stream })
+    }
+
+    /// 送演奏的口子（给 MIDI 输入的线程）。
+    pub fn input(&self) -> KeysInput {
+        KeysInput { cmd: self.cmd.clone() }
     }
 
     /// 换上一件乐器（名字和参数同工程里的 `instrument`、`instrument_params`），等它建好。

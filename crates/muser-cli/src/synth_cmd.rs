@@ -77,7 +77,7 @@ pub fn kinds_text() -> String {
     recipes().iter().map(|(n, d, _)| format!("{n} ({d})")).collect::<Vec<_>>().join("; ")
 }
 
-fn spec_of(name: &str) -> String {
+pub(crate) fn spec_of(name: &str) -> String {
     let families = ["synth", "rack", "drum"];
     if name.starts_with("yinse:") {
         name.to_string()
@@ -211,9 +211,40 @@ fn effects_text(list: &Value) -> String {
     }
 }
 
+/// `arp.<什么>=…`：改琶音器的一样；`arp.pattern=alberti` 载一个有名字的伴奏型（它的步子、顺序、一步多长换掉，开关、八度、摇摆、保持留着）。
+fn arp_set(home: &mut Value, field: &str, rhs: &str) -> Result<()> {
+    use muser_engine::arp;
+    if field == "pattern" {
+        let p = arp::pattern(rhs).ok_or_else(|| {
+            anyhow!("no pattern '{rhs}'. There are:\n{}", arp::PATTERNS.iter().map(|p| format!("  {:<14} {}", p.0, p.2)).collect::<Vec<_>>().join("\n"))
+        })?;
+        let new = serde_json::to_value(p)?;
+        for k in ["mode", "rate", "gate", "steps", "transpose"] {
+            home[k] = new[k].clone();
+        }
+        for k in ["pick", "hold"] {
+            match new.get(k) {
+                Some(v) => home[k] = v.clone(),
+                None => {
+                    home.as_object_mut().map(|o| o.remove(k));
+                }
+            }
+        }
+        return Ok(());
+    }
+    if home.get(field).is_none() && !matches!(field, "pick" | "hold" | "bar") {
+        bail!(
+            "arp has: on, mode, rate, gate, octaves, swing, latch, steps, transpose, pick, hold, bar; or arp.pattern=<name> ({})",
+            arp::PATTERNS.iter().map(|p| p.0).collect::<Vec<_>>().join(", ")
+        );
+    }
+    home[field] = value_of(rhs);
+    Ok(())
+}
+
 fn arp_text(a: &Value) -> String {
     format!(
-        "{}mode {}, a step every {} beat(s), gate {}, {} octave(s){}{}{}",
+        "{}mode {}, a step every {} beat(s), gate {}, {} octave(s){}{}{}{}{}{}",
         if a["on"] == false { "(off) " } else { "" },
         a["mode"].as_str().unwrap_or("up"),
         num(&a["rate"]),
@@ -221,7 +252,10 @@ fn arp_text(a: &Value) -> String {
         num(&a["octaves"]),
         if a["swing"].as_f64().is_some_and(|s| s > 0.0) { format!(", swing {}", num(&a["swing"])) } else { String::new() },
         if a["steps"].as_array().is_some_and(|s| !s.is_empty()) { format!(", steps {}", a["steps"]) } else { String::new() },
-        if a["transpose"].as_array().is_some_and(|s| !s.is_empty()) { format!(", transpose {}", a["transpose"]) } else { String::new() }
+        if a["transpose"].as_array().is_some_and(|s| !s.is_empty()) { format!(", transpose {}", a["transpose"]) } else { String::new() },
+        if a["pick"].as_array().is_some_and(|s| !s.is_empty()) { format!(", pick {}", a["pick"]) } else { String::new() },
+        if a["hold"].as_array().is_some_and(|s| !s.is_empty()) { format!(", hold {}", a["hold"]) } else { String::new() },
+        if a["bar"].as_f64().is_some_and(|b| b > 0.0) { format!(", starts again every {} beats", num(&a["bar"])) } else { String::new() }
     )
 }
 
@@ -304,8 +338,14 @@ pub fn show_text(cur: &Value) -> String {
             if o["warp"]["mode"].as_str().is_some_and(|m| !m.is_empty() && m != "none") {
                 line += &format!(", warp {} {}", o["warp"]["mode"].as_str().unwrap_or(""), num(&o["warp"]["amount"]));
             }
+            // "另一个"是谁：调频、调幅、环形调制、同步用到它的时候说出来
+            let count = p["osc"].as_array().map_or(1, Vec::len);
+            let by = o["by"].as_u64().filter(|b| *b > 0).map_or_else(|| (n + 1) % count + 1, |b| b as usize);
             if o["sync"] == true {
-                line += ", synced to the other";
+                line += &format!(", synced to osc{by}");
+            }
+            if ["fm", "am", "ring"].iter().any(|k| o[*k].as_f64().is_some_and(|v| v != 0.0)) && (count > 1 || o["by"].as_u64().is_some_and(|b| b > 0)) {
+                line += &if by == n + 1 { " (by itself: feedback)".to_string() } else { format!(" (by osc{by})") };
             }
             let _ = writeln!(out, "{line}");
         }
@@ -445,10 +485,7 @@ fn set_other(state: &ed::State, spec: &str, mut cur: Value, sets: &[String], no_
                 if !home.is_object() {
                     *home = serde_json::to_value(muser_engine::arp::ArpSetup::default())?;
                 }
-                if home.get(&lhs[4..]).is_none() {
-                    bail!("arp has: on, mode, rate, gate, octaves, swing, latch, steps, transpose");
-                }
-                home[&lhs[4..]] = value_of(rhs);
+                arp_set(home, &lhs[4..], rhs)?;
             }
         } else if rack && lhs == "devices" && op == "+=" {
             let (id, what) = rhs.split_once(':').ok_or_else(|| anyhow!("devices+=<name>:<what> - an instrument (devices+=lead:yinse:synth/cloudbeer/supersaw), an effect (devices+=hall:reverb(mix=0.3)), or mix, math, lfo, follower"))?;
@@ -806,11 +843,7 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
                 if !home.is_object() {
                     *home = serde_json::to_value(muser_engine::arp::ArpSetup::default())?;
                 }
-                let field = &path[4..];
-                if home.get(field).is_none() {
-                    bail!("arp has: on, mode, rate, gate, octaves, swing, latch, steps, transpose");
-                }
-                home[field] = value_of(rhs);
+                arp_set(home, &path[4..], rhs)?;
             }
         } else if layer.is_none() && path == "kind" {
             // 做什么用的：一层的写在那一层里，几层的写在最外面
@@ -931,7 +964,7 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
                 } else if op == "=" {
                     // 表：`osc1.table=saw`、`osc1.table=yinse:wavetable/akwf/epiano` 给这个振荡器一张自己的表
                     if let Some(osc) = path.strip_suffix(".table") {
-                        let n = step(osc).1.ok_or_else(|| anyhow!("'{lhs}': osc1.table or osc2.table"))?;
+                        let n = step(osc).1.ok_or_else(|| anyhow!("'{lhs}': osc1.table … osc4.table"))?;
                         let key = format!("t{}", n + 1);
                         p["tables"][&key] = value_of(rhs);
                         *walk(p, &format!("{osc}.table"))? = json!(key);

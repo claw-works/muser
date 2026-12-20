@@ -3,6 +3,25 @@
 Each release's notes on GitHub are the section for its tag below (the release workflow copies it).
 Write the next version's section here before tagging; the heading must be `## vX.Y.Z`.
 
+## v0.10.1
+
+In progress.
+
+### Wavetable instruments
+
+- **Up to four oscillators** (two before). Each sounds on its own; FM, AM, ring modulation and sync come from "the other" oscillator: the next one unless `"by"` names it - with two, each other (as before); with three or four a chain 1 ← 2 ← 3 ← 4, which is how the electric pianos, bells and basses of the eighties' FM synthesizers are built; `"by"` its own number is feedback. The modulation matrix takes `osc3.…` and `osc4.…`, projects `table3` / `table4` and `position3` / `position4`, `muser yinse set x "osc+=copy" osc3.octave=-1`, and the Synth page has "+ oscillator" up to four. Files that use more than two oscillators or `by` say `"version": 2`: muser 0.10.0 asks to be updated instead of misreading them.
+
+- **In the library: 45 classic synthesizer sounds** (64 wavetable instruments in all), written as recipes after the usual way each kind of sound is built, named for what they are: basses (acid, round analog, FM, rubber, organ, octave), leads (chip, glide, funk worm, hoover, whistle, hollow, feedback), pads (string machine, warm, choir, sweep, PWM, dark drone, bell pad), keys (FM electric piano, analog brass, organ, clav, poly keys, rave stab, soft keys), plucks and bells (harp, arp pluck, kalimba, tubular bell, music box, crystal bell, marimba, vibes), four that run when a key is held (Berlin sequence, trance gate, octave-jump bass, bell rain) and six effects (riser, downer, wind, laser, siren, sub boom). Thirteen of them use three or four oscillators or `by` and need this version.
+
+- **The arpeggiator plays accompaniment patterns.** A step can say which of the held notes it plays (`pick`: 1 the lowest, 2 the next …, past the chord an octave higher; -1 all together; -2 all but the lowest) and how many steps its note lasts (`hold`) - broken chords and rhythm figures instead of only an order. Seventeen common ones have names and can be loaded: Alberti bass, broken chords up and up-and-down, a ballad arpeggio, the guitar's 5 3 2 3 1 3 2 3 fingerpicking and its held-top variant, a sweep, waltz, oom-pah, block chords in eighths, off-beat chords, a sixteenth-note strum, tresillo, son clave, gallop, octave bass, root-fifth-octave. On the instrument page: "pattern…" in the arpeggiator block, and a row per step for which note it plays (shift-click a step for its length); `muser yinse set x arp.pattern=waltz`; `muser desk --arp alberti`. The box shows which pattern the steps are; edit a step and it is "custom", which can be saved under a name (`$MUSER_HOME/arp-patterns.json`: found by every instrument, the command line and `muser desk`). When every step names its note, "order" and "octaves" are greyed: they do nothing then. The page has a tempo and a meter (taken from the project when there is one): patterns that do not fit the meter are marked and listed last, the step grid breaks into bars (up to two bars - longer phrases are loops), and "start again every bar" (`"bar": 3` in the file: beats in a bar) cuts a phrase at every bar line instead of letting it drift. A phrase may have up to 256 steps (64 before). Files that use `pick` or `hold` say `"version": 2`.
+
+### Playing live
+
+- The instrument page's top bar is shorter: "Save as", "Advanced", "EN" / "中". "Copy for a project" is gone: a project names the instrument, and `muser export-project` takes it along.
+
+- **`muser desk`: play without opening a browser.** `muser desk <instrument> [knob=value …]` puts an instrument on the sound card and a MIDI keyboard plays it; run it again to change the instrument or turn a knob while playing; `muser desk` says what is playing and which keyboards there are; `--off`, `--quit`. For agents: "open the desk with a sound like raindrops" is `muser yinse new …` and `muser desk <name>`. It is the instrument page's process in the background, so the page - if opened - shows the instrument that is playing.
+- **A MIDI keyboard goes straight into muser** (keys, velocity, bend, wheel, pedal; plugged in or out at any time), not through the browser: the page only shows which devices there are and which keys are down, so playing does not depend on the page being in front or on the browser's timing.
+
 ## v0.10.0
 
 A synthesizer of muser's own - wavetable instruments, racks, drum machines, slices - whose sounds are small files in the yinse library; a page that looks like an instrument to choose and play them; and the tools for agents to make them without ears.

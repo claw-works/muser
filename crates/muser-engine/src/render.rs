@@ -1289,8 +1289,10 @@ fn instrument_key(project: &Project, ti: usize, cx: &Ctx) -> u64 {
         .or_else(|| t.instrument.trim().strip_prefix("yinse:").filter(|p| crate::drum_machine::is_drum(p)).map(crate::drum_machine::version))
         .or_else(|| {
             t.instrument.trim().strip_prefix("yinse:").filter(|p| crate::yinse_synth::is_synth(p)).map(|p| {
-                let swapped: Vec<String> =
-                    ["table1", "table2"].iter().filter_map(|k| t.instrument_params.get(*k)?.as_str().map(crate::yinse_synth::wavetable_version)).collect();
+                let swapped: Vec<String> = crate::yinse_synth::TABLE_PARAMS
+                    .iter()
+                    .filter_map(|k| t.instrument_params.get(*k)?.as_str().map(crate::yinse_synth::wavetable_version))
+                    .collect();
                 format!("{}|{}", crate::yinse_synth::version(p), swapped.join("|"))
             })
         });

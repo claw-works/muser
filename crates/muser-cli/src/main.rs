@@ -12,10 +12,13 @@
 //! - `new [-o project.json]`                生成一个示例工程 JSON（供 AI 参考格式）
 
 mod clipedit;
+mod desk;
 mod export_project;
 mod live;
 mod loop_edit;
 mod lyrics;
+#[cfg(feature = "device")]
+mod midi_in;
 mod play;
 mod poly;
 mod self_update;
@@ -138,6 +141,39 @@ enum Command {
         #[arg(long)]
         family: Option<String>,
         /// Output as JSON (easy for AI to parse).
+        #[arg(long)]
+        json: bool,
+    },
+    /// Play an instrument live without opening a browser: it goes on this machine's sound card and a MIDI keyboard plays it (muser reads the keyboard
+    /// itself; plug it in at any time). Run it again to change the instrument or turn a knob while playing. `muser desk yinse:synth/cloudbeer/dub-pluck
+    /// bright=0.3 space=0.5` starts (any "instrument" a project can name; a name alone is one of your own: `muser yinse new rain --kind pluck …` then
+    /// `muser desk rain`); `muser desk bright=-0.2` turns a knob of what is playing; `muser desk` says what is playing and which keyboards there are;
+    /// `--off` stops the sound, `--quit` ends it. Behind it is the instrument page's process (started in the background if it is not running): the
+    /// page at the address it prints shows the same instrument, but does not have to be open.
+    Desk {
+        /// An instrument, and/or name=value for its knobs (the six: bright attack release motion width space; its own macros; anything `instrument_params` takes).
+        args: Vec<String>,
+        /// Tempo for what follows the beat (LFOs in beats, echoes, the arpeggiator).
+        #[arg(long)]
+        tempo: Option<f64>,
+        /// Play held chords in an accompaniment pattern (the performance arpeggiator): alberti, broken-up, broken-updown, ballad, guitar-pick, guitar-pick-held, sweep, waltz, oom-pah,
+        /// chords-8, offbeat, strum-16, tresillo, son-clave, gallop, octave-bass, fifth-octave; "off" stops it.
+        #[arg(long)]
+        arp: Option<String>,
+        /// A project: the instruments in the yinse/ folder next to it are found too (only when this starts the desk).
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long, default_value_t = 8747)]
+        port: u16,
+        /// Stop playing (the sound card is let go; the desk stays for the next instrument).
+        #[arg(long)]
+        off: bool,
+        /// Stop playing and end the desk's background process.
+        #[arg(long)]
+        quit: bool,
+        /// Also open the page in the browser.
+        #[arg(long)]
+        open: bool,
         #[arg(long)]
         json: bool,
     },
@@ -983,6 +1019,9 @@ fn run() -> Result<()> {
         Command::Instruments { name, family, json } => cmd_instruments(name.as_deref(), family.as_deref(), json),
         Command::Effects { name, json } => cmd_effects(name.as_deref(), json),
         Command::Luogu { text, unit } => cmd_luogu(text.as_deref(), unit).map_err(anyhow::Error::msg),
+        Command::Desk { args, tempo, arp, project, port, off, quit, open, json } => {
+            desk::run(&args, tempo, arp.as_deref(), project.as_deref(), port, off, quit, open, json)
+        }
         Command::Rap { text, unit, json } => cmd_rap(&text, unit, json).map_err(anyhow::Error::msg),
         Command::New { output } => cmd_new(output.as_deref()),
         Command::SelfUpdate { check, version } => self_update::run(check, version),

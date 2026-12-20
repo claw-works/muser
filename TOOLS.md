@@ -167,6 +167,10 @@ The yinse library: instruments as small files (`"instrument": "yinse:<family>/<o
 - `install <family>/<owner>/<name>`: a synth or a rack brings its wavetables and the instruments it is built on; sounds kept in other people's repositories and registered in the library are fetched from there. `search` also lists wavetables.
 - Families added in 0.10: `synth` (wavetable instruments), `rack` (devices wired together), `drum` (drum machines made of synthesis recipes: `yinse:drum/cloudbeer/606`, `…/808`, `…/909`), `slice`, `preset` (another instrument with its parameters set, saved from the instrument page); `yinse:wavetable/<owner>/<name>` are the tables.
 
+### `muser desk [<instrument>] [name=value …] [--tempo T] [--off] [--quit] [--open] [--json]`
+
+Play an instrument live without a browser: it goes on this machine's sound card and a MIDI keyboard plays it (muser reads the keyboard itself - keys, velocity, bend, wheel, pedal; plugged in or out at any time). Run again to change the instrument or turn a knob while playing: `muser desk yinse:synth/cloudbeer/dub-pluck space=0.5`, `muser desk rain` (a name alone is one of your own from `muser yinse new`), `muser desk bright=-0.2`, `muser desk` (what is playing, which keyboards), `--off`, `--quit`. Behind it is the instrument page's process, started in the background when it is not running; the page (address printed) shows the same instrument but need not be open.
+
 ### `muser export-project <project> [-o <folder>] [--force]`
 
 The project as a folder that can be moved to another machine: the project file, every `yinse:` sound it uses (with what those are built on) copied into `<folder>/yinse/`, and the files it refers to by relative path. Lists what stays behind (plugins, voicebanks, trained singers, absolute paths).

@@ -60,6 +60,24 @@ Reach for the knobs first; go into `filter.cutoff`, `env.amp.attack`, `mod+=…`
 - The first ones in the library: `supersaw`, `reese-bass`, `wobble-bass`, `growl-bass`, `pluck`, `evolving-pad`, `sync-lead`, `808-bass`, `fm-bell`, `pwm-keys`,
   `ring-bell` (ring modulation), `sync-sweep-bass` (oscillator sync), `anthem-stack` (three layers).
 
+## Putting it under the user's hands: `muser desk`
+
+When the user wants to play ("open the instrument desk, I want a sound like raindrops that breathes"): find or make the sound, then put it on the sound card.
+No browser is needed; a MIDI keyboard plugged into the machine plays it at once.
+
+```bash
+muser yinse new rain --kind pluck release=0.4 space=0.5 motion=0.6   # or choose one: muser yinse search / list
+muser desk rain                 # on the sound card; prints the sound card, the latency and the MIDI keyboards found
+muser desk space=0.7            # turn a knob of what is playing (the user is still playing)
+muser yinse set rain filter.cutoff=1800 && muser desk rain   # changed the instrument itself: load it again
+muser desk yinse:synth/cloudbeer/glass-choir                # another instrument; held keys carry over
+muser desk                      # what is playing
+muser desk --off                # stop; --quit also ends the background process
+```
+
+Any `"instrument"` a project can name works (built-in ones, sampled ones, racks, drum machines). If no keyboard is found, say so and give the page's
+address (the computer keyboard plays there). You cannot hear it: say what you made in words (`muser yinse set` and `check` measure it) and ask.
+
 ## Making an instrument for a song
 
 When the person describes a sound ("a bass that talks, with some metal in it"), make it next to the project, in `yinse/`:
@@ -174,10 +192,15 @@ What it keeps is the timbre at each moment, not the sound: breath, attack and vi
   "voice": { "polyphony": 8, "mono": true, "legato": true, "glide": 0.04 }, "level_db": -3, "velocity": 0.5 }
 ```
 
-- **between the two oscillators**: `fm` (the other one drives this one's phase: bells, growl), `am` (its level follows the other), `ring` (the two multiplied:
+- **between oscillators** (an instrument has one to four): `fm` (another one drives this one's phase: bells, growl), `am` (its level follows the other), `ring` (the two multiplied:
   what sounds is the sum and the difference of their pitches - clangorous; keep both near a sine), `"sync": true` (the other oscillator restarts this one every
   cycle: the pitch is the other's, this one's own pitch only shapes the tone - sweep it with an envelope on `osc1.pitch` for the tearing sync sound).
   The other oscillator can have `level` 0 and still do this.
+  **Which one is "the other"**: the next oscillator (the last one's is the first) - with two, each other; with three or four a chain, 1 ← 2 ← 3 ← 4:
+  oscillator 1 sounds, 2 shapes it, 3 shapes 2 (electric pianos, bells and basses of the eighties' FM synthesizers: sines at ratios 1, 2, 3, 14 …,
+  the modulators' `level` 0, their depth from an envelope: `mod+=env2>osc1.fm*0.8`). `"by": 3` names another; `"by"` its own number is feedback
+  (a sine turning into a saw as `fm` rises). Three oscillators with `fm` 0 are simply three sounds: saws an octave and a fifth apart, or three slightly detuned.
+  `muser yinse set x "osc+=copy" osc3.octave=-1 osc3.level=0.5` adds one; four oscillators with sixteen unison voices each cost twice what two do.
 - **warp modes**: `sync` (the table is read 1 … 8 times a cycle: the classic sync sweep), `bend`, `squeeze` (pulse width), `mirror`, `quantize` (steps, digital), `asym`.
 - **filter models**: `off`, `lp12`, `lp24`, `hp12`, `hp24`, `bp12`, `notch`.
 - **LFO shapes**: `sine`, `triangle`, `saw_up`, `saw_down`, `square`, or points `[[x, y], …]` (both 0 … 1). `rate` in Hz, or `beats` per cycle. `once` plays it one time: a drawn envelope.
@@ -219,6 +242,15 @@ With `arp` the keys that are held are played one after another in time with the 
 the share of the step a note lasts, `octaves` 1 … 4, `swing` 0 … 0.5. `steps` turns it into a sequence: a level for every step (0 is a rest),
 `transpose` semitones for every step, both going round - hold one key and a phrase runs. This is what "sequence" presets of other synths are.
 In a project write the chord as long notes; the instrument does the rest (and the notes sound in the render exactly as when played).
+**Accompaniment patterns** (0.10.1): `pick` says which of the held notes a step plays - 1 the lowest, 2 the next … (past the chord it goes on an octave
+higher: with a triad 4 is the root an octave up), 0 by `mode`, -1 all of them together, -2 all but the lowest - and `hold` how many steps a step's
+note lasts. `"pick": [1, 3, 2, 3]` is an Alberti bass, `"pick": [1, -2, -2]` at `rate` 1 a waltz. The common ones have names:
+`muser yinse set name arp.pattern=alberti` (also `broken-up`, `broken-updown`, `ballad`, `guitar-pick` (strings 5 3 2 3 1 3 2 3), `guitar-pick-held`, `sweep`, `waltz`, `oom-pah`, `chords-8`, `offbeat`,
+`strum-16`, `tresillo`, `son-clave`, `gallop`, `octave-bass`, `fifth-octave`; a wrong name lists them with what they are). For playing live on
+any instrument: `muser desk --arp waltz` (`--arp off`), or "pattern…" in the arpeggiator block of the instrument page.
+A pattern has a length in beats (Alberti 1, waltz 3, ballad 4 …): use one that divides the bar, or write `"bar": 3` (beats in a bar) and the phrase
+starts again at every bar line whatever its length. The phrase also starts again whenever a chord is struck after all keys were up, so chords
+written bar by bar are in step anyway. Up to two bars belong in an arpeggiator; a longer written phrase is a loop or a clip.
 `muser yinse set name arp.mode=updown 'arp.steps=[1,0,1,1]'` makes or changes it, `arp=off` removes it. In a layered file `arp` is written outside
 the layers. Any other instrument gets one by being saved as a new instrument (a preset, `"arp"` beside its `params`); a rack has its own `"arp"`. On the instrument page the arpeggiator belongs to the playing (any instrument, live); a synth keeps it when the box is ticked on saving.
 

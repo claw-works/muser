@@ -985,10 +985,12 @@ dependencies = [
 
 [[package]]
 name = "muser-cli"
-version = "0.10.0"
+version = "0.10.1-dev"
 dependencies = [
  "anyhow",
  "clap",
+ "core-foundation",
+ "midir",
  "muser-core",
  "muser-engine",
  "serde",
@@ -998,7 +1000,7 @@ dependencies = [
 
 [[package]]
 name = "muser-core"
-version = "0.10.0"
+version = "0.10.1-dev"
 dependencies = [
  "serde",
  "serde_json",
@@ -1007,7 +1009,7 @@ dependencies = [
 
 [[package]]
 name = "muser-engine"
-version = "0.10.0"
+version = "0.10.1-dev"
 dependencies = [
  "libc",
  "manguebyte",
@@ -1024,7 +1026,7 @@ dependencies = [
 
 [[package]]
 name = "muser-mcp"
-version = "0.10.0"
+version = "0.10.1-dev"
 dependencies = [
  "anyhow",
  "muser-core",

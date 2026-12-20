@@ -301,8 +301,8 @@ impl Project {
             for t in &mut self.tracks {
                 fix(&mut t.instrument_params);
                 fx(&mut t.effects);
-                // 波表合成器换的波表（`table1` / `table2`）写的是 wav 的相对路径时，也相对工程所在目录
-                for key in ["table1", "table2"] {
+                // 波表合成器换的波表（`table1` … `table4`）写的是 wav 的相对路径时，也相对工程所在目录
+                for key in ["table1", "table2", "table3", "table4"] {
                     if let Some(serde_json::Value::String(st)) = t.instrument_params.get_mut(key) {
                         let p = std::path::Path::new(st.as_str());
                         if !st.starts_with("yinse:") && !st.starts_with('~') && p.is_relative() {

@@ -29,6 +29,11 @@ pub(crate) struct State {
     /// 现弹现响：接在声卡上的那件乐器（页面上打开键盘演奏才有）。
     #[cfg(feature = "device")]
     keys: std::sync::Mutex<Option<muser_engine::keys::Keys>>,
+    /// MIDI 键盘：直接进 muser，不经过页面（页面只看）。只有开着页面的那个进程有。
+    #[cfg(feature = "device")]
+    midi: Option<crate::midi_in::MidiIn>,
+    /// 现在弹的是哪件（乐器、参数、速度）：`muser desk` 和页面都来问。
+    now: std::sync::Mutex<Option<Value>>,
 }
 
 fn name_ok(s: &str) -> bool {
@@ -40,8 +45,30 @@ fn same(a: &Path, b: &Path) -> bool {
 }
 
 /// 写成文件的样子：`format` 和 `name` 在最前面（认文件是哪一种的时候只看开头一小段；人看也顺）。
+/// 用没用到新版本才有的东西（两个以上的振荡器、`by`）：整份文件里哪一层用了都算。
+fn needs_v2(v: &Value) -> bool {
+    match v {
+        Value::Object(o) => {
+            // 琶音器：超过 64 步，或者有哪一步指定了弹第几个音、拖了不止一步
+            let arp = |k: &str| o.get("arp").and_then(|a| a[k].as_array()).cloned().unwrap_or_default();
+            o.get("osc").and_then(Value::as_array).is_some_and(|osc| osc.len() > 2 || osc.iter().any(|x| x["by"].as_u64().is_some_and(|b| b > 0)))
+                || arp("steps").len() > 64
+                || arp("pick").iter().any(|v| v.as_i64() != Some(0))
+                || arp("hold").iter().any(|v| v.as_f64() != Some(1.0))
+                || o.get("arp").is_some_and(|a| a["bar"].as_f64().is_some_and(|b| b > 0.0))
+                || o.values().any(needs_v2)
+        }
+        Value::Array(a) => a.iter().any(needs_v2),
+        _ => false,
+    }
+}
+
 fn file_text(doc: &Value) -> String {
     let mut rest = doc.clone();
+    // 用到了新东西的合成器文件写上版本：老的 muser 读到会说"更新 muser"
+    if rest["format"].as_str().is_none_or(|f| f == ys::FORMAT) && rest["version"].as_u64().unwrap_or(0) < 2 && needs_v2(&rest) {
+        rest["version"] = json!(2);
+    }
     let mut head = String::from("{\n");
     for k in ["format", "name", "zh", "description", "base"] {
         if let Some(v) = rest.as_object_mut().and_then(|o| o.remove(k)) {
@@ -854,16 +881,29 @@ fn live(state: &State, what: &str, body: &Value) -> Result<Value, String> {
                 if what == "set" {
                     return Err("not playing".into());
                 }
-                *slot = Some(Keys::start()?);
+                let keys = Keys::start()?;
+                if let Some(midi) = &state.midi {
+                    midi.set_target(Some(keys.input()));
+                }
+                *slot = Some(keys);
             }
             let keys = slot.as_ref().ok_or("no audio device")?;
             let instrument = instrument_of(state, body)?;
             let params: muser_core::InstrumentParams =
                 body["params"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
             keys.set_instrument(&instrument, &params, body["tempo"].as_f64().unwrap_or(120.0).clamp(30.0, 300.0))?;
+            // 记下来：写得出名字的记名字（页面上正改着的草稿不算），参数、速度跟着
+            let tempo = body["tempo"].as_f64().unwrap_or(120.0).clamp(30.0, 300.0);
+            let spec = body["spec"].as_str().map_or_else(|| json!(instrument), |s| json!(s));
+            *state.now.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some(json!({ "spec": spec, "params": body["params"].as_object().cloned().unwrap_or_default(), "tempo": tempo }));
             Ok(status(keys))
         }
         "off" => {
+            if let Some(midi) = &state.midi {
+                midi.set_target(None);
+            }
+            *state.now.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             *slot = None;
             Ok(json!({}))
         }
@@ -878,7 +918,13 @@ fn live(state: &State, what: &str, body: &Value) -> Result<Value, String> {
                         keys.note_off(key);
                     }
                 }
-                "param" => keys.set_param(body["name"].as_str().unwrap_or(""), body["value"].as_f64().unwrap_or(0.0)),
+                "param" => {
+                    let (name, value) = (body["name"].as_str().unwrap_or(""), body["value"].as_f64().unwrap_or(0.0));
+                    keys.set_param(name, value);
+                    if let Some(now) = state.now.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
+                        now["params"][name] = json!(value);
+                    }
+                }
                 "pedal" => keys.pedal(body["down"].as_bool().unwrap_or(false)),
                 // 演奏用的琶音器（不属于乐器）：给一份设置就开，null 就关
                 "arp" => {
@@ -910,6 +956,78 @@ fn live(state: &State, what: &str, body: &Value) -> Result<Value, String> {
 #[cfg(not(feature = "device"))]
 fn live(_: &State, _: &str, _: &Value) -> Result<Value, String> {
     Err("this build of muser has no audio device support".into())
+}
+
+fn song_time(state: &State) -> Value {
+    let Some(doc) = state.project.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()) else {
+        return json!({});
+    };
+    let (n, d) = (doc["time_signature"]["numerator"].as_u64().unwrap_or(4), doc["time_signature"]["denominator"].as_u64().unwrap_or(4));
+    json!({ "name": doc["name"], "tempo": doc["tempo"].as_f64(), "meter": [n, d] })
+}
+
+/// 伴奏型的清单：内置的在前，自己存的在后（`mine`）。`beats`：这个型一圈几拍。
+fn arp_patterns() -> Value {
+    use muser_engine::arp;
+    let beats = |v: &Value| {
+        let n = ["steps", "transpose", "pick", "hold"].iter().map(|k| v[*k].as_array().map_or(0, Vec::len)).max().unwrap_or(0).max(1);
+        (n as f64 * v["rate"].as_f64().unwrap_or(0.25) * 1000.0).round() / 1000.0
+    };
+    let mut out: Vec<Value> = arp::PATTERNS
+        .iter()
+        .map(|(name, zh, en, text)| {
+            let setup = serde_json::from_str::<Value>(text).unwrap_or(Value::Null);
+            json!({ "name": name, "zh": zh, "description": en, "beats": beats(&setup), "setup": setup })
+        })
+        .collect();
+    for (name, a) in arp::user_patterns() {
+        let mut setup = serde_json::to_value(&a).unwrap_or(Value::Null);
+        if let Some(o) = setup.as_object_mut() {
+            o.remove("on");
+            o.remove("latch");
+        }
+        out.push(json!({ "name": name, "zh": name, "description": "", "beats": beats(&setup), "mine": true, "setup": setup }));
+    }
+    json!(out)
+}
+
+fn live_now(state: &State) -> Value {
+    let now = state.now.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    let mut v = json!({ "playing": now.is_some(), "midi": midi_seen(state, 0) });
+    if let Some(n) = now {
+        v["spec"] = n["spec"].clone();
+        v["params"] = n["params"].clone();
+        v["tempo"] = n["tempo"].clone();
+        v["status"] = live(state, "status", &Value::Null).unwrap_or(Value::Null);
+    }
+    v
+}
+
+#[cfg(feature = "device")]
+fn midi_seen(state: &State, since: u64) -> Value {
+    match &state.midi {
+        Some(m) => m.wait(since, std::time::Duration::from_secs(20)),
+        None => json!({ "seq": 0, "devices": [], "held": [] }),
+    }
+}
+
+#[cfg(not(feature = "device"))]
+fn midi_seen(_: &State, _: u64) -> Value {
+    // 没有声卡的版本：也没有 MIDI（seq 0：页面过一会儿再问）
+    json!({ "seq": 0, "devices": [], "held": [] })
+}
+
+#[cfg(feature = "device")]
+fn midi_bend_range(state: &State, semitones: f64) -> Value {
+    if let Some(m) = &state.midi {
+        m.set_bend_range(semitones);
+    }
+    json!({})
+}
+
+#[cfg(not(feature = "device"))]
+fn midi_bend_range(_: &State, _: f64) -> Value {
+    json!({})
 }
 
 fn instrument_of(state: &State, body: &Value) -> Result<String, String> {
@@ -1238,6 +1356,30 @@ fn handle(mut req: tiny_http::Request, port: u16, state: &State) {
             );
         }
         (Method::Get, "/api/info") => answer(req, info(state, q.get("spec").map_or("", String::as_str))),
+        // MIDI 键盘现在的样子（设备、按着的键、轮子、踏板）：页面只看。带着上回的 seq 来问，有变化才回（最多等 20 秒）
+        // 现在弹的是什么（muser desk 用；页面打开的时候也先问一声，接着弹那一件）
+        // 有名字的伴奏型（琶音器那一块的"载入…"）
+        (Method::Get, "/api/arp/patterns") => answer(req, Ok(arp_patterns())),
+        // 正在做的那首歌的速度和拍号（没有工程就是空的）：演奏台的速度、拍子跟着它
+        (Method::Get, "/api/song") => answer(req, Ok(song_time(state))),
+        // 存一个自己的伴奏型（`setup` 不写就是删掉）：记在这台机器上，哪件乐器、命令行都能载
+        (Method::Post, "/api/arp/save") => answer(
+            req,
+            (|| {
+                let setup: Option<muser_engine::arp::ArpSetup> =
+                    if body["setup"].is_object() { Some(serde_json::from_value(body["setup"].clone()).map_err(|e| format!("arp: {e}"))?) } else { None };
+                muser_engine::arp::save_user_pattern(body["name"].as_str().unwrap_or(""), setup.as_ref())?;
+                Ok(arp_patterns())
+            })(),
+        ),
+        (Method::Get, "/api/live/now") => answer(req, Ok(live_now(state))),
+        (Method::Post, "/api/quit") => {
+            answer(req, Ok(json!({})));
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            std::process::exit(0);
+        }
+        (Method::Get, "/api/midi") => answer(req, Ok(midi_seen(state, q.get("since").and_then(|s| s.parse().ok()).unwrap_or(0)))),
+        (Method::Post, "/api/midi/bend-range") => answer(req, Ok(midi_bend_range(state, body["semitones"].as_f64().unwrap_or(2.0)))),
         (Method::Post, "/api/source") => answer(req, source(body["path"].as_str().unwrap_or(""))),
         (Method::Post, "/api/pick") => answer(req, pick_folder()),
         // 这台机器上还没有合成器的音色：把官方库里的波表合成器、机架、鼓机装下来（要联网）
@@ -1307,6 +1449,9 @@ pub(crate) fn state_for(project: Option<&str>) -> State {
         draft: std::env::temp_dir().join(format!("muser-synth-cmd-{}.yinse.json", std::process::id())),
         #[cfg(feature = "device")]
         keys: std::sync::Mutex::new(None),
+        #[cfg(feature = "device")]
+        midi: None,
+        now: std::sync::Mutex::new(None),
     }
 }
 
@@ -1326,6 +1471,9 @@ pub fn run(project: Option<String>, port: u16, open_page: bool) -> Result<()> {
         draft: std::env::temp_dir().join(format!("muser-synth-edit-{port}.yinse.json")),
         #[cfg(feature = "device")]
         keys: std::sync::Mutex::new(None),
+        #[cfg(feature = "device")]
+        midi: Some(crate::midi_in::MidiIn::start()),
+        now: std::sync::Mutex::new(None),
     };
     let url = format!("http://127.0.0.1:{port}/");
     println!("muser yinse edit started: {url}  (local only, no auth; Ctrl+C to quit)");

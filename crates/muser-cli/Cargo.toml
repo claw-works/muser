@@ -19,6 +19,12 @@ anyhow = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tiny_http = "=0.12.0"
+# MIDI 键盘直接进 muser（不经过浏览器）：随 device 一起
+midir = { version = "0.11", optional = true }
+
+# macOS 上 MIDI 设备插拔的通知要转 run loop 才收得到
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = { version = "0.10", optional = true }
 
 [features]
 default = ["device", "host"]
@@ -26,7 +32,7 @@ default = ["device", "host"]
 host = ["muser-engine/host"]
 ## 本机声卡播放（muser view --device），默认启用。Linux 上需要 ALSA 开发包（libasound2-dev）；
 ## 不要时：--no-default-features --features muser-cli/host,muser-mcp/host（保留插件宿主）。
-device = ["muser-engine/devices"]
+device = ["muser-engine/devices", "dep:midir", "dep:core-foundation"]
 
 [lints]
 workspace = true
