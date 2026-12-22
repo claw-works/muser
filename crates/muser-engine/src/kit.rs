@@ -16,10 +16,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::instrument::Playable;
 use crate::percussion::{Kit, KitParams, NoiseLayer, PieceDef, PieceSet};
+use crate::shimmer::{Shimmer, ShimmerDef};
 
 pub const FORMAT: &str = "muser-yinse-kit";
 /// 这个版本的 muser 读得懂的最高版本。
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// 一套打击乐的文件。`format` 必须是第一个键（读乐器时只看文件头就知道是不是一套鼓）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -168,6 +169,9 @@ pub struct Part {
     pub swell_above: f64,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub drive: f64,
+    /// 镲：各频带的强弱照录音那一下的起伏走（[`crate::shimmer`]，第 2 版起）；有它就不用模式和噪声层。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shimmer: Option<Shimmer>,
 }
 
 /// 敲下去之后音高滑多少半音、用多久；`from` 与 `velocity` 见 [`PieceDef::glide_from`]、[`PieceDef::glide_vel`]。
@@ -337,6 +341,7 @@ fn def(piece: &Piece, part: &Part) -> PieceDef {
         mode_attack: part.mode_attack,
         swell_above: part.swell_above,
         drive: part.drive,
+        shimmer: part.shimmer.as_ref().map(ShimmerDef::new),
     }
 }
 
@@ -368,7 +373,10 @@ pub fn build(file: KitFile, path: PathBuf) -> Result<Loaded, String> {
         }
         seen.extend(&p.keys);
         for part in p.all_parts() {
-            if part.modes.is_empty() && part.layers.is_empty() && part.noise.is_none_or(|n| n.level <= 0.0) {
+            if let Some(Err(e)) = part.shimmer.as_ref().map(Shimmer::check) {
+                return Err(format!("'{origin}': piece '{}': shimmer: {e}", p.name));
+            }
+            if part.shimmer.is_none() && part.modes.is_empty() && part.layers.is_empty() && part.noise.is_none_or(|n| n.level <= 0.0) {
                 return Err(format!("'{origin}': a part of piece '{}' has neither modes nor noise", p.name));
             }
             if part.f0 <= 0.0 || !part.f0.is_finite() || part.modes.iter().flatten().any(|v| !v.is_finite()) {

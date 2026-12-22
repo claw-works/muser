@@ -3,6 +3,13 @@
 Each release's notes on GitHub are the section for its tag below (the release workflow copies it).
 Write the next version's section here before tagging; the heading must be `## vX.Y.Z`.
 
+## v0.10.2
+
+### Drum kits from the library
+
+- **Cymbals that sound like cymbals.** An extracted open hi-hat, crash, china or splash is now measured band by band (a part's `shimmer`, `muser-yinse-kit` version 2): each third of an octave follows the level the recording had from moment to moment - the crash swelling after the stroke, the two hi-hat cymbals rattling against each other - filled with noise at first and the measured partials rising out of it. Before, a cymbal was up to 72 decaying sines plus band noise: hissy, a metallic knock at the start, no rattle. `muser yinse extract --kit` does this by itself for pieces named so; `"shimmer": true / false` per piece in `kit.json` decides otherwise. `tune`, `decay`, `tone`, `level`, `pan` and chokes work as before.
+- Kits with such pieces need this version (an older muser says so); kits without are still written as version 1.
+
 ## v0.10.1
 
 Four oscillators in a wavetable instrument, an arpeggiator that plays accompaniment patterns, and playing live without a browser - `muser desk` puts an instrument on the sound card and a MIDI keyboard goes straight into muser. In the library: 45 classic synthesizer sounds and 19 of muser's own.

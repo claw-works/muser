@@ -39,6 +39,8 @@ pub struct PieceInput {
     pub keys: Vec<u8>,
     pub chokes: Vec<u8>,
     pub hits: Vec<(PathBuf, f64)>,
+    /// 照镲来量（[`crate::shimmer_extract`]）：默认看名字，`kit.json` 里的 `"shimmer": true / false` 说了算。
+    pub shimmer: bool,
 }
 
 /// 量完一件报告什么。
@@ -708,7 +710,7 @@ pub fn hit_name(stem: &str) -> (String, Option<u8>, Option<f64>) {
 }
 
 /// 一堆单击的录音 → 每件的输入。键从文件名里的数字、`meta`（文件夹里的 `kit.json`：`{"pieces": {"<名>": {"key": 36, "keys": [36, 35],
-/// "zh": "底鼓", "chokes": [46]}}}`）或 GM 鼓件名（kick、snare、closed_hat …）来；没写力度的按响度从轻到重排。
+/// "zh": "底鼓", "chokes": [46], "shimmer": false}}}`）或 GM 鼓件名（kick、snare、closed_hat …）来；没写力度的按响度从轻到重排。
 /// 没写掐断的：有开镲（46）的话，闭镲（42）、踩镲（44）掐断它。
 pub fn group(files: &[PathBuf], meta: &serde_json::Value) -> Result<Vec<PieceInput>, String> {
     let mut pieces: Vec<PieceInput> = Vec::new();
@@ -736,6 +738,7 @@ pub fn group(files: &[PathBuf], meta: &serde_json::Value) -> Result<Vec<PieceInp
                 keys,
                 chokes: list(&about["chokes"]).unwrap_or_default(),
                 hits: Vec::new(),
+                shimmer: about["shimmer"].as_bool().unwrap_or_else(|| crate::shimmer_extract::is_cymbal(&name)),
             });
             pieces.len() - 1
         });
@@ -840,6 +843,7 @@ fn parts_of(timbre: &Timbre, velocity: &Velocity, seed: usize) -> (Vec<Part>, us
             mode_attack: if swell >= 0.03 { round((swell / 2.5).min(0.25), 2) } else { 0.0 },
             swell_above: 0.0,
             drive: 0.0,
+            shimmer: None,
         });
     }
     (parts, modes_n, layers_n)
@@ -866,9 +870,25 @@ fn piece(input: &PieceInput, index: usize) -> Result<(Piece, PieceReport), Strin
     }
     chosen.dedup();
     let (mut parts, mut velocities) = (Vec::new(), Vec::new());
-    let (mut modes_n, mut layers_n, mut parts_n, mut loudest) = (0, 0, 0, None);
+    let (mut modes_n, mut layers_n, mut parts_n, mut glide, mut seconds) = (0, 0, 0, None, 0.0);
     for (k, &h) in chosen.iter().enumerate() {
         let (at, lr) = &hits[h];
+        if input.shimmer {
+            let mut p = crate::shimmer_extract::part(lr, SR, index * 3 * STROKES + k * 3);
+            let s = p.shimmer.as_ref().expect("刚量的");
+            if s.bands.is_empty() {
+                return Err(format!("piece '{}': nothing measurable in its recording at velocity {at:.2}", input.name));
+            }
+            (modes_n, layers_n, parts_n) = (s.bands.iter().map(|b| b.modes.len()).sum(), s.bands.len(), 1);
+            seconds = lr[0].len() as f64 / SR;
+            if chosen.len() > 1 {
+                velocities.push(Stroke { at: round(*at, 3), parts: vec![p] });
+            } else {
+                p.velocity = Velocity { power: Some(1.4), at: Some(round(*at, 3)), ..Default::default() };
+                parts = vec![p];
+            }
+            continue;
+        }
         let timbre = analyze(lr);
         let velocity = if chosen.len() > 1 { Velocity::default() } else { Velocity { power: Some(1.4), at: Some(round(*at, 3)), ..Default::default() } };
         let (p, m, l) = parts_of(&timbre, &velocity, index * 3 * STROKES + k * 3);
@@ -876,14 +896,13 @@ fn piece(input: &PieceInput, index: usize) -> Result<(Piece, PieceReport), Strin
             return Err(format!("piece '{}': nothing measurable in its recording at velocity {at:.2}", input.name));
         }
         (modes_n, layers_n, parts_n) = (m, l, p.len());
-        loudest = Some(timbre);
+        (glide, seconds) = (timbre.glide, timbre.seconds);
         if chosen.len() > 1 {
             velocities.push(Stroke { at: round(*at, 3), parts: p });
         } else {
             parts = p;
         }
     }
-    let loudest = loudest.expect("至少一下");
     // 每个力度的录音有多响（头 0.6 秒，两个声道）：层与层之间的音量照它走。
     let levels: Vec<[f64; 2]> = if chosen.len() > 1 {
         hits.iter()
@@ -903,8 +922,8 @@ fn piece(input: &PieceInput, index: usize) -> Result<(Piece, PieceReport), Strin
         modes: modes_n,
         layers: layers_n,
         parts: parts_n,
-        glide: loudest.glide.map(|g| -g.semitones),
-        seconds: loudest.seconds,
+        glide: glide.map(|g| -g.semitones),
+        seconds,
     };
     Ok((
         Piece {
@@ -933,9 +952,11 @@ pub fn extract(name: &str, inputs: &[PieceInput], fallback: Option<&str>, mut on
         on_piece(&report);
         pieces.push(p);
     }
+    // 没用到第 2 版的东西（镲）就写第 1 版，老的 muser 也读得了。
+    let version = if pieces.iter().any(|p| p.all_parts().any(|part| part.shimmer.is_some())) { VERSION } else { 1 };
     Ok(KitFile {
         format: FORMAT.into(),
-        version: VERSION,
+        version,
         name: name.into(),
         level_db: 0.0,
         compress: None::<Compress>,
@@ -1124,7 +1145,7 @@ mod tests {
             manguebyte::prelude::wav::write_file(&path, &b, 48_000, manguebyte::prelude::WavFormat::Float32).unwrap();
             hits.push((path, v));
         }
-        let input = PieceInput { name: "kick".into(), zh: String::new(), keys: vec![36], chokes: vec![], hits: hits.clone() };
+        let input = PieceInput { name: "kick".into(), zh: String::new(), keys: vec![36], chokes: vec![], hits: hits.clone(), shimmer: false };
         let kit = extract("test", &[input], None, |_| {}).unwrap();
         // 三种力度各是一层；低的部分轻敲只轻几 dB，高的部分轻很多（各层自己量的音量）。
         let strokes = &kit.pieces[0].velocities;

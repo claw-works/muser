@@ -8,6 +8,8 @@ use core::f64::consts::TAU;
 
 use manguebyte::prelude::{AudioBuffer, NoteRef, ProcessSpec};
 
+use crate::shimmer::Cymbal;
+
 /// 一件打击乐的设计。
 #[derive(Debug, PartialEq)]
 pub struct PieceDef {
@@ -54,6 +56,8 @@ pub struct PieceDef {
     /// 共振推到饱和上多少（0 不推）：敲下去最响的那一段被软软地压平，余下的相对就大了，还多出一点奇次谐波——
     /// 压得很满的大鼓录音那种又厚又顶的"劲"。只管不去相关的件（鼓）。
     pub drive: f64,
+    /// 镲的发声（频带的强弱照录音走，见 [`crate::shimmer`]）；有它就不用上面的模式和噪声。
+    pub shimmer: Option<crate::shimmer::ShimmerDef>,
 }
 
 /// 一层带通噪声：频带（Hz），快、慢两段衰减各自多响（相对模态里最响的那个）与时间常数（秒），声像相对这一件偏多少。
@@ -406,6 +410,8 @@ pub(crate) struct Kit {
     hits: Vec<Hit>,
     /// 有噪声层的件各一组。
     washes: Vec<Wash>,
+    /// 照录音走的镲（[`PieceDef::shimmer`]）：第几件、它的发声。
+    cymbals: Vec<(usize, Cymbal)>,
     sr: f64,
     seed: u64,
     /// 整套的压缩（[`KitParams::compress`]）的包络。
@@ -415,12 +421,21 @@ pub(crate) struct Kit {
 impl Kit {
     pub(crate) fn new(params: KitParams) -> Self {
         // 先留四下的地方（一下 5 KB 多；一套分了力度层的鼓有几百个 Kit），敲得密了再长。
-        Self { hits: Vec::with_capacity(params.max_hits.clamp(1, 4)), params, washes: Vec::new(), sr: 48_000.0, seed: 0x9E37_79B9_7F4A_7C15, comp_env: 0.0 }
+        Self {
+            hits: Vec::with_capacity(params.max_hits.clamp(1, 4)),
+            cymbals: params.defs.iter().enumerate().filter_map(|(i, d)| Some((i, Cymbal::new(d.shimmer.as_ref()?, params.noise_seed + i)))).collect(),
+            params,
+            washes: Vec::new(),
+            sr: 48_000.0,
+            seed: 0x9E37_79B9_7F4A_7C15,
+            comp_env: 0.0,
+        }
     }
 
     pub(crate) fn prepare(&mut self, spec: &ProcessSpec) {
         self.sr = spec.sample_rate;
         self.hits.clear();
+        self.cymbals.iter_mut().for_each(|(_, c)| c.prepare(spec.sample_rate, spec.max_block_size));
         self.washes = self
             .params
             .defs
@@ -446,6 +461,16 @@ impl Kit {
             for w in &mut self.washes {
                 w.choked |= self.params.defs[w.piece].choke == def.choke;
             }
+            for (p, c) in &mut self.cymbals {
+                if self.params.defs[*p].choke == def.choke {
+                    c.choke();
+                }
+            }
+        }
+        if let Some((_, c)) = self.cymbals.iter_mut().find(|(p, _)| *p == i) {
+            self.seed = self.seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            c.strike(def.gain * set.level * v.powf(1.4), set, self.seed);
+            return;
         }
         if self.hits.len() >= self.params.max_hits.max(1) {
             self.hits.remove(0);
@@ -551,11 +576,13 @@ impl Kit {
             h.life = h.life.min(h.age + (0.015 * self.sr) as u32);
         }
         self.washes.iter_mut().for_each(|w| w.choked = true);
+        self.cymbals.iter_mut().for_each(|(_, c)| c.choke());
     }
 
     /// 没有东西在响（可以不算这一块）。
     pub(crate) fn idle(&self) -> bool {
         self.hits.is_empty()
+            && self.cymbals.iter().all(|(_, c)| c.idle())
             && self.washes.iter().all(|w| w.bands.iter().all(|b| b.energy[0] + b.energy[1] + b.pending[0] + b.pending[1] + b.rising[0] + b.rising[1] < 1e-14))
     }
 
@@ -586,6 +613,9 @@ impl Kit {
         self.hits.retain(|h| h.age < h.life);
         for w in &mut self.washes {
             w.process(buffer, sr);
+        }
+        for (_, c) in &mut self.cymbals {
+            c.process(buffer);
         }
         // 压缩：峰值包络（快起慢落），超过门限的按比例压下去，再整体补回来。
         if let Some((thr_db, ratio, attack, release, makeup_db)) = self.params.compress {

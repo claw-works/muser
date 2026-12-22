@@ -184,6 +184,8 @@ pub mod pedals;
 pub mod presets;
 pub mod rack;
 pub mod sfz;
+pub mod shimmer;
+pub mod shimmer_extract;
 pub mod slice;
 pub mod stand_in;
 pub mod synth_check;
