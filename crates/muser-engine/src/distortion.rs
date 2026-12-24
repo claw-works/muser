@@ -244,6 +244,11 @@ impl Chain {
                 buf.iter_channels_mut().for_each(|ch| ch.iter_mut().for_each(|x| *x += b));
             }
             self.shapers[i].process(buf);
+            if b != 0.0 {
+                // 偏置在静音时也有输出：减掉，不然去直流的滤波器从 0 追上去，开头"啪"一声
+                let rest = self.shapers[i].shape(b);
+                buf.iter_channels_mut().for_each(|ch| ch.iter_mut().for_each(|x| *x -= rest));
+            }
             self.dc[i].process(buf);
             if let Some(fs) = self.inter.get_mut(i) {
                 fs.iter_mut().for_each(|f| f.process(buf));
@@ -453,6 +458,21 @@ mod tests {
             at += m;
         }
         out
+    }
+
+    /// 静音进、静音出：偏置不能在开头（或者中途改驱动时）漏成"啪"的一声。
+    #[test]
+    fn silence_stays_silent() {
+        let peak = |b: &AudioBuffer<f32>| b.channel(0).iter().fold(0f32, |m, v| m.max(v.abs()));
+        for m in ["overdrive", "distortion", "fuzz", "fold"] {
+            let mut d = Distortion::new(m, 24.0, 6500.0, 100.0, "guitar", 0.0, 1.0);
+            let out = run(&mut d, &AudioBuffer::<f32>::new(2, 4800), 512);
+            assert!(peak(&out) < 1e-4, "{m}: 开头漏出 {}", peak(&out));
+            d.set_drive_db(40.0);
+            let mut b = AudioBuffer::<f32>::new(2, 512);
+            d.process(&mut b);
+            assert!(peak(&b) < 1e-4, "{m}: 改驱动漏出 {}", peak(&b));
+        }
     }
 
     /// 驱动加大，响度大致不变（补偿），声音变亮（中高频的谐波）；分块方式不影响结果。

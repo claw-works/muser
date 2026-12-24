@@ -311,6 +311,11 @@ impl Processor<f32> for Drive {
                 self.between[i - 1].process(buf, true);
             }
             self.shapers[i].process(buf);
+            if i == 0 && bias != 0.0 {
+                // 偏置在静音时也有输出：减掉，不然去直流的滤波器从 0 追上去，开头"啪"一声
+                let rest = self.shapers[i].shape(bias);
+                buf.iter_channels_mut().for_each(|ch| ch.iter_mut().for_each(|x| *x -= rest));
+            }
             self.after[i].process(buf, false);
         }
     }
@@ -625,6 +630,21 @@ mod tests {
         let fund = 2.0 * (re * re + im * im) / (x.len() as f64).powi(2);
         let total = x.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / x.len() as f64;
         (1.0 - fund / total.max(1e-12)).max(0.0).sqrt()
+    }
+
+    /// 静音进、静音出：偏置不能在开头（或者中途拧增益时）漏成"啪"的一声。
+    #[test]
+    fn silence_stays_silent() {
+        let peak = |b: &AudioBuffer<f32>| b.channel(0).iter().fold(0f32, |m, v| m.max(v.abs()));
+        for m in ["clean", "crunch", "lead", "metal"] {
+            let mut a = amp(m, "auto", NOON);
+            let out = run(&mut a, &AudioBuffer::<f32>::new(2, 4800));
+            assert!(peak(&out) < 1e-4, "{m}: 开头漏出 {}", peak(&out));
+            a.set("gain", 9.0);
+            let mut b = AudioBuffer::<f32>::new(2, 512);
+            a.process(&mut b);
+            assert!(peak(&b) < 1e-4, "{m}: 拧增益漏出 {}", peak(&b));
+        }
     }
 
     #[test]
