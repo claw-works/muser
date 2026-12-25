@@ -64,8 +64,8 @@ pub fn add(patch: &mut Value, name: &str) -> Result<String, String> {
             return Err(format!("'{name}' is in already ({from})"));
         }
     }
-    if lfos.len() >= 4 {
-        return Err(format!("'{name}' needs an LFO and all four are taken: remove one first"));
+    if lfos.len() >= crate::yinse_synth::MAX_LFO {
+        return Err(format!("'{name}' needs an LFO and all {} are taken: remove one first", crate::yinse_synth::MAX_LFO));
     }
 
     // 要动的东西得先有：低通、两边、第二个一样的振荡器

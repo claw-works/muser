@@ -125,7 +125,7 @@ pub fn random(kind: &str, d: &mut Dice, tables: &[String]) -> Value {
     };
     let steps = |d: &mut Dice| -> Value { (0..8).map(|k| json!([f64::from(k) / 8.0, d.range(0.0, 1.0)])).chain([json!([1.0, 0.0])]).collect() };
     let lfo = |d: &mut Dice, slow: f64, fast: f64| {
-        let shape = if d.chance(0.25) { steps(d) } else { json!(d.pick(&["sine", "sine", "triangle", "saw_down", "square"])) };
+        let shape = if d.chance(0.25) { steps(d) } else { json!(d.pick(&["sine", "triangle", "saw_down", "square", "wander", "step", "chaos"])) };
         json!({ "shape": shape, "rate": d.log(slow, fast) })
     };
     let lfos = if kind == "pad" { [lfo(d, 0.08, 1.5), lfo(d, 0.05, 0.6)] } else { [lfo(d, 0.3, 9.0), lfo(d, 0.1, 6.0)] };

@@ -373,6 +373,11 @@ pub fn show_text(cur: &Value) -> String {
                     num(&d["spread"])
                 );
             }
+            if let Some(notes) = o["snap"]["notes"].as_array() {
+                let name = ys::SCALES.iter().find(|s| json!(s.1) == o["snap"]["notes"]).map_or_else(|| json!(notes).to_string(), |s| s.0.to_string());
+                line +=
+                    &format!(", transposition snaps to {name}{}", o["snap"]["root"].as_u64().map_or(String::new(), |r| format!("@{}", KEYS[r as usize % 12])));
+            }
             let join = o["join"]["mode"].as_str().filter(|m| *m != "none");
             if let Some(m) = join {
                 line += &format!(", join {m} {}", num(&o["join"]["amount"]));
@@ -410,9 +415,9 @@ pub fn show_text(cur: &Value) -> String {
             num(&f["keytrack"]),
             num(&f["drive_db"])
         );
-        for k in ["amp", "env2", "env3"] {
+        for k in ["amp", "env2", "env3", "env4", "env5", "env6"] {
             let e = &p["env"][k];
-            let used = k == "amp" || p["mod"].as_array().into_iter().flatten().any(|m| m["source"] == k);
+            let used = k == "amp" || (e.is_object() && k > "env3") || p["mod"].as_array().into_iter().flatten().any(|m| m["source"] == k);
             if used {
                 let _ = writeln!(
                     out,
@@ -821,6 +826,42 @@ fn value_of(text: &str) -> Value {
     serde_json::from_str(text.trim()).unwrap_or_else(|_| json!(text.trim()))
 }
 
+const KEYS: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+/// 移调落在哪个音阶上：`minor`（从弹的那个键数起）、`minor@A`（A 小调）、`[0,3,7]@C`、整个写出来的 JSON。
+fn snap_of(text: &str) -> Result<Value> {
+    if matches!(text, "off" | "none") {
+        return Ok(Value::Null);
+    }
+    if text.starts_with('{') {
+        return Ok(value_of(text));
+    }
+    let (scale, root) = text.split_once('@').map_or((text, None), |(s, r)| (s, Some(r)));
+    let notes = match ys::SCALES.iter().find(|s| s.0 == scale) {
+        Some(s) => json!(s.1),
+        None => Some(value_of(scale)).filter(Value::is_array).ok_or_else(|| {
+            anyhow!(
+                "snap={text}: a scale ({}), a list of semitones like [0,3,7], or off; @A behind it counts from A instead of the key played",
+                ys::SCALES.iter().map(|s| s.0).collect::<Vec<_>>().join(", ")
+            )
+        })?,
+    };
+    let mut snap = json!({ "notes": notes });
+    if let Some(r) = root {
+        let sharp = match r.trim() {
+            "Db" => "C#",
+            "Eb" => "D#",
+            "Gb" => "F#",
+            "Ab" => "G#",
+            "Bb" => "A#",
+            r => r,
+        };
+        snap["root"] =
+            json!(KEYS.iter().position(|k| k.eq_ignore_ascii_case(sharp)).ok_or_else(|| anyhow!("snap={text}: '{r}' is not a note (C, C#, Db … B)"))?);
+    }
+    Ok(snap)
+}
+
 /// 路径的一节：`osc1` → ("osc", 第 0 个)；`filter` → ("filter", 没有)。
 fn step(seg: &str) -> (&str, Option<usize>) {
     let cut = seg.trim_end_matches(|c: char| c.is_ascii_digit()).len();
@@ -1093,6 +1134,12 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
                         };
                     }
                 }
+                // 第四个往后的包络：第一次写它的一样东西，就有了
+                if let Some(k) = path.strip_prefix("env.").and_then(|r| r.split_once('.')).map(|r| r.0).filter(|k| ["env4", "env5", "env6"].contains(k)) {
+                    if !p["env"][k].is_object() {
+                        p["env"][k] = serde_json::to_value(ys::Env::default())?;
+                    }
+                }
                 let macro_at = p["macros"].as_array().and_then(|m| m.iter().position(|m| m["name"] == path));
                 if let (Some(i), "=") = (macro_at, op) {
                     p["macros"][i]["value"] = value_of(rhs);
@@ -1111,6 +1158,8 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
                         *walk(p, &format!("{osc}.table"))? = json!(key);
                     } else if path.ends_with(".blend") && matches!(rhs, "off" | "none") {
                         *walk(p, path)? = Value::Null;
+                    } else if path.ends_with(".snap") {
+                        *walk(p, path)? = snap_of(rhs)?;
                     } else {
                         *walk(p, path)? = value_of(rhs);
                     }
@@ -1183,4 +1232,17 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
         print!("{}", measured(&spec, before.as_ref(), pitch)?);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scale_is_written_by_name() {
+        assert_eq!(snap_of("minor@A").unwrap(), json!({ "notes": [0, 2, 3, 5, 7, 8, 10], "root": 9 }));
+        assert_eq!(snap_of("[0,7]@Bb").unwrap(), json!({ "notes": [0, 7], "root": 10 }));
+        assert_eq!((snap_of("fifths").unwrap(), snap_of("off").unwrap()), (json!({ "notes": [0, 7] }), Value::Null));
+        assert!(snap_of("blues").is_err() && snap_of("minor@H").is_err());
+    }
 }

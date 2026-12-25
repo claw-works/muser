@@ -3,7 +3,7 @@
 A wavetable synthesizer in the style of Serum, with its sounds kept as files in the yinse library. Two kinds of thing:
 
 - A **synth instrument** `yinse:synth/<owner>/<name>`: the settings - two wavetable oscillators (position, unison, warp), sub oscillator, noise, filter,
-  three envelopes, four LFOs, a modulation matrix, up to four **macros** with names. It says which wavetables it uses.
+  three envelopes (up to six), up to twelve LFOs (some of them random), a modulation matrix, up to four **macros** with names. It says which wavetables it uses.
 - A **wavetable** `yinse:wavetable/<owner>/<name>`: a wav of single-cycle frames. It makes no sound by itself.
 
 Because the two are kept apart, one synth instrument with another wavetable is another instrument.
@@ -251,7 +251,13 @@ Measured on fourteen library synths (basses, leads, keys, plucks, pads, a bell),
 - **warp modes**: `sync` (the table is read 1 … 8 times a cycle: the classic sync sweep), `bend`, `squeeze` (pulse width), `mirror`, `quantize` (steps, digital), `asym`.
 - **filter models**: `off`, `lp12`, `lp24`, `hp12`, `hp24`, `bp12`, `notch`.
 - **LFO shapes**: `sine`, `triangle`, `saw_up`, `saw_down`, `square`, or points `[[x, y], …]` (both 0 … 1). `rate` in Hz, or `beats` per cycle. `once` plays it one time: a drawn envelope.
-- **mod sources**: `env2`, `env3`, `lfo1` … `lfo4`, `velocity`, `key` (octaves from C4), `wheel` (CC1), `pressure` (aftertouch: pressing on into the key, one for all or key by key), `random` (per note), a macro by name.
+- **LFOs that never repeat**: `wander` drifts to a new place each cycle, `step` jumps to one and stays, `chaos` circles and suddenly swings over. `rate` / `beats` say how often. Each note goes its own way; `"retrigger": false`: one for all the notes
+  (needed for effects and `vector`). The same song renders the same every time. Small and slow they keep a sound alive (`lfo+=wander@0.4 mod+=lfo1>osc1.pitch*0.06 mod+=lfo1>filter.cutoff*0.3`); large, they are the event.
+- **`osc[].snap`**: the oscillator's transposition (`octave`, `semi` and whatever modulates `oscN.pitch`) lands on the nearest note of a scale. `osc1.snap=minor-pentatonic` counts from the key played, `osc1.snap=minor@A` is A minor whatever is played,
+  `osc1.snap=[0,3,7]` your own, `osc1.snap=off`. In the file `{ "notes": [0, 3, 5, 7, 10], "root": 9 }` (`root` 0 = C, left out = the key). `pitch`, `fine`, glide and bends stay smooth. A held note that plays a tune: `lfo+=step@4 lfo1.delay=0.25 mod+=lfo1>osc1.pitch*12 osc1.snap=minor-pentatonic`
+  (`delay` lets the note itself be heard first; in a song use `lfo1.beats=0.5`). In harmony that changes, give `root` the song's key; two oscillators with different LFOs make two voices.
+- **more envelopes**: `env.env4.attack=0.5` adds `env4` (up to `env6`), a source like `env2`.
+- **mod sources**: `env2` … `env6`, `lfo1` … `lfo12`, `velocity`, `key` (octaves from C4), `wheel` (CC1), `bend` (the pitch wheel: two semitones = 1; `pitch_bend=0` stops it bending the pitch as well), `pressure` (aftertouch: pressing on into the key, one for all or key by key), `random` (per note), a macro by name.
   In a song nobody turns a wheel: draw it. `wheel` and `pressure` (0 … 1) are `instrument_params` and track `automation` like `cutoff`:
   `{"target": "instrument", "param": "pressure", "shape": "points", "points": [[0, 0], [2, 0], [4, 1]], "curve": "smooth"}` swells into the end of a held note.
 - **`via` and `curve`** on a modulation: `{ "source": "lfo1", "target": "pitch", "amount": 0.4, "via": "pressure" }` - the second source says how much of the first gets through (press harder, deeper vibrato; or `via` a macro, `env2`,
@@ -266,7 +272,7 @@ Measured on fourteen library synths (basses, leads, keys, plucks, pads, a bell),
   (unison `spread`, `pan`, `stereo`); it does not touch the effects.
 - **ready-made movements** (`muser yinse set x moves+=breathe`; in the edit page a row of buttons under "Modulation"): `breathe` (brightness, slowly up and down) · `open` (each note begins narrow and dark, and opens) ·
   `swirl` (left and right turn around each other) · `hollow` (a copy of oscillator 1 slides through it) · `sway` (wide and narrow over eight beats) · `pump` (ducks on each beat).
-  Each is one LFO (there are four) and a few modulations, printed when added: change them afterwards (`lfo1.rate=0.3`, `mod1.amount=0.5`, `mod-=1`). It adds what it needs: a filter if there is none, some stereo if the sound is mono.
+  Each is one LFO and a few modulations, printed when added: change them afterwards (`lfo1.rate=0.3`, `mod1.amount=0.5`, `mod-=1`). It adds what it needs: a filter if there is none, some stereo if the sound is mono.
 - **where a movement belongs**: how the sound moves by itself goes in the instrument; when and how much in a song goes on the track (`automation` of `motion`, `bright`, `width`, `vector_x` or a macro). Tie the two with a macro: the instrument says what it moves, the song draws it.
 - `level_db`: set it so that a phrase sits near the library's other instruments (`muser yinse check` says when it is far off).
 

@@ -616,6 +616,9 @@ enum YinseCommand {
     /// Layers in the corners, a point travelling between them: vector=circle (eight, step, wander, chaos), vector.beats=4, vector=off.
     /// Ready-made movements, wired as an LFO and modulations you can change afterwards: moves+=breathe (open, swirl, hollow, sway, pump).
     /// A modulation can bend and can go through another source: mod+=velocity>filter.cutoff*3,curve=0.5 mod+=lfo1>pitch*0.4,via=pressure (press harder, deeper vibrato).
+    /// Something that never repeats: lfo+=wander@0.5 (step, chaos), then mod+=lfo1>osc1.position*0.5. A tune of its own: lfo+=step@4 mod+=lfo1>osc1.pitch*12
+    /// osc1.snap=minor-pentatonic (its transposition lands on that scale above the key; osc1.snap=minor@A: on A minor; osc1.snap=off).
+    /// More envelopes: env.env4.attack=0.5 (up to env6); up to 12 LFOs. The pitch wheel as a source: mod+=bend>filter.cutoff*2 pitch_bend=0.
     /// Not sure? --try <folder> saves nothing and writes the old and the new sound playing the same phrase equally loud, for a person to choose.
     /// mod targets for width and phase: width, osc1.spread, osc1.phase, osc1.stereo; vector.x, vector.y, vector.depth.
     Set {

@@ -122,6 +122,9 @@ pub struct Osc {
     /// 不读波表，放两段录音混成的一个声音（见 [`crate::blend`]）。和 `sample` 一样：波表那几样不管这个振荡器；两样都写了，放混合。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blend: Option<Blend>,
+    /// 移调只落在这几个音上（见 [`Snap`]）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub snap: Option<Snap>,
     /// 调频、调幅、环形调制、同步里说的"另一个振荡器"是第几个（1 起）。不写（0）：下一个，最后一个的是第一个——
     /// 两个振荡器的时候就是对方；三四个的时候 1 ← 2 ← 3 ← 4 连成一串。写自己的号：自己上一个样本调自己（反馈）。
     #[serde(skip_serializing_if = "by_default")]
@@ -136,6 +139,40 @@ fn is_zero(x: &f64) -> bool {
 #[allow(clippy::trivially_copy_pass_by_ref)]
 fn by_default(by: &usize) -> bool {
     *by == 0
+}
+
+/// 移调落在音阶上：`octave`、`semi` 加上调制推的 `oscN.pitch` 一起，落到最近的一个允许的音。整件乐器的 `pitch`（揉弦）、`fine`、弯音轮、滑音不管，照样是滑的。
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Snap {
+    /// 允许的音：从根音往上几个半音（0…11）。
+    pub notes: Vec<u8>,
+    /// 根音（0 = C … 11 = B）。不写：弹的那个键就是根音。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root: Option<u8>,
+}
+
+/// 常用的几个音阶。
+pub const SCALES: &[(&str, &[u8])] = &[
+    ("major", &[0, 2, 4, 5, 7, 9, 11]),
+    ("minor", &[0, 2, 3, 5, 7, 8, 10]),
+    ("pentatonic", &[0, 2, 4, 7, 9]),
+    ("minor-pentatonic", &[0, 3, 5, 7, 10]),
+    ("dorian", &[0, 2, 3, 5, 7, 9, 10]),
+    ("whole-tone", &[0, 2, 4, 6, 8, 10]),
+    ("fifths", &[0, 7]),
+    ("octaves", &[0]),
+    ("semitones", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+];
+
+impl Snap {
+    /// 弹 `key`、想移 `by` 个半音：实际移多少。
+    fn near(&self, key: f64, by: f64) -> f64 {
+        let from = self.root.map_or(0.0, |r| key - f64::from(r));
+        let want = from + by;
+        let to = self.notes.iter().map(|n| f64::from(*n)).map(|n| n + 12.0 * ((want - n) / 12.0).round());
+        to.min_by(|a, b| (a - want).abs().total_cmp(&(b - want).abs())).map_or(by, |t| t - from)
+    }
 }
 
 /// 合并：这个振荡器和另一个（`by`）逐个样本地算成一个波形。不是相加（那只是混音）——会长出两边都没有的泛音。
@@ -291,6 +328,7 @@ impl Default for Osc {
             stereo: 0.0,
             sample: None,
             blend: None,
+            snap: None,
             by: 0,
         }
     }
@@ -363,9 +401,30 @@ pub struct Envs {
     pub amp: Env,
     pub env2: Env,
     pub env3: Env,
+    /// 还不够的时候再加的三个（没写就没有）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub env4: Option<Env>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub env5: Option<Env>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub env6: Option<Env>,
 }
 
-/// LFO 的形状：名字（sine / triangle / saw_up / saw_down / square），或者一圈里的几个点 `[[x, y], …]`（x、y 都是 0…1，连直线）。
+/// 一层里最多几个包络、几个 LFO（会重复的和随机的一共）。
+pub const MAX_ENV: usize = 6;
+pub const MAX_LFO: usize = 12;
+
+impl Envs {
+    /// 从头数下来；音量的那个用 `amp`（大旋钮改过的）。
+    fn list<'a>(&'a self, amp: &'a Env) -> [Option<&'a Env>; MAX_ENV] {
+        [Some(amp), Some(&self.env2), Some(&self.env3), self.env4.as_ref(), self.env5.as_ref(), self.env6.as_ref()]
+    }
+}
+
+/// LFO 的形状。不重复的三种（随机）：`wander` 一圈漂到一个新的地方，`step` 一圈跳到一个新的地方、停在那，`chaos` 绕着转、说不准哪一圈甩到另一头。
+pub const LFO_SHAPES: &[&str] = &["sine", "triangle", "saw_up", "saw_down", "square", "wander", "step", "chaos"];
+
+/// LFO 的形状：名字（[`LFO_SHAPES`]），或者一圈里的几个点 `[[x, y], …]`（x、y 都是 0…1，连直线）。
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum Shape {
@@ -984,16 +1043,25 @@ fn build(doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>) -> Result<Lo
             return Err(format!("'{origin}': osc[{i}].unison.voices must be 1 … {MAX_UNISON}"));
         }
     }
+    for (i, s) in patch.osc.iter().enumerate().filter_map(|(i, o)| Some((i, o.snap.as_ref()?))) {
+        if s.notes.is_empty() || s.notes.iter().chain(&s.root).any(|n| *n > 11) {
+            return Err(format!("'{origin}': osc[{i}].snap: notes is a list of semitones above the root (0 … 11), at least one; root is 0 (C) … 11 (B), or left out: the key played"));
+        }
+    }
     if !FILTERS.contains(&patch.filter.model.as_str()) {
         return Err(format!("'{origin}': filter.model '{}' (there are: {})", patch.filter.model, FILTERS.join(", ")));
     }
-    if patch.lfo.len() > 4 || patch.macros.len() > 4 {
-        return Err(format!("'{origin}': at most four LFOs and four macros"));
+    if patch.lfo.len() > MAX_LFO || patch.macros.len() > 4 {
+        return Err(format!("'{origin}': at most {MAX_LFO} LFOs and four macros"));
     }
     for (i, l) in patch.lfo.iter().enumerate() {
         match &l.shape {
-            Shape::Name(n) if !["sine", "triangle", "saw_up", "saw_down", "square"].contains(&n.as_str()) => {
-                return Err(format!("'{origin}': lfo[{i}].shape '{n}' (sine, triangle, saw_up, saw_down, square, or a list of [x, y] points)"));
+            Shape::Name(n) if !LFO_SHAPES.contains(&n.as_str()) => {
+                return Err(format!("'{origin}': lfo[{i}].shape '{n}' ({}, or a list of [x, y] points)", LFO_SHAPES.join(", ")));
+            }
+            // 那条路先算好：响起来以后再算就断了
+            Shape::Name(n) if n == "chaos" => {
+                crate::drift::chaos(0.0);
             }
             Shape::Points(p) if p.len() < 2 || p.windows(2).any(|w| w[1][0] < w[0][0]) || p.iter().any(|q| !(0.0..=1.0).contains(&q[0])) => {
                 return Err(format!("'{origin}': lfo[{i}].shape: two or more [x, y] points with x rising from 0 to 1"));
@@ -1073,7 +1141,7 @@ fn build(doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>) -> Result<Lo
 
 pub const WARPS: &[&str] = &["", "sync", "bend", "squeeze", "mirror", "quantize", "asym"];
 pub const FILTERS: &[&str] = &["off", "lp12", "lp24", "hp12", "hp24", "bp12", "notch"];
-const SOURCES: &str = "env2, env3, lfo1 … lfo4, velocity, key, wheel, pressure (aftertouch), random, macro1 … macro4 (or a macro's name)";
+const SOURCES: &str = "env2, env3 (env4 … env6 once they are written in `env`), lfo1 … lfo12 (as many as there are), velocity, key, wheel, bend (the pitch wheel), pressure (aftertouch), random, macro1 … macro4 (or a macro's name)";
 const TARGETS: &str = "osc1.position, osc1.warp, osc1.level, osc1.pitch, osc1.pan, osc1.detune, osc1.fm, osc1.ring, osc1.join, osc1.spread (how far apart its unison voices sit), osc1.phase (cycles; heard against another oscillator), osc1.stereo (left and right that many cycles apart), osc1.layer and osc1.drift (tables stacked with `drift`: which one, how far it wanders), osc1.mix (a blend: 0 all a, 1 all b) (and osc2.… to osc4.…), pitch, filter.cutoff, filter.resonance, sub.level, noise.level, level, width (-1 mono, 0 as it is, 1 twice as wide); vector.x, vector.y, vector.depth (from a macro, an LFO, the wheel or the pressure); \
     an effect's parameter: effects1.mix (this layer's first effect), common1.…, aux1.… (from the same)";
 
@@ -1125,6 +1193,7 @@ enum Source {
     Velocity,
     Key,
     Wheel,
+    Bend,
     Pressure,
     Random,
     Macro(usize),
@@ -1161,6 +1230,10 @@ impl Source {
             "velocity" => Self::Velocity,
             "key" => Self::Key,
             "wheel" => Self::Wheel,
+            "bend" => Self::Bend,
+            "env4" if patch.env.env4.is_some() => Self::Env(3),
+            "env5" if patch.env.env5.is_some() => Self::Env(4),
+            "env6" if patch.env.env6.is_some() => Self::Env(5),
             "pressure" => Self::Pressure,
             "random" => Self::Random,
             _ => {
@@ -1636,8 +1709,8 @@ struct Voice {
     /// 这个键自己的触后：现在按多重，和跟过去的。
     pressed: f64,
     press: f64,
-    envs: [EnvState; 3],
-    lfo_phase: [f64; 4],
+    envs: [EnvState; MAX_ENV],
+    lfo_phase: [f64; MAX_LFO],
     lfo_age: f64,
     /// 松开键以后过了几秒（紧接着的下一个音算连着的）。
     since_off: f64,
@@ -1659,7 +1732,7 @@ struct Voice {
     last: [f64; MAX_OSC],
     /// 这一段的调制、LFO（走到一圈的几成、现在的值）：给编辑页看的（[`Motion`]）。
     add: [f64; A_ALL + 8],
-    lfo_now: [(f64, f64); 4],
+    lfo_now: [(f64, f64); MAX_LFO],
 }
 
 impl Voice {
@@ -1668,10 +1741,22 @@ impl Voice {
     }
 }
 
-/// 一圈里 LFO 的值（0…1）。
-fn lfo_value(shape: &Shape, p: f64) -> f64 {
+/// 第 `n` 圈的骰子（0…1）：同一个 `seed` 每次都一样，所以不用记着走到哪了。
+fn dice(seed: u64, n: u64) -> f64 {
+    let mut x = seed ^ n.wrapping_add(1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    ((x ^ (x >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+}
+
+/// 一圈里 LFO 的值（0…1）。随机的那几种还要知道是第几圈（`round`）、谁的（`seed`）。
+fn lfo_value(shape: &Shape, p: f64, round: f64, seed: u64) -> f64 {
+    let at = |k: u64| dice(seed, round as u64 + k);
     match shape {
         Shape::Name(n) => match n.as_str() {
+            "wander" => at(0) + (at(1) - at(0)) * p * p * (3.0 - 2.0 * p),
+            "step" => at(0),
+            "chaos" => crate::drift::chaos(round + p + 1000.0 * dice(seed, 0)),
             "triangle" => 1.0 - (2.0 * p - 1.0).abs(),
             "saw_up" => p,
             "saw_down" => 1.0 - p,
@@ -1754,8 +1839,8 @@ fn halfband() -> [f64; 63] {
 #[derive(Clone, Debug, Serialize)]
 pub struct Motion {
     pub key: Option<u8>,
-    /// 三个包络：在哪一截、走了这一截的几成（衰减走完了还会往上数）、现在的高度。
-    pub env: [(&'static str, f64, f64); 3],
+    /// 每个包络：在哪一截、走了这一截的几成（衰减走完了还会往上数）、现在的高度。
+    pub env: Vec<(&'static str, f64, f64)>,
     /// 每个 LFO：在一圈里的哪儿、现在的值。
     pub lfo: Vec<(f64, f64)>,
     /// 每个振荡器：读到波表的几成（`reverse` 已经算进去）；放录音的是读到录音的几成。
@@ -1788,7 +1873,9 @@ pub struct YinseSynth {
     touch: Option<[f64; 2]>,
     bend: [f64; 16],
     /// 不重新起的 LFO：所有音共用的相位。
-    free_lfo: [f64; 4],
+    free_lfo: [f64; MAX_LFO],
+    /// 它们转了几圈（随机的几种要用）。
+    free_round: [f64; MAX_LFO],
     warp_mode: Vec<u8>,
     fir: [f64; 63],
     /// 降采样用的历史（左、右）和写到哪了。
@@ -1814,7 +1901,8 @@ impl YinseSynth {
             hand: [0.0; 2],
             touch: None,
             bend: [0.0; 16],
-            free_lfo: [0.0; 4],
+            free_lfo: [0.0; MAX_LFO],
+            free_round: [0.0; MAX_LFO],
             warp_mode,
             fir: halfband(),
             hist: [[0.0; 64]; 2],
@@ -1884,8 +1972,8 @@ impl YinseSynth {
             random: 0.0,
             pressed: 0.0,
             press: 0.0,
-            envs: [EnvState::OFF; 3],
-            lfo_phase: [0.0; 4],
+            envs: [EnvState::OFF; MAX_ENV],
+            lfo_phase: [0.0; MAX_LFO],
             lfo_age: 0.0,
             since_off: 0.0,
             osc,
@@ -1903,7 +1991,7 @@ impl YinseSynth {
             width: (1.0, 1.0),
             last: [0.0; MAX_OSC],
             add: [0.0; A_ALL + 8],
-            lfo_now: [(0.0, 0.0); 4],
+            lfo_now: [(0.0, 0.0); MAX_LFO],
         }
     }
 
@@ -1914,7 +2002,8 @@ impl YinseSynth {
             Source::Wheel => self.touched()[0],
             Source::Pressure => self.touched()[1],
             Source::Lfo(i) => self.loaded.patch.lfo.get(i).map_or(0.0, |l| {
-                let x = lfo_value(&l.shape, (self.free_lfo[i] + l.phase).fract());
+                let ph = self.free_lfo[i] + l.phase;
+                let x = lfo_value(&l.shape, ph.fract(), self.free_round[i] + ph.floor(), i as u64);
                 if l.bipolar {
                     2.0 * x - 1.0
                 } else {
@@ -1930,8 +2019,8 @@ impl YinseSynth {
         let v = self.voices.iter().filter(|v| v.sounding()).max_by_key(|v| (v.held, v.order))?;
         let p = &self.loaded.patch;
         let amp = self.params.amp_env(p);
-        let env = std::array::from_fn(|i| {
-            let (e, st) = ([&amp, &p.env.env2, &p.env.env3][i], &v.envs[i]);
+        let env = p.env.list(&amp).into_iter().zip(&v.envs).map(|(e, st)| {
+            let Some(e) = e else { return ("idle", 0.0, 0.0) };
             let (stage, long) = match st.stage {
                 Stage::Idle => ("idle", 0.0),
                 Stage::Attack => ("attack", e.attack),
@@ -1951,7 +2040,7 @@ impl YinseSynth {
         let mods = p.mods.iter().filter_map(|m| Some((m.target.clone(), v.add[Target::parse(&m.target, p.osc.len())?.slot()])));
         Some(Motion {
             key: v.key,
-            env,
+            env: env.collect(),
             lfo: v.lfo_now[..p.lfo.len()].to_vec(),
             osc: osc.collect(),
             layer: v.osc.iter().map(|o| o.drift.as_ref().map(|d| d.layer_now())).collect(),
@@ -1979,12 +2068,12 @@ impl YinseSynth {
         v.press += (v.pressed - v.press) * (dt / TOUCH).min(1.0);
         // 大旋钮：起音、收尾改的是音量包络的时间
         let (play, amp) = (self.params.play, self.params.amp_env(p));
-        let envs = [&amp, &p.env.env2, &p.env.env3];
+        let envs = p.env.list(&amp);
         // 这个音的第一段：下面那些慢慢走过去的量直接就位
         let fresh = v.lfo_age == 0.0 && v.amp == 0.0;
-        let mut env = [0.0; 3];
-        for i in 0..3 {
-            env[i] = v.envs[i].step(envs[i], dt);
+        let mut env = [0.0; MAX_ENV];
+        for (i, e) in envs.into_iter().enumerate().filter_map(|(i, e)| Some((i, e?))) {
+            env[i] = v.envs[i].step(e, dt);
         }
         // 滑音
         let glide = if self.params.glide >= 0.0 { self.params.glide } else { p.voice.glide };
@@ -1995,13 +2084,17 @@ impl YinseSynth {
             v.pitch = v.target;
         }
         // LFO
-        let mut lfo = [0.0; 4];
+        let mut lfo = [0.0; MAX_LFO];
         for (i, l) in p.lfo.iter().enumerate() {
             let rate = l.beats.filter(|b| *b > 0.0).map_or(l.rate, |b| self.bpm / 60.0 / b);
             let ph = if l.retrigger { v.lfo_phase[i] } else { self.free_lfo[i] };
-            let ph = if l.once { ph.min(0.999_999) } else { ph.fract() };
+            let ph = if l.once { ph.min(0.999_999) } else { ph };
+            // 随机的：每个音各走各的，或者（不重新起）大家一条
+            let (round, seed) = if l.retrigger { (0.0, v.random.to_bits() ^ i as u64) } else { (self.free_round[i], i as u64) };
+            let round = round + ph.floor() + (ph.fract() + l.phase).floor();
+            let ph = ph.fract();
             let along = (ph + l.phase).fract().min(if l.once { 0.999_999 } else { 1.0 });
-            let mut x = lfo_value(&l.shape, along);
+            let mut x = lfo_value(&l.shape, along, round, seed);
             if l.bipolar {
                 x = 2.0 * x - 1.0;
             }
@@ -2027,6 +2120,8 @@ impl YinseSynth {
                 Source::Velocity => v.velocity,
                 Source::Key => (v.pitch - 60.0) / 12.0,
                 Source::Wheel => touch[0],
+                // 一般的轮子推到头是两个半音：那就是 1
+                Source::Bend => self.bend[usize::from(v.channel.min(15))] / 2.0,
                 Source::Pressure => (touch[1] + v.press).min(1.0),
                 Source::Random => v.random,
                 Source::Macro(i) => self.params.macros[i],
@@ -2038,7 +2133,10 @@ impl YinseSynth {
         for (i, o) in p.osc.iter().enumerate() {
             let st = &mut v.osc[i];
             let table = &self.params.tables[i].unwrap_or(loaded.tables[loaded.osc_table[i]]).table;
-            let pitch = base + 12.0 * o.octave + o.semi + o.fine / 100.0 + add[A_PITCH + i];
+            let pitch = match &o.snap {
+                Some(s) => base + s.near(v.target, 12.0 * o.octave + o.semi + add[A_PITCH + i]) + o.fine / 100.0,
+                None => base + 12.0 * o.octave + o.semi + o.fine / 100.0 + add[A_PITCH + i],
+            };
             let detune = (o.unison.detune + add[A_DETUNE + i]).max(0.0);
             let n = o.unison.voices;
             let mut top = 0.0f64;
@@ -2128,7 +2226,7 @@ impl YinseSynth {
         v.amp = env[0] * vel.max(0.0) * (1.0 + add[A_ALL + 5]).max(0.0) * v.fade.step(dt);
         if v.fade.done() {
             // 这一小段走到零，声部就空出来
-            v.envs = [EnvState::OFF; 3];
+            v.envs = [EnvState::OFF; MAX_ENV];
         }
     }
 
@@ -2652,7 +2750,9 @@ impl Playable for YinseSynth {
             self.touch = Some([0, 1].map(|i| now[i] + (want[i] - now[i]) * (dt / TOUCH).min(1.0)));
             for (i, l) in self.loaded.patch.lfo.iter().enumerate() {
                 let rate = l.beats.filter(|b| *b > 0.0).map_or(l.rate, |b| self.bpm / 60.0 / b);
-                self.free_lfo[i] = (self.free_lfo[i] + rate * dt).fract();
+                let next = self.free_lfo[i] + rate * dt;
+                self.free_round[i] += next.floor();
+                self.free_lfo[i] = next.fract();
             }
         }
         // 降回原来的采样率：半带低通，隔一个取一个
@@ -4178,6 +4278,101 @@ mod tests {
         assert!(run(&mut w, 0.1).is_none(), "and it is over");
     }
 
+    /// 随机的 LFO：不重复、每次渲染都一样、每个音各走各的（或者大家一条）；一格一格跳的推着音高、落在音阶上。
+    #[test]
+    fn an_lfo_can_wander_and_land_on_a_scale() {
+        let doc = |lfo: &str, osc: &str, rest: &str| {
+            format!(
+                r#"{{ "format": "muser-yinse-synth", "name": "r", "tables": {{ "a": "sine" }}, "osc": [ {{ "table": "a", "level": 0.6{osc} }} ], "lfo": [ {{ {lfo} }} ], {rest}
+                     "env": {{ "amp": {{ "attack": 0.002, "decay": 0.1, "sustain": 1, "release": 0.05 }} }} }}"#
+            )
+        };
+        let wire = r#""mod": [ { "source": "lfo1", "target": "osc1.pitch", "amount": 12 } ],"#;
+        let open = |d: String| -> &'static Instrument { Box::leak(Box::new(parse(&d, Path::new("/tmp/r.yinse.json")).unwrap())) };
+        // 按着 `keys`，每 10 毫秒看一眼最后那个音的 LFO
+        let watch = |inst: &'static Instrument, keys: &[u8]| -> Vec<f64> {
+            let mut w = Layered::new(inst, Params::of(inst));
+            w.prepare(&ProcessSpec { sample_rate: 48_000.0, max_block_size: 480, num_channels: 2 });
+            for k in keys {
+                w.note_on(NoteRef { channel: 0, key: *k, id: None }, 0.8, false);
+            }
+            (0..400)
+                .map(|_| {
+                    w.process(&mut AudioBuffer::new(2, 480));
+                    w.motion().unwrap().layers[0].as_ref().unwrap().lfo[0].1
+                })
+                .collect()
+        };
+        for shape in ["wander", "step", "chaos"] {
+            let inst = open(doc(&format!(r#""shape": "{shape}", "rate": 5"#), "", wire));
+            let (a, chord) = (watch(inst, &[60]), watch(inst, &[60, 64]));
+            assert_eq!(a, watch(inst, &[60]), "{shape}: the same every time");
+            let (lo, hi) = a.iter().fold((1.0f64, -1.0f64), |(l, h), x| (l.min(*x), h.max(*x)));
+            assert!(lo >= -1.0 && hi <= 1.0 && hi - lo > 0.8, "{shape}: {lo} … {hi}");
+            assert!((0..300).map(|i| (a[i] - a[i + 20]).abs()).sum::<f64>() > 30.0, "{shape}: does not come round again");
+            assert!(a.iter().zip(&chord).any(|(x, y)| (x - y).abs() > 0.2), "{shape}: each note its own way");
+            let jump = a.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
+            assert_eq!(jump > 0.35, shape == "step", "{shape}: {jump}");
+            let inst = open(doc(&format!(r#""shape": "{shape}", "rate": 5, "retrigger": false"#), "", wire));
+            assert_eq!(watch(inst, &[60]), watch(inst, &[60, 64]), "{shape}: one for all the notes");
+        }
+        // 一秒跳五次、在 C 小调五声里：弹 D，每一格都是那几个音里的一个
+        let scale = [0, 3, 5, 7, 10];
+        let tune = |osc: &str| perform(parse(&doc(r#""shape": "step", "rate": 5"#, osc, wire), Path::new("/tmp/r.yinse.json")).unwrap(), &[(0, 62, true)], 400);
+        let pitches = |y: &[f32]| -> Vec<u8> {
+            (0..19)
+                .map(|n| (45..80).max_by(|a, b| heard(y, *a, 0.1 + 0.2 * f64::from(n)).total_cmp(&heard(y, *b, 0.1 + 0.2 * f64::from(n)))).unwrap())
+                .collect()
+        };
+        let got = pitches(&tune(r#", "snap": { "notes": [0, 3, 5, 7, 10], "root": 0 }"#));
+        assert!(got.iter().all(|k| scale.contains(&(k % 12))), "{got:?}");
+        assert!(got.iter().collect::<std::collections::BTreeSet<_>>().len() >= 4, "it wanders: {got:?}");
+        assert!(!pitches(&tune("")).iter().all(|k| scale.contains(&(k % 12))), "without it: anywhere");
+        // 不写根音：从弹的那个键数起
+        let got = pitches(&tune(r#", "snap": { "notes": [0, 7] }"#));
+        assert!(got.iter().all(|k| [2, 9].contains(&(k % 12))), "{got:?}");
+        let s = Snap { notes: vec![0, 4, 7], root: None };
+        assert_eq!([0.0, 1.9, 2.1, 5.6, -1.0, -6.0, 23.0].map(|x| s.near(61.0, x)), [0.0, 0.0, 4.0, 7.0, 0.0, -5.0, 24.0]);
+        // 写错的
+        for (lfo, osc) in [(r#""shape": "drunk""#, ""), ("", r#", "snap": { "notes": [] }"#), ("", r#", "snap": { "notes": [12] }"#)] {
+            assert!(parse(&doc(lfo, osc, ""), Path::new("/tmp/r.yinse.json")).is_err(), "{lfo}{osc}");
+        }
+    }
+
+    /// 第四个往后的包络写了才有；弯音轮也能推别的（推到头两个半音是 1），不想要它弯音就把 `pitch_bend` 写成 0。
+    #[test]
+    fn more_envelopes_and_the_pitch_wheel_are_sources() {
+        let doc = |env: &str, m: &str| {
+            format!(
+                r#"{{ "format": "muser-yinse-synth", "name": "e", "tables": {{ "a": "sine" }}, "osc": [ {{ "table": "a", "level": 0.6 }} ], "pitch_bend": 0, "lfo": [ {lfos} ], "mod": [ {m} ],
+                     "env": {{ "amp": {{ "attack": 0.002 }}{env} }} }}"#,
+                lfos = ["{}"; MAX_LFO].join(", ")
+            )
+        };
+        let read = |env: &str, m: &str| parse(&doc(env, m), Path::new("/tmp/e.yinse.json"));
+        let wire = r#"{ "source": "env6", "target": "pan", "amount": 1 }"#.replace("pan", "osc1.pan");
+        assert!(read("", &wire).is_err_and(|e| e.contains("env4 … env6")), "not there yet");
+        let mods = format!(r#"{wire}, {{ "source": "bend", "target": "osc1.pitch", "amount": 7 }}, {{ "source": "lfo12", "target": "width", "amount": 0.1 }}"#);
+        let inst: &'static Instrument = Box::leak(Box::new(read(r#", "env6": { "attack": 0.4 }"#, &mods).unwrap()));
+        let mut w = Layered::new(inst, Params::of(inst));
+        w.prepare(&ProcessSpec { sample_rate: 48_000.0, max_block_size: 480, num_channels: 2 });
+        w.note_on(NoteRef { channel: 0, key: 60, id: None }, 0.8, false);
+        w.midi(MidiMessage::PitchBend { channel: 0, value: (8192.0 * 2.0 / BEND_RANGE) as i16 });
+        for _ in 0..20 {
+            w.process(&mut AudioBuffer::new(2, 480));
+        }
+        let m = w.motion().unwrap().layers.remove(0).unwrap();
+        assert!((m.mods["osc1.pan"] - 0.5).abs() < 0.01 && (m.mods["osc1.pitch"] - 7.0).abs() < 0.02, "{m:?}");
+        assert_eq!((m.env.len(), m.env[3].0, m.env[5].0, m.lfo.len()), (MAX_ENV, "idle", "attack", MAX_LFO));
+        let mut y = vec![];
+        for _ in 0..20 {
+            let mut b = AudioBuffer::new(2, 480);
+            w.process(&mut b);
+            y.extend_from_slice(b.channel(0));
+        }
+        assert!(heard(&y, 67, 0.1) > 20.0 * heard(&y, 62, 0.1), "a fifth up from the wire, and no bend of its own");
+    }
+
     /// 按重一点（触后）、经过另一个来源、弯：揉得多深跟着手走；整个键盘的、一个键的、谱子里画的都行。
     #[test]
     fn pressure_goes_through_and_curves() {
@@ -4248,9 +4443,9 @@ mod tests {
             }
         }
         let mut full = base.clone();
-        full["lfo"] = serde_json::json!([{}, {}, {}, {}]);
+        full["lfo"] = serde_json::json!(vec![serde_json::json!({}); MAX_LFO]);
         let was = full.clone();
-        assert!(crate::moves::add(&mut full, "swirl").unwrap_err().contains("all four"));
+        assert!(crate::moves::add(&mut full, "swirl").unwrap_err().contains("all 12"));
         assert_eq!(full, was);
         for junk in [serde_json::json!(5), serde_json::json!({}), serde_json::json!({ "osc": [] })] {
             assert!(crate::moves::add(&mut junk.clone(), "hollow").is_err());
@@ -4628,6 +4823,6 @@ mod tests {
         }
         assert_eq!(warp_phase(0, 0.7, 0.3), (0.3, 1.0));
         let shape = Shape::Points(vec![[0.0, 0.0], [0.5, 1.0], [1.0, 0.0]]);
-        assert!((lfo_value(&shape, 0.25) - 0.5).abs() < 1e-9 && (lfo_value(&Shape::Name("saw_up".into()), 0.3) - 0.3).abs() < 1e-9);
+        assert!((lfo_value(&shape, 0.25, 0.0, 0) - 0.5).abs() < 1e-9 && (lfo_value(&Shape::Name("saw_up".into()), 0.3, 0.0, 0) - 0.3).abs() < 1e-9);
     }
 }

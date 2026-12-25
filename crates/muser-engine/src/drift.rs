@@ -211,6 +211,23 @@ impl Path {
     }
 }
 
+/// 混沌的 LFO 走的那条路（0 … 1），转到第 `at` 圈的地方。先算好一千多圈，到头了往回走。
+pub(crate) fn chaos(at: f64) -> f64 {
+    const TURNS: usize = 1024;
+    const STEPS: usize = 64;
+    static ROAD: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+    // 绕一圈大约 0.75
+    let road = ROAD.get_or_init(|| {
+        let mut p = Path::new(0.5, 0);
+        (0..=TURNS * STEPS).map(|_| p.whirl(0.75 / STEPS as f64) as f32).collect()
+    });
+    let n = (TURNS * STEPS) as f64;
+    let x = (at * STEPS as f64).rem_euclid(2.0 * n);
+    let x = if x > n { 2.0 * n - x } else { x };
+    let i = (x as usize).min(TURNS * STEPS - 1);
+    lerp(f64::from(road[i]), f64::from(road[i + 1]), x - i as f64)
+}
+
 /// 一个声部的一个振荡器飘着的样子。
 #[derive(Clone)]
 pub struct DriftState {

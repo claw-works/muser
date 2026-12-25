@@ -68,12 +68,21 @@ fn needs_v3(v: &Value) -> bool {
     let new_target =
         |t: &str| t == "width" || t.starts_with("vector.") || (t.starts_with("osc") && [".spread", ".phase", ".stereo"].iter().any(|w| t.ends_with(w)));
     v["osc"].as_array().is_some_and(|o| {
-        o.iter().any(|o| o["blend"].is_object() || o["join"].is_object() || o["drift"].is_object() || o["stereo"].as_f64().is_some_and(|x| x != 0.0))
-    }) || v["mod"].as_array().is_some_and(|m| {
-        m.iter().any(|m| {
-            m["target"].as_str().is_some_and(new_target) || m["source"] == "pressure" || !m["via"].is_null() || m["curve"].as_f64().is_some_and(|c| c != 0.0)
+        o.iter().any(|o| {
+            o["blend"].is_object() || o["join"].is_object() || o["drift"].is_object() || o["snap"].is_object() || o["stereo"].as_f64().is_some_and(|x| x != 0.0)
         })
-    }) || v["layers"].as_array().is_some_and(|l| l.iter().any(needs_v3))
+    }) || ["env4", "env5", "env6"].iter().any(|k| v["env"][*k].is_object())
+        || v["lfo"].as_array().is_some_and(|l| l.len() > 4 || l.iter().any(|l| ["wander", "step", "chaos"].iter().any(|s| l["shape"] == *s)))
+        || v["mod"].as_array().is_some_and(|m| {
+            m.iter().any(|m| {
+                m["target"].as_str().is_some_and(new_target)
+                    || m["source"] == "pressure"
+                    || m["source"] == "bend"
+                    || !m["via"].is_null()
+                    || m["curve"].as_f64().is_some_and(|c| c != 0.0)
+            })
+        })
+        || v["layers"].as_array().is_some_and(|l| l.iter().any(needs_v3))
 }
 
 pub(crate) fn file_text(doc: &Value) -> String {
@@ -164,7 +173,7 @@ fn list(state: &State) -> Value {
     }
     json!({ "home": state.home.display().to_string(), "beside": state.beside.display().to_string(), "project": state.project.as_ref().map(|p| p.display().to_string()),
         "mine": mine, "library": library, "wavetables": tables,
-        "live": cfg!(feature = "device"), "basic": ["sine", "triangle", "saw", "square"], "warps": ys::WARPS, "joins": ys::JOINS, "drifts": muser_engine::drift::DRIFTS, "paths": muser_engine::vector::PATHS, "moves": muser_engine::moves::MOVES.iter().map(|m| m.0).collect::<Vec<_>>(), "explore": muser_engine::synth_explore::KINDS.iter().map(|k| k.0).collect::<Vec<_>>(), "filters": ys::FILTERS })
+        "live": cfg!(feature = "device"), "basic": ["sine", "triangle", "saw", "square"], "warps": ys::WARPS, "joins": ys::JOINS, "shapes": ys::LFO_SHAPES, "scales": ys::SCALES, "max_lfo": ys::MAX_LFO, "drifts": muser_engine::drift::DRIFTS, "paths": muser_engine::vector::PATHS, "moves": muser_engine::moves::MOVES.iter().map(|m| m.0).collect::<Vec<_>>(), "explore": muser_engine::synth_explore::KINDS.iter().map(|k| k.0).collect::<Vec<_>>(), "filters": ys::FILTERS })
 }
 
 /// 各个库里的波表的写法（探索的时候拿来当材料）。
@@ -1713,6 +1722,22 @@ mod tests {
         for bad in ["", "04", "../x-1", "1-../../x", "/etc-1", "1-1/.."] {
             assert!(explore_at(&state, bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn what_an_older_muser_cannot_read_says_so() {
+        for new in [
+            json!({ "lfo": [{ "shape": "wander" }] }),
+            json!({ "lfo": [{}, {}, {}, {}, {}] }),
+            json!({ "env": { "env4": {} } }),
+            json!({ "osc": [{ "snap": { "notes": [0, 7] } }] }),
+            json!({ "mod": [{ "source": "bend", "target": "level", "amount": 1 }] }),
+        ] {
+            assert!(needs_v3(&new), "{new}");
+        }
+        assert!(!needs_v3(
+            &json!({ "lfo": [{ "shape": "sine" }, {}, {}, {}], "env": { "env2": {} }, "osc": [{}], "mod": [{ "source": "wheel", "target": "level", "amount": 1 }] })
+        ));
     }
 
     #[test]

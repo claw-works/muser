@@ -162,9 +162,15 @@ Object.assign(I18N.zh, { join: "和另一个合并", joinAmount: "合并多少",
   exTags: { "in tune": "在调上", "bell-like": "像钟", unpitched: "没有音高", harsh: "刺耳", bright: "亮", dark: "暗", warm: "暖", restless: "躁动", moving: "会动", steady: "平稳" } });
 // 混合（两段录音混成一个声音）和接起来（几层一层接一层）
 Object.assign(I18N.en, { tabs: { sound: "Sound", mod: "Modulation", fx: "Effects", arp: "Arpeggiator", layers: "Layers" }, prev: "previous", next: "next", pgTone: "Tone", pgBend: "Bend", pgVoice: "Voice", bendMore: "more ways…", voicesK: "voices", stereoK: "L/R phase", envCurve: "curve", velocityK: "velocity",
-  byBeat: "in beats", addLfo: "add an LFO", noLfo: "No LFO yet. + adds one.", noWires: "Nothing moves by itself yet.", asTable: "Table", asCables: "Cables", checkShort: "Check" });
+  byBeat: "in beats", addLfo: "+ LFO", addRnd: "+ Random", addLfoT: "A movement that goes round and round", addRndT: "A movement that never repeats: drifting, jumping, chaotic", addEnv: "+ Envelope", noLfo: "Nothing here yet: + LFO goes round and round, + Random never repeats.",
+  rnd: { wander: "random: drifts", step: "random: jumps", chaos: "random: chaos" }, eachOwn: "each note its own", roAdd: "This one is in the library and cannot be changed. Make a copy first.", wireTo: "wire to…",
+  snap: "scale", snapT: "Which notes its transposition may land on", snapHint: "Octave, semitones and whatever modulates this oscillator's pitch land on the nearest of these notes. Vibrato on the whole instrument, cents, glide and the pitch wheel stay smooth.", snapOff: "off", snapOwn: "own", snapRoot: "counted from", snapKey: "the key played", snapGo: "Let it walk by itself", snapGoT: "Adds a random LFO that jumps four times a second and pushes the pitch",
+  scales: { major: "major", minor: "minor", pentatonic: "pentatonic", "minor-pentatonic": "minor pent.", dorian: "dorian", "whole-tone": "whole tone", fifths: "fifths", octaves: "octaves", semitones: "semitones" }, noWires: "Nothing moves by itself yet.", asTable: "Table", asCables: "Cables", checkShort: "Check" });
 Object.assign(I18N.zh, { tabs: { sound: "声音", mod: "调制", fx: "效果", arp: "琶音", layers: "层" }, prev: "上一个", next: "下一个", pgTone: "音色", pgBend: "变形", pgVoice: "声部", bendMore: "更多办法…", voicesK: "齐奏", stereoK: "左右相位", envCurve: "弯度", velocityK: "力度",
-  byBeat: "按拍子", addLfo: "加一个 LFO", noLfo: "还没有 LFO，点 + 加一个。", noWires: "还没有东西自己会动。", asTable: "表格", asCables: "连线", checkShort: "体检" });
+  byBeat: "按拍子", addLfo: "+ LFO", addRnd: "+ 随机", addLfoT: "一圈一圈重复的动", addRndT: "不重复的动：漂、跳、混沌", addEnv: "+ 包络", noLfo: "还没有东西：+ LFO 是一圈一圈重复的，+ 随机是不重复的。",
+  rnd: { wander: "随机 · 漂", step: "随机 · 跳", chaos: "随机 · 混沌" }, eachOwn: "每个音各走各的", roAdd: "库里的乐器改不了：先点“制作副本”，再加。", wireTo: "接到…",
+  snap: "音阶", snapT: "移调可以落在哪几个音上", snapHint: "八度、半音，还有推这个振荡器音高的调制，都落到最近的一个亮着的音上。整件乐器的揉弦、音分、滑音、弯音轮照样是滑的。", snapOff: "关", snapOwn: "自选", snapRoot: "从哪数起", snapKey: "弹的那个键", snapGo: "让它自己走", snapGoT: "加一个随机的 LFO，一秒跳四次，推着音高",
+  scales: { major: "大调", minor: "小调", pentatonic: "五声", "minor-pentatonic": "小调五声", dorian: "多利亚", "whole-tone": "全音", fifths: "五度", octaves: "八度", semitones: "半音" }, noWires: "还没有东西自己会动。", asTable: "表格", asCables: "连线", checkShort: "体检" });
 Object.assign(I18N.en, { srcBlend: "Blend of two", blendHint: "Two recordings are taken apart into harmonics, pitch, loudness and noise, mixed, and made into one new sound - one instrument, not two playing together. Give each side one held (or plucked) note.",
   bEmpty: "choose a recording or an instrument", bFile: "Sound file…", bLib: "From an instrument…", bCat: "group", bInst: "instrument", bNote: "key", bRecord: "Record this note", bRecording: "recording the note…", bWorking: "taking it apart…", bDies: "dies away by itself", bHolds: "steady",
   bMix: "How much B", bHow: ["Fixed", "Over time", "By velocity", "By key"], bFrom: "at the start", bTo: "in the end", bSoft: "played softly", bLoud: "played hard", bTime: "seconds to get there", bAtC: "at middle C", bPerOct: "each octave up adds", bOther: "also moved by", mixK: "mix",
@@ -198,7 +204,8 @@ function dropOsc(i) {
   cur.zoom = {}; cur.blending = {};
   drawer = null; touched(); paintEditor();
 }
-const SHAPES = ["sine", "triangle", "saw_up", "saw_down", "square"];
+// 不重复的那几种 LFO（随机）
+const RND = ["wander", "step", "chaos"], isRnd = (l) => RND.includes(l.shape), KEYS12 = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
 let L = null, cur = null, P = null, dirty = false, envTab = "amp", lfoTab = 0, root = 60, audio = null, report = "";
 const say = (text, cls = "") => { $("msg").textContent = text; $("msg").className = cls; };
@@ -758,7 +765,7 @@ const moveRow = () => ro() ? null : el("div", { class: "row" }, el("span", { cla
   const to = P;
   try { const r = await api("/api/move", { name: m, patch: to }); if (to !== P) return; Object.assign(P, r.patch); touched(); paintEditor(); say(r.did); } catch (e) { say(e.message, "err"); } } }, t("moveNames")[m] || m)));
 function modCard() {
-  const sources = () => ["env2", "env3", ...P.lfo.map((_, i) => "lfo" + (i + 1)), "velocity", "key", "wheel", "pressure", "random", ...P.macros.map((m) => m.name).filter(Boolean)];
+  const sources = () => [...envKeys().slice(1), ...P.lfo.map((_, i) => "lfo" + (i + 1)), "velocity", "key", "wheel", "bend", "pressure", "random", ...P.macros.map((m) => m.name).filter(Boolean)];
   const rows = P.mod.map((m, i) => {
     const sel = (key, list) => { const s = el("select", {}, [...new Set([m[key], ...list])].map((x) => el("option", { value: x, selected: x === m[key] }, x))); s.onchange = () => { m[key] = s.value; touched(); }; return s; };
     const amount = el("input", { type: "number", step: 0.05, value: m.amount }); amount.onchange = () => { m.amount = Number(amount.value) || 0; touched(); };
@@ -915,7 +922,7 @@ function paintDrawer() {
 let folds = {}; try { folds = JSON.parse(localStorage.getItem("muser-synth-folds") || "{}"); } catch (_) {}
 const setFold = (k) => (v) => { folds[k] = v; try { localStorage.setItem("muser-synth-folds", JSON.stringify(folds)); } catch (_) {} };
 // —— 合成器的正面：一屏放下。上排振荡器和滤波器，中排包络、LFO、调制，底下是大旋钮和键盘；图和旋钮跟着正在响的音动 ——
-const TABS = ["sound", "mod", "fx", "arp", "layers"], ENVS = ["amp", "env2", "env3"];
+const TABS = ["sound", "mod", "fx", "arp", "layers"], ENVS = ["amp", "env2", "env3", "env4", "env5", "env6"], envKeys = () => ENVS.filter((k) => P.env[k]);
 let tab = "sound", oscPage = {}; try { const k = localStorage.getItem("muser-synth-tab"); if (TABS.includes(k)) tab = k; } catch (_) {}
 function setTab(k) { tab = k; try { localStorage.setItem("muser-synth-tab", k); } catch (_) {} pick1 = null; selCable = -1; paintEditor(); }
 
@@ -942,10 +949,10 @@ async function watchMotion() {
 const wiresTo = (target) => (P && target ? P.mod.filter((m) => m.target === target && m.amount) : []);
 function reachOf(target) {
   let lo = 0, hi = 0;
-  for (const m of wiresTo(target)) { const l = /^lfo(\d)$/.exec(m.source), both = m.source === "key" || (l && P.lfo[l[1] - 1] && P.lfo[l[1] - 1].bipolar); if (both || m.amount < 0) lo -= Math.abs(m.amount); if (both || m.amount > 0) hi += Math.abs(m.amount); }
+  for (const m of wiresTo(target)) { const l = /^lfo(\d+)$/.exec(m.source), both = m.source === "key" || m.source === "bend" || (l && P.lfo[l[1] - 1] && P.lfo[l[1] - 1].bipolar); if (both || m.amount < 0) lo -= Math.abs(m.amount); if (both || m.amount > 0) hi += Math.abs(m.amount); }
   return [lo, hi];
 }
-const tintOf = (source) => (/^lfo\d$/.test(source) ? "--warn" : /^env\d$/.test(source) ? "--ok" : "--text");
+const tintOf = (source) => (/^lfo\d+$/.test(source) ? "--warn" : /^env\d$/.test(source) ? "--ok" : "--text");
 
 // 小格子：名字和数字，上下拖着改（八度、半音这种一格一格的）
 function cell(obj, key, label, min, max, def, o = {}) {
@@ -958,7 +965,11 @@ function cell(obj, key, label, min, max, def, o = {}) {
 const panel = (id, tint, head, ...body) => el("section", { class: "panel edit", "data-id": id, style: `--c: var(${tint})` }, el("header", {}, head.flat()), ...body);
 const knobs = (...list) => el("div", { class: "knobs" }, list);
 const more = (title, build) => el("button", { class: "small quiet", title: t("detail"), "aria-label": `${title} · ${t("detail")}`, onclick: () => openDrawer({ title, build }) }, "⋯");
-const numbered = (names, at, used, go) => el("span", { class: "tabs" }, names.map((n, i) => el("button", { class: (i === at ? "on" : "") + (used(i) ? " used" : ""), "aria-pressed": String(i === at), onclick: () => go(i) }, n)));
+const numbered = (names, at, used, go) => {
+  const box = el("span", { class: "tabs" }, names.map((n, i) => el("button", { class: (i === at ? "on" : "") + (used(i) ? " used" : ""), "aria-pressed": String(i === at), onclick: () => go(i) }, n)));
+  // 多到一排放不下的时候：选着的那个要看得见
+  requestAnimationFrame(() => { const on = box.children[at]; if (on && box.scrollWidth > box.clientWidth) box.scrollLeft = on.offsetLeft - box.offsetLeft - box.clientWidth + on.offsetWidth; }); return box;
+};
 
 function tableOptions(i) {
   const value = tableValue(i), isText = typeof value === "string";
@@ -1000,6 +1011,23 @@ function recordCanvas(i, height) {
 }
 // 图多高：窗口高就高一点，矮就矮一点；振荡器多、旋钮要排两行的时候也让一让。都是为了一屏放得下
 const tall = (h) => { const two = (Math.min(innerWidth, 1840) - 32) / (P.osc.length + 1) < 366; return Math.round(Math.max(66, Math.min(230, h + (innerHeight - 850) / 2 - (two ? 38 : 0)))); };
+// 移调落在哪个音阶上
+const snapName = (s) => { if (!s) return t("snapOff"); const k = L.scales.find((x) => String(x[1]) === String(s.notes)); return (s.root != null ? KEYS12[s.root] + " " : "") + (k ? t("scales")[k[0]] || k[0] : t("snapOwn")); };
+function snapCell(i) {
+  const s = P.osc[i].snap; return el("button", { class: "cell pick" + (s ? " set" : ""), title: `${t("snapT")} · ${snapName(s)}`, disabled: ro(), onclick: () => openDrawer({ title: `${t("sOsc")} ${i + 1} · ${t("snap")}`, build: () => [snapCard(i)] }) }, el("span", {}, t("snap")), el("b", {}, snapName(s)));
+}
+function snapCard(i) {
+  const o = P.osc[i], s = o.snap, put = (v) => { if (v) o.snap = v; else delete o.snap; touched(); paintEditor(); paintDrawer(); }, root = s && s.root != null ? s.root : null, own = s && !L.scales.some((x) => String(x[1]) === String(s.notes));
+  const scale = el("select", { "aria-label": t("snap") }, [["", t("snapOff")], ...L.scales.map((x) => [x[0], t("scales")[x[0]] || x[0]]), ...(own ? [["own", t("snapOwn")]] : [])].map(([v, n]) => el("option", { value: v, selected: v === (!s ? "" : own ? "own" : L.scales.find((x) => String(x[1]) === String(s.notes))[0]) }, n)));
+  scale.onchange = () => { const k = L.scales.find((x) => x[0] === scale.value); put(k ? { notes: [...k[1]], ...(root != null ? { root } : {}) } : null); };
+  const from = el("select", { "aria-label": t("snapRoot"), disabled: !s }, [["", t("snapKey")], ...KEYS12.map((k, n) => [n, k])].map(([v, n]) => el("option", { value: v, selected: String(v) === String(root ?? "") }, n)));
+  from.onchange = () => put({ notes: s.notes, ...(from.value === "" ? {} : { root: Number(from.value) }) });
+  const name = (n) => (root != null ? KEYS12[(root + n) % 12] : ["1", "♭2", "2", "♭3", "3", "4", "♭5", "5", "♭6", "6", "♭7", "7"][n]);
+  const keys = el("div", { class: "snap-keys" }, KEYS12.map((_, n) => { const on = s && s.notes.includes(n); return el("button", { class: on ? "on" : "", "aria-pressed": String(!!on), onclick: () => { const list = s ? (on ? s.notes.filter((x) => x !== n) : [...s.notes, n].sort((a, b) => a - b)) : [n]; put(list.length ? { notes: list, ...(root != null ? { root } : {}) } : null); } }, name(n)); }));
+  const go = el("button", { class: "small", title: t("snapGoT"), onclick: () => { P.lfo.push({ shape: "step", rate: 4, beats: null, retrigger: true, once: false, delay: 0.25, rise: 0, bipolar: true, phase: 0 }); lfoTab = P.lfo.length - 1; P.mod.push({ source: "lfo" + P.lfo.length, target: `osc${i + 1}.pitch`, amount: 12 }); put(s || { notes: [...L.scales.find((x) => x[0] === "minor-pentatonic")[1]] }); } }, t("snapGo"));
+  return el("div", { class: "card edit" }, el("p", { class: "muted small" }, t("snapHint")), el("div", { class: "row" }, scale, el("span", { class: "muted small" }, t("snapRoot")), from), keys,
+    P.lfo.length < L.max_lfo && !P.mod.some((m) => m.target === `osc${i + 1}.pitch`) ? el("div", { class: "row" }, go, el("span", { class: "muted small" }, t("snapGoT"))) : null);
+}
 function oscPanel(i) {
   const o = P.osc[i], kind = srcMode(i), title = `${t("sOsc")} ${i + 1}`, other = otherOf(i), page = oscPage[i] || 0;
   const r = (obj, key, label, lo, hi, def, to, extra = {}) => rot(obj, key, label, lo, hi, def, { colour: "var(--c)", mod: to && `osc${i + 1}.${to}`, ...extra });
@@ -1012,7 +1040,7 @@ function oscPanel(i) {
     : el("span", { class: "source", title: kind === "audio" ? o.sample.wav : "" }, kind === "audio" ? wavName(o.sample.wav) : t("srcBlend"));
   return panel("osc" + i, "--accent", [el("b", {}, String(i + 1)), name, more(title, () => [oscCard(i)]), i >= 1 && !ro() ? el("button", { class: "small quiet", "aria-label": `${t("removeOsc")} ${i + 1}`, title: t("removeOsc"), onclick: () => dropOsc(i) }, "✕") : null],
     plain ? tableCanvas(i, tall(112)) : recordCanvas(i, tall(112)),
-    el("div", { class: "cells" }, cell(o, "octave", t("octave"), -3, 3, 0, { int: true }), cell(o, "semi", t("semi"), -12, 24, 0, { int: true }), cell(o, "fine", t("fine"), -50, 50, 0), cell(o.unison, "voices", t("voicesK"), 1, 16, 1, { int: true })),
+    el("div", { class: "cells" }, cell(o, "octave", t("octave"), -3, 3, 0, { int: true }), cell(o, "semi", t("semi"), -12, 24, 0, { int: true }), cell(o, "fine", t("fine"), -50, 50, 0), cell(o.unison, "voices", t("voicesK"), 1, 16, 1, { int: true }), snapCell(i)),
     el("div", { class: "pages" }, [t("pgTone"), t("pgBend")].map((n, k) => el("button", { class: (k === page ? "on" : "") + (k && bent ? " used" : ""), "aria-pressed": String(k === page), onclick: () => { oscPage[i] = k; paintEditor(); } }, n))),
     page === 0 ? knobs(first, r(o, "level", t("level"), 0, 1, 0.8, "level"), r(o, "pan", t("pan"), -1, 1, 0, "pan"), r(o.unison, "detune", t("detune"), 0, 1, 0.2, "detune"), r(o.unison, "spread", t("spread"), 0, 1, 0.6, "spread"), r(o, "stereo", t("stereoK"), -0.5, 0.5, 0, "stereo"))
       : knobs(plain ? r(o.warp, "amount", o.warp.mode || t("warp"), 0, 1, 0, "warp") : null, plain ? r(o, "fm", `FM ← ${other}`, 0, 1, 0, "fm") : null, r(o, "am", `AM ← ${other}`, 0, 1, 0), r(o, "ring", `RING ← ${other}`, 0, 1, 0, "ring"),
@@ -1061,13 +1089,37 @@ function envCanvas(e, n, height) {
       if (which === 0) e.attack = r(start.attack + dt); else if (which === 1) { e.decay = r(start.decay + dt); e.sustain = Math.round(Math.min(1, Math.max(0, (p.bot - y2) / (p.bot - p.top))) * 100) / 100; } else e.release = r(start.release + dt); rots.forEach((f) => f()); };
   } });
 }
+// 还没接到哪儿的：选一个地方就接上
+const wireBy = (target) => (target === "filter.cutoff" ? 1.5 : target === "pitch" ? 0.3 : /\.pitch$/.test(target) ? 12 : 0.4);
+function wireTo(source) {
+  if (ro()) return el("span", { class: "muted small" }, t("notWired"));
+  const s = el("select", { class: "wire-to", "aria-label": `${source} ${t("wireTo")}` }, el("option", { value: "" }, t("wireTo")), allTargets().map((x) => el("option", { value: x }, x)));
+  s.onchange = () => { if (!s.value) return; P.mod.push({ source, target: s.value, amount: wireBy(s.value) }); touched(); paintEditor(); }; return s;
+}
 function envPanel() {
-  const n = Math.max(0, ENVS.indexOf(envTab)), e = P.env[ENVS[n]], used = (k) => k > 0 && P.mod.some((m) => m.source === ENVS[k] || m.via === ENVS[k]);
+  const keys = envKeys(), at = Math.max(0, keys.indexOf(envTab)), key = keys[at], n = ENVS.indexOf(key), e = P.env[key], ed = !ro(), used = (k) => k > 0 && P.mod.some((m) => m.source === keys[k] || m.via === keys[k]), free = ENVS.find((k) => !P.env[k]);
   const r = (key, label, lo, hi, def, log) => rot(e, key, label, lo, hi, def, { colour: "var(--c)", log });
-  return panel("env", "--ok", [el("b", {}, t("env")), numbered([t("amp"), "2", "3"], n, used, (k) => { envTab = ENVS[k]; paintEditor(); }), el("span", { class: "grow" }), n && !used(n) ? el("span", { class: "muted small" }, t("notWired")) : null], envCanvas(e, n, tall(104)),
+  return panel("env", "--ok", [el("b", {}, t("env")), numbered(keys.map((k) => (k === "amp" ? t("amp") : k.slice(3))), at, used, (k) => { envTab = keys[k]; paintEditor(); }),
+    free ? el("button", { class: "small quiet adds", onclick: () => { if (!ed) { say(t("roAdd"), "err"); return; } P.env[free] = { attack: 0.003, hold: 0, decay: 0.4, sustain: 0, release: 0.2, curve: 3 }; envTab = free; touched(); paintEditor(); } }, t("addEnv")) : null, el("span", { class: "grow" }), at && !used(at) ? wireTo(key) : null,
+    ed && n > 2 ? el("button", { class: "small quiet", "aria-label": `${t("remove")} ${key}`, title: t("remove"), onclick: () => { P.mod = P.mod.filter((m) => m.source !== key && m.via !== key); delete P.env[key]; envTab = "amp"; touched(); paintEditor(); } }, "✕") : null], envCanvas(e, n, tall(104)),
     knobs(r("attack", t("attack"), 0.001, 4, 0.003, true), r("hold", t("holdT"), 0, 2, 0, false), r("decay", t("decay"), 0.001, 6, 0.2, true), r("sustain", t("sustain"), 0, 1, 1), r("release", t("release"), 0.001, 8, 0.08, true), r("curve", t("envCurve"), 0, 8, 4, false)));
 }
+// 随机的：没响的时候画一段样子；响着的时候画它真的走过的路
+let trail = [];
+const guess = (n, k) => { const x = Math.sin((n + 1) * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
+function rndCanvas(l, n, height) {
+  return canvas(height, (g, W, H) => {
+    const st = now() && now().lfo[n], y = (v) => H - 12 - v * (H - 24), base = y(l.bipolar ? 0.5 : 0), all = trail[n] = st ? [...(trail[n] || []), l.bipolar ? st[1] / 2 + 0.5 : st[1]].slice(-150) : [];
+    g.strokeStyle = color("--line-hi"); g.lineWidth = 1; g.beginPath(); g.moveTo(10, base); g.lineTo(W - 10, base); g.stroke();
+    const N = st ? 150 : 240, x = (k) => 10 + k * (W - 34) / N;
+    const sample = (k) => { const q = k / N * 8, i = Math.floor(q), f = q - i; return l.shape === "step" ? guess(n, i) : l.shape === "chaos" ? 0.5 + 0.42 * Math.sin(q * 6.28) * (0.35 + 0.65 * guess(n, i)) * (guess(n, 40 + (i >> 1)) > 0.5 ? 1 : 0.5) : guess(n, i) + (guess(n, i + 1) - guess(n, i)) * f * f * (3 - 2 * f); };
+    g.beginPath(); if (st) all.forEach((v, k) => { const px = x(N - all.length + k + 1); k ? g.lineTo(px, y(v)) : g.moveTo(px, y(v)); }); else for (let k = 0; k <= N; k++) k ? g.lineTo(x(k), y(sample(k))) : g.moveTo(x(k), y(sample(k)));
+    g.strokeStyle = color("--warn", st ? 1 : 0.55); g.lineWidth = 2; g.lineJoin = "round"; g.stroke();
+    if (st) { g.fillStyle = color("--text"); g.beginPath(); g.arc(x(N), y(all[all.length - 1]), 4.5, 0, 7); g.fill(); }
+  }, { live: true });
+}
 function lfoCanvas(l, n, height) {
+  if (isRnd(l)) return rndCanvas(l, n, height);
   const drawn = Array.isArray(l.shape), XY = (W, H) => ({ x: (p) => 10 + p * (W - 20), y: (v) => H - 12 - v * (H - 24) });
   return canvas(height, (g, W, H) => {
     const m = XY(W, H), st = now() && now().lfo[n], base = m.y(l.bipolar ? 0.5 : 0); g.strokeStyle = color("--line-hi"); g.lineWidth = 1; g.beginPath(); g.moveTo(10, base); g.lineTo(W - 10, base); g.stroke();
@@ -1086,20 +1138,22 @@ function lfoCanvas(l, n, height) {
 }
 function dropLfo(at) {
   const n = at + 1; P.lfo.splice(at, 1); P.mod = P.mod.filter((m) => m.source !== "lfo" + n && m.via !== "lfo" + n);
-  P.mod.forEach((m) => { for (const f of ["source", "via"]) { const k = /^lfo(\d)$/.exec(m[f]); if (k && Number(k[1]) > n) m[f] = "lfo" + (k[1] - 1); } }); lfoTab = Math.max(0, at - 1); touched(); paintEditor();
+  P.mod.forEach((m) => { for (const f of ["source", "via"]) { const k = /^lfo(\d+)$/.exec(m[f]); if (k && Number(k[1]) > n) m[f] = "lfo" + (k[1] - 1); } }); lfoTab = Math.max(0, at - 1); touched(); paintEditor();
 }
 function lfoPanel() {
   const l = P.lfo[lfoTab], used = (k) => P.mod.some((m) => m.source === "lfo" + (k + 1) || m.via === "lfo" + (k + 1)), ed = !ro();
-  const add = ed && P.lfo.length < 4 ? el("button", { class: "small quiet", "aria-label": t("addLfo"), title: t("addLfo"), onclick: () => { P.lfo.push({ shape: "sine", rate: 2, beats: null, retrigger: true, once: false, delay: 0, rise: 0, bipolar: true, phase: 0 }); lfoTab = P.lfo.length - 1; touched(); paintEditor(); } }, "+") : null;
-  const head = [el("b", {}, "LFO"), numbered(P.lfo.map((_, i) => String(i + 1)), lfoTab, used, (k) => { lfoTab = k; paintEditor(); }), add, el("span", { class: "grow" })];
+  const put = (shape, rate) => { if (!ed) { say(t("roAdd"), "err"); return; } P.lfo.push({ shape, rate, beats: null, retrigger: true, once: false, delay: 0, rise: 0, bipolar: true, phase: 0 }); lfoTab = P.lfo.length - 1; touched(); paintEditor(); };
+  const add = P.lfo.length < L.max_lfo ? [el("button", { class: "small quiet adds", title: t("addLfoT"), onclick: () => put("sine", 2) }, t("addLfo")), el("button", { class: "small quiet adds", title: t("addRndT"), onclick: () => put("wander", 1) }, t("addRnd"))] : null;
+  const head = [el("b", {}, "LFO"), numbered(P.lfo.map((l, i) => (i + 1) + (isRnd(l) ? "~" : "")), lfoTab, used, (k) => { lfoTab = k; paintEditor(); }), add, el("span", { class: "grow" })];
   if (!l) return panel("lfo", "--warn", head, el("p", { class: "muted small hollow" }, t("noLfo")));
-  const drawn = Array.isArray(l.shape), shape = el("select", { "aria-label": t("shape"), disabled: ro() }, [...SHAPES, "drawn"].map((s) => el("option", { value: s, selected: drawn ? s === "drawn" : s === l.shape }, s === "drawn" ? t("drawn") : s)));
-  shape.onchange = () => { l.shape = shape.value === "drawn" ? Array.from({ length: 9 }, (_, k) => [k / 8, Math.round(lfoValue(drawn ? "sine" : l.shape, k / 8) * 100) / 100]) : shape.value; touched(); paintEditor(); };
+  const drawn = Array.isArray(l.shape), shape = el("select", { "aria-label": t("shape"), disabled: ro() }, [...L.shapes, "drawn"].map((s) => el("option", { value: s, selected: drawn ? s === "drawn" : s === l.shape }, s === "drawn" ? t("drawn") : t("rnd")[s] || s)));
+  shape.onchange = () => { l.shape = shape.value === "drawn" ? Array.from({ length: 9 }, (_, k) => [k / 8, Math.round(lfoValue(drawn || isRnd(l) ? "sine" : l.shape, k / 8) * 100) / 100]) : shape.value; touched(); paintEditor(); };
+  if (!used(lfoTab)) head.push(wireTo("lfo" + (lfoTab + 1)));
   head.push(shape, ed ? el("button", { class: "small quiet", "aria-label": `${t("remove")} LFO ${lfoTab + 1}`, title: t("remove"), onclick: () => dropLfo(lfoTab) }, "✕") : null);
   const beat = { get on() { return l.beats != null; }, set on(v) { l.beats = v ? 1 : null; } }, r = (key, label, lo, hi, def, log) => rot(l, key, label, lo, hi, def, { colour: "var(--c)", log });
   const cv = lfoCanvas(l, lfoTab, tall(104)); if (drawn) cv.title = t("lfoHint");
   return panel("lfo", "--warn", head, cv, el("div", { class: "split" }, knobs(l.beats != null ? r("beats", t("beats"), 0.0625, 32, 1, true) : r("rate", t("rate"), 0.01, 40, 2, true), r("delay", t("delay"), 0, 4, 0), r("rise", t("rise"), 0, 4, 0)),
-    el("div", { class: "ticks" }, tick(beat, "on", t("byBeat"), { after: paintEditor }), tick(l, "retrigger", t("retrigger")), tick(l, "bipolar", t("bipolar")), tick(l, "once", t("once")))));
+    el("div", { class: "ticks" }, tick(beat, "on", t("byBeat"), { after: paintEditor }), tick(l, "retrigger", t(isRnd(l) ? "eachOwn" : "retrigger")), tick(l, "bipolar", t("bipolar")), isRnd(l) ? null : tick(l, "once", t("once")))));
 }
 // 什么在动、谁在推：一个去处一行，响着的时候后面的条跟着推了多少走
 function wirePanel() {
@@ -1145,9 +1199,9 @@ function synthCables() {
   return el("div", {}, el("p", { class: "muted small" }, t("backHintSynth")), el("div", { class: "rack back", id: "rackBox" },
     ...P.osc.map((_, n) => back("osc" + n, `${t("sOsc")} ${n + 1}`, ["instrument", "OSC"], oscIns(n + 1), [])),
     back("filter", t("sFilter"), ["effect", "FILTER"], [["filter.cutoff", "cutoff"], ["filter.resonance", "resonance"], ["sub.level", "sub"], ["noise.level", "noise"], ["pitch", "pitch"], ["level", "level"], ["width", "width"]], []),
-    back("env", t("sEnv"), ["lfo", "ENV"], [], [["env2", "env2"], ["env3", "env3"]]),
+    back("env", t("sEnv"), ["lfo", "ENV"], [], envKeys().slice(1).map((k) => [k, k])),
     back("lfo", t("sLfo"), ["lfo", "LFO"], [], P.lfo.map((_, i) => ["lfo" + (i + 1), "lfo" + (i + 1)])),
-    back("mod", t("sMod"), ["mix", "MOD"], [], [...P.macros.filter((m) => m.name).map((m) => [m.name, m.name]), ["velocity", "velocity"], ["key", "key"], ["wheel", "wheel"], ["pressure", "pressure"], ["random", "random"]]), svg));
+    back("mod", t("sMod"), ["mix", "MOD"], [], [...P.macros.filter((m) => m.name).map((m) => [m.name, m.name]), ["velocity", "velocity"], ["key", "key"], ["wheel", "wheel"], ["bend", "bend"], ["pressure", "pressure"], ["random", "random"]]), svg));
 }
 
 // —— 一台机架 ——

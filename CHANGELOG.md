@@ -35,6 +35,10 @@ Write the next version's section here before tagging; the heading must be `## vX
 - **The sound-design page on one screen.** Oscillators, filter, envelopes, LFOs and the voice are all in view, their pictures can be dragged (position, cutoff and resonance, envelope points, LFO shapes) and each kind has its own
   colour from the theme. The everyday knobs are in front; FM, warps, blend, join and drift are behind "Bend", with a dot when in use; modulation, effects, arpeggiator and layers have a tab each. A modulated knob shows how far it reaches.
 - **It moves while you play.** Wavetable position, filter, envelopes, LFOs and modulated knobs show where the sounding note really is, reported by the engine (still when the system asks for reduced motion). The sound itself is unchanged.
+- **Random movements.** Three LFO shapes that never repeat: `wander` (drifts), `step` (jumps) and `chaos`; each note its own way or one for all, in seconds or beats, and the same in every render. Up to twelve LFOs a layer (four before) and six envelopes (three before),
+  added with "+ LFO", "+ Random" and "+ Envelope", with "wire to…" next to one that moves nothing yet.
+- **An oscillator's transposition can land on a scale** (`osc[].snap`): with a random LFO on its pitch a held key plays a tune of its own, in key. "scale" under the oscillator, or `yinse set x osc1.snap=minor@A`.
+- **The pitch wheel is a modulation source** (`bend`), for more than pitch.
 - **The edit page has a timeline for `splice`**: drag the borders, set lengths in seconds or beats, cross-fades, loop.
 - **Splice: layers one after another** (`splice` in a layered instrument's file, version 3). A held key plays the layers in turn, each for so many seconds or beats, cross-faded: a recorded attack on a synthetic body, a tone that changes from a voice to glass to strings, or steps looping in time with the song. Every note has its own timeline; layers not in the list sound throughout. Made with `muser yinse set <name> layers+=… 'splice={"steps":[…]}'`; the instrument page keeps it when it saves. New skill page for agents: [sound-design.md](skills/sound-design.md), how to design a sound this way.
 
