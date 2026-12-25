@@ -54,6 +54,7 @@ muser yinse new glass-engine --from yinse:$PWD/found2/05/explore-05.yinse.json  
 - Each find is `NN.wav` (a short phrase) and `NN/explore-NN.yinse.json`; `list.json` has the recipe and the tags (in tune / bell-like / unpitched, harsh / bright / dark / warm, restless / moving / steady).
 - **The user's ears choose.** Harsh or unpitched is a description, not a fault: it suits some music. Hand over the wavs with their tags and ask which ones they like; do not weed them out yourself.
 - Two or three generations are usually enough; then tune by hand (`muser yinse show` says what it is made of). An unpitched one is for effects, hits and transitions, not for the melody.
+- Want one of a kind to start from by hand instead? Stack four unlike wavetables in one oscillator and let it `drift` ([synth-design.md](synth-design.md)): `ripple` and `chaos` go furthest from anything familiar.
 - An existing instrument works as `--from` too: a family of relatives of a sound the song already has. The same is in the edit page ("Explore").
 
 ## Or make one sound out of two: blend

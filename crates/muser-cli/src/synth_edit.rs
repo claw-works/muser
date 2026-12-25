@@ -65,7 +65,7 @@ fn needs_v2(v: &Value) -> bool {
 
 /// 哪一层用了混合、合并（0.10.1 没有：写上版本，它才会说"更新 muser"）。
 fn needs_v3(v: &Value) -> bool {
-    v["osc"].as_array().is_some_and(|o| o.iter().any(|o| o["blend"].is_object() || o["join"].is_object()))
+    v["osc"].as_array().is_some_and(|o| o.iter().any(|o| o["blend"].is_object() || o["join"].is_object() || o["drift"].is_object()))
         || v["layers"].as_array().is_some_and(|l| l.iter().any(needs_v3))
 }
 
@@ -157,7 +157,7 @@ fn list(state: &State) -> Value {
     }
     json!({ "home": state.home.display().to_string(), "beside": state.beside.display().to_string(), "project": state.project.as_ref().map(|p| p.display().to_string()),
         "mine": mine, "library": library, "wavetables": tables,
-        "live": cfg!(feature = "device"), "basic": ["sine", "triangle", "saw", "square"], "warps": ys::WARPS, "joins": ys::JOINS, "explore": muser_engine::synth_explore::KINDS.iter().map(|k| k.0).collect::<Vec<_>>(), "filters": ys::FILTERS })
+        "live": cfg!(feature = "device"), "basic": ["sine", "triangle", "saw", "square"], "warps": ys::WARPS, "joins": ys::JOINS, "drifts": muser_engine::drift::DRIFTS, "explore": muser_engine::synth_explore::KINDS.iter().map(|k| k.0).collect::<Vec<_>>(), "filters": ys::FILTERS })
 }
 
 /// 各个库里的波表的写法（探索的时候拿来当材料）。

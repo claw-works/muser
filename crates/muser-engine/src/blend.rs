@@ -171,7 +171,7 @@ fn at4(x: &[f64], p: f64) -> f64 {
 }
 
 /// 同上，一圈接一圈的波形，p 是 0…1。
-fn around(x: &[f32], p: f64) -> f64 {
+pub(crate) fn around(x: &[f32], p: f64) -> f64 {
     let n = x.len();
     let q = p * n as f64;
     let i = q as usize;

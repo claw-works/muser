@@ -210,11 +210,19 @@ What it keeps is the timbre at each moment, not the sound: breath, attack and vi
   `xor`: the two as binary numbers, bit by bit (digital, harsh, metallic) · `switch`: heard only while the other is high (a gate at audio rate: buzzy, sync-like).
   A simple ratio between the two (`semi` 0, 7, 12, 19) stays in tune; `fine` a few cents makes the join itself drift slowly; an odd ratio rings like a bell or loses its pitch. The other's `level` can be 0.
   Files with a join are version 3.
+- **drift** (`"drift": { "tables": ["sine", "yinse:wavetable/akwf/oboe"], "mode": "wander", "layer": 0.5, "depth": 1, "rate": 0.5, "spread": 0.5 }`): more wavetables stacked in
+  this one oscillator (`table` is layer 1, `tables` the ones above it, eight in all), and the frame that sounds drifts between them. It is one oscillator with one pitch: the layers never play at once, the tone *is* somewhere between two of them.
+  `mode`: `wander` (at random, lingering near the ends) · `orbit` (there and back, evenly) · `spin` (there and back, twice as fast every two seconds) · `ripple` (each harmonic drifts on its own, a wave
+  running from low to high: the lows can be in one table while the highs are in another) · `hop` (another layer every cycle, 2 … 5 cycles to a pattern: rough, with tones below the note) ·
+  `inside` (several times within each cycle: new harmonics) · `chaos` (circles near one end, then flips to the other, never the same) · `none` (stays; push it with `osc1.layer`).
+  `layer` 0 … 1 is where it is centred, `depth` how far it goes, `rate` rounds a second (or `beats` a round), `spread` how far apart the unison voices go (1: a swarm, every voice elsewhere).
+  Four or more tables that differ in *kind* (sine, a vowel, saw, glass) say much more than two; for chords use 3 … 5 unison voices with `spread` 1.
+  Edit: `muser yinse set x osc1.drift.tables+=square osc1.drift.mode=ripple`. Not for recordings and blends; a wav has to be in the library first; a project's `table1` does not replace the stack. Files with it are version 3.
 - **warp modes**: `sync` (the table is read 1 … 8 times a cycle: the classic sync sweep), `bend`, `squeeze` (pulse width), `mirror`, `quantize` (steps, digital), `asym`.
 - **filter models**: `off`, `lp12`, `lp24`, `hp12`, `hp24`, `bp12`, `notch`.
 - **LFO shapes**: `sine`, `triangle`, `saw_up`, `saw_down`, `square`, or points `[[x, y], …]` (both 0 … 1). `rate` in Hz, or `beats` per cycle. `once` plays it one time: a drawn envelope.
 - **mod sources**: `env2`, `env3`, `lfo1` … `lfo4`, `velocity`, `key` (octaves from C4), `wheel` (CC1), `random` (per note), a macro by name.
-- **mod targets** (amount in the target's unit): `osc1.position` (0 … 1), `osc1.warp` (0 … 1), `osc1.level`, `osc1.pitch` (semitones), `osc1.pan`, `osc1.detune`, `osc1.fm`, `osc1.mix` (a blend: 0 … 1), `osc1.ring`, `osc1.join`
+- **mod targets** (amount in the target's unit): `osc1.position` (0 … 1), `osc1.warp` (0 … 1), `osc1.level`, `osc1.pitch` (semitones), `osc1.pan`, `osc1.detune`, `osc1.fm`, `osc1.mix` (a blend: 0 … 1), `osc1.ring`, `osc1.join`, `osc1.layer` and `osc1.drift` (stacked tables: which one, how far)
   (and `osc2.…`), `pitch` (semitones), `filter.cutoff` (octaves), `filter.resonance`, `sub.level`, `noise.level`, `level`.
 - `level_db`: set it so that a phrase sits near the library's other instruments (`muser yinse check` says when it is far off).
 

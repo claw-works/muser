@@ -101,7 +101,9 @@ fn needs(doc: &Value) -> (Vec<String>, Vec<String>, Vec<String>) {
         if let Some(b) = d["base"].as_str().and_then(|b| b.strip_prefix("yinse:")) {
             bases.push(b.to_string());
         }
-        for t in d["tables"].as_object().into_iter().flat_map(|m| m.values()) {
+        // 自己的表，和振荡器里叠着的（`drift.tables`）
+        let stacked = d["osc"].as_array().into_iter().flatten().flat_map(|o| o["drift"]["tables"].as_array().into_iter().flatten());
+        for t in d["tables"].as_object().into_iter().flat_map(|m| m.values()).chain(stacked) {
             match t {
                 Value::String(s) if s.starts_with("yinse:wavetable/") => tables.push(s["yinse:".len()..].to_string()),
                 Value::Object(o) => wavs.extend(
@@ -286,10 +288,14 @@ mod tests {
     #[test]
     fn what_an_instrument_needs() {
         let doc = json!({ "base": "yinse:synth/a/b", "tables": { "x": "yinse:wavetable/a/t", "y": { "wav": "mine.wav" }, "z": "saw", "bad": { "wav": "../up.wav" } },
-            "layers": [{ "base": "yinse:synth/a/c", "tables": { "q": "yinse:wavetable/a/u" } }] });
+            "layers": [{ "base": "yinse:synth/a/c", "tables": { "q": "yinse:wavetable/a/u" }, "osc": [{ "drift": { "tables": ["saw", "yinse:wavetable/a/v"] } }] }] });
         assert_eq!(
             needs(&doc),
-            (vec!["wavetable/a/t".to_string(), "wavetable/a/u".into()], vec!["synth/a/b".to_string(), "synth/a/c".into()], vec!["mine.wav".to_string()])
+            (
+                vec!["wavetable/a/t".to_string(), "wavetable/a/u".into(), "wavetable/a/v".into()],
+                vec!["synth/a/b".to_string(), "synth/a/c".into()],
+                vec!["mine.wav".to_string()]
+            )
         );
         assert!(is_ours("synth/a/b") && is_ours("yinse:wavetable/a/b") && !is_ours("strike/grand-piano") && !is_ours("synth/x.yinse.json"));
         let index = json!({ "instruments": [{ "spec": "yinse:synth/a/b" }], "wavetables": [], "external": { "instruments": [{ "spec": "yinse:synth/z/y", "repo": "z/sounds" }] } });

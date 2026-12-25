@@ -351,6 +351,25 @@ pub fn show_text(cur: &Value) -> String {
             if o["warp"]["mode"].as_str().is_some_and(|m| !m.is_empty() && m != "none") {
                 line += &format!(", warp {} {}", o["warp"]["mode"].as_str().unwrap_or(""), num(&o["warp"]["amount"]));
             }
+            if let Some(list) = o["drift"]["tables"].as_array().filter(|t| !t.is_empty()) {
+                let d = &o["drift"];
+                let names: Vec<String> =
+                    list.iter().map(|t| t.as_str().map_or_else(|| "(written in the file)".into(), |s| s.replace("yinse:wavetable/", ""))).collect();
+                line += &format!(
+                    ", drift {} through {} more table(s) {} (around layer {}, depth {}, {}, spread {})",
+                    d["mode"].as_str().unwrap_or(""),
+                    list.len(),
+                    names.join(" / "),
+                    num(&d["layer"]),
+                    num(&d["depth"]),
+                    if d["beats"].as_f64().is_some_and(|b| b > 0.0) {
+                        format!("{} beats a round", num(&d["beats"]))
+                    } else {
+                        format!("{} a second", num(&d["rate"]))
+                    },
+                    num(&d["spread"])
+                );
+            }
             let join = o["join"]["mode"].as_str().filter(|m| *m != "none");
             if let Some(m) = join {
                 line += &format!(", join {m} {}", num(&o["join"]["amount"]));
@@ -988,6 +1007,17 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
             };
             for l in targets {
                 let p = &mut cur["stack"][l]["patch"];
+                // 没合并过、没叠过波表的文件里没有这两格：先放上
+                if let Some((osc, what)) = [".join", ".drift"].iter().find_map(|w| path.split_once(&format!("{w}.")).map(|(o, _)| (o, *w))) {
+                    let at = walk(p, &format!("{osc}{w}", w = what))?;
+                    if !at.is_object() {
+                        *at = if what == ".join" {
+                            serde_json::to_value(ys::Join::default())?
+                        } else {
+                            serde_json::to_value(muser_engine::drift::Drift::default())?
+                        };
+                    }
+                }
                 let macro_at = p["macros"].as_array().and_then(|m| m.iter().position(|m| m["name"] == path));
                 if let (Some(i), "=") = (macro_at, op) {
                     p["macros"][i]["value"] = value_of(rhs);
@@ -1007,13 +1037,6 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
                     } else if path.ends_with(".blend") && matches!(rhs, "off" | "none") {
                         *walk(p, path)? = Value::Null;
                     } else {
-                        // 没合并过的文件里没有 join 这一格：先放上
-                        if let Some((osc, _)) = path.split_once(".join.") {
-                            let j = walk(p, &format!("{osc}.join"))?;
-                            if !j.is_object() {
-                                *j = json!({ "mode": "none", "amount": 0.0 });
-                            }
-                        }
                         *walk(p, path)? = value_of(rhs);
                     }
                 } else {
@@ -1039,6 +1062,8 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
                                 json!({ "shape": shape.trim(), "rate": value_of(rate) })
                             }
                             "osc" if rhs == "copy" => list[0].clone(),
+                            // 往上叠一张波表：`osc1.drift.tables+=square`
+                            _ if path.ends_with(".drift.tables") => value_of(rhs),
                             _ => serde_json::from_str(rhs).map_err(|e| anyhow!("'{item}': the item as JSON ({e})"))?,
                         };
                         list.as_array_mut().expect("a list").push(item);

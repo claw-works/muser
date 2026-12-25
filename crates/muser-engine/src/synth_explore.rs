@@ -7,6 +7,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
+use crate::drift::DRIFTS;
 use crate::yinse_synth::{self as ys, JOINS, WARPS};
 use crate::yssinger::fft;
 use crate::RenderSettings;
@@ -80,6 +81,13 @@ pub fn random(kind: &str, d: &mut Dice, tables: &[String]) -> Value {
             o["join"] = json!({ "mode": d.pick(&JOINS[1..]), "amount": d.range(0.1, 0.8) });
             link(if short || d.chance(0.4) { "env2" } else { "lfo1" }, format!("osc{n}.join"), d.range(-0.6, 0.7));
         }
+        // 叠几张波表，在层间飘
+        if d.chance(if i == 0 { 0.45 } else { 0.1 }) {
+            let layers: Vec<Value> = (0..1 + (d.unit() * 5.0) as usize).map(|_| table(d)).collect();
+            let rate = if short { d.log(1.0, 12.0) } else { d.log(0.08, 6.0) };
+            o["drift"] = json!({ "tables": layers, "mode": d.pick(&DRIFTS[1..]), "rate": rate, "depth": d.range(0.5, 1.0), "spread": d.range(0.0, 1.0) });
+            link(if short { "env2" } else { "velocity" }, format!("osc{n}.layer"), d.range(-0.5, 0.5));
+        }
         if d.chance(0.35) {
             o["fm"] = json!(d.range(0.02, 0.4));
             link(if short { "env2" } else { "lfo2" }, format!("osc{n}.fm"), d.range(0.0, 0.4));
@@ -143,6 +151,10 @@ const GENES: &[(&str, f64, f64, bool)] = &[
     ("osc/*/ring", 0.0, 1.0, false),
     ("osc/*/join/amount", 0.0, 1.0, false),
     ("osc/*/warp/amount", 0.0, 1.0, false),
+    ("osc/*/drift/layer", 0.0, 1.0, false),
+    ("osc/*/drift/depth", 0.0, 1.0, false),
+    ("osc/*/drift/spread", 0.0, 1.0, false),
+    ("osc/*/drift/rate", 0.05, 14.0, true),
     ("osc/*/unison/detune", 0.0, 0.5, false),
     ("osc/*/blend/mix", 0.0, 1.0, false),
     ("filter/cutoff", 80.0, 14_000.0, true),
@@ -184,6 +196,9 @@ pub fn child(parent: &Value, other: Option<&Value>, d: &mut Dice) -> Value {
         if let Some(j) = o["osc"][0].get("join").filter(|_| d.chance(0.5)) {
             c["osc"][0]["join"] = j.clone();
         }
+        if let Some(j) = o["osc"][0].get("drift").filter(|_| d.chance(0.5)) {
+            c["osc"][0]["drift"] = j.clone();
+        }
     }
     for (path, lo, hi, log) in GENES {
         each(&mut c, path, &mut |x| {
@@ -208,6 +223,9 @@ pub fn child(parent: &Value, other: Option<&Value>, d: &mut Dice) -> Value {
         if d.chance(if i == 0 { 0.2 } else { 0.08 }) {
             let amount = o["join"]["amount"].as_f64().filter(|a| *a > 0.05).unwrap_or(d.range(0.1, 0.7));
             o["join"] = json!({ "mode": d.pick(&JOINS[1..]), "amount": amount });
+        }
+        if o["drift"].is_object() && d.chance(0.2) {
+            o["drift"]["mode"] = json!(d.pick(&DRIFTS[1..]));
         }
         if i > 0 && d.chance(0.15) {
             o["semi"] = json!(d.pick(APART));
@@ -423,6 +441,9 @@ pub fn recipe(doc: &Value) -> String {
     for o in &list {
         if let Some(m) = o["join"]["mode"].as_str().filter(|m| *m != "none") {
             say(m.to_string());
+        }
+        if let Some(m) = o["drift"]["mode"].as_str() {
+            say(format!("{m} through {} tables", o["drift"]["tables"].as_array().map_or(0, Vec::len) + 1));
         }
         for k in ["fm", "ring"] {
             if o[k].as_f64().is_some_and(|v| v > 0.0) {

@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use manguebyte::dsp::wavetable::Wavetable;
+
+use crate::drift::{Drift, DriftState, Sheet, Turn};
 use manguebyte::midi::MidiMessage;
 use manguebyte::prelude::{AudioBuffer, NoteRef, ProcessSpec};
 use serde::{Deserialize, Serialize};
@@ -106,6 +108,9 @@ pub struct Osc {
     /// 和另一个振荡器用别的算法合成一个（见 [`Join`]）。
     #[serde(skip_serializing_if = "Join::is_off")]
     pub join: Join,
+    /// 叠上几张波表，读到的帧在层间飘（见 [`crate::drift`]）。放录音、放混合的时候不管用。
+    #[serde(skip_serializing_if = "Drift::is_off")]
+    pub drift: Drift,
     /// 不读波表，放一段录音（一声人声、一下撞击、一段噪音）：按下键从头放，按音高变速，照样过滤波器、包络、调制。
     /// 写了它，`table`、`position`、扭曲、调频、同步就不管这个振荡器了。录音留在自己机器上（音色的文件夹里），不进音色库。
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -273,6 +278,7 @@ impl Default for Osc {
             ring: 0.0,
             sync: false,
             join: Join::default(),
+            drift: Drift::default(),
             sample: None,
             blend: None,
             by: 0,
@@ -599,6 +605,8 @@ pub struct Loaded {
     samples: Vec<Option<&'static SampleData>>,
     /// 每个振荡器放的混合：两边拆好的录音。
     blends: Vec<Option<[&'static Parts; 2]>>,
+    /// 每个振荡器叠着的波表（不飘的是空的）。
+    sheets: Vec<Vec<&'static Sheet>>,
     mods: Vec<(Source, Target, f64)>,
     /// 每个振荡器的"另一个"是第几个（只有一个振荡器、又没写自己的时候没有）。
     from: Vec<Option<usize>>,
@@ -863,6 +871,7 @@ fn build(doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>) -> Result<Lo
     let mut osc_table = Vec::new();
     let mut samples = Vec::new();
     let mut blends = Vec::new();
+    let mut sheets = vec![Vec::new(); n_osc];
     for (i, o) in patch.osc.iter().enumerate() {
         if !JOINS.contains(&o.join.mode.as_str()) || !(0.0..=1.0).contains(&o.join.amount) {
             return Err(format!("'{origin}': osc[{i}].join: mode is one of {}; amount 0 … 1", JOINS.join(", ")));
@@ -935,6 +944,23 @@ fn build(doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>) -> Result<Lo
             format!("'{origin}': osc[{i}].table '{}' is not in `tables` ({})", o.table, names.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", "))
         })?;
         osc_table.push(at);
+        if !o.drift.is_off() {
+            let wrong = |e: String| format!("'{origin}': osc[{i}].drift.{e}");
+            o.drift.check().map_err(wrong)?;
+            let key = |spec: &Value, t: Option<&TableData>| format!("{spec}|{:?}|{}", t.and_then(|t| t.path.as_deref()), t.map_or("", |t| t.stamp.as_str()));
+            let own = tables[at];
+            sheets[i].push(crate::drift::sheet(key(&patch.tables[&o.table], Some(own)), || Ok(own.table.clone())).map_err(wrong)?);
+            for spec in &o.drift.tables {
+                // 库里的要看看文件变没变；写在这里的，字一样就是同一张
+                let lib = spec.as_str().is_some_and(|s| s.trim().starts_with("yinse:"));
+                let made = if lib { Some(build_table(spec, Path::new(".")).map_err(|e| wrong(format!("tables: {e}")))?) } else { None };
+                if let Some(p) = made.and_then(|t| t.path.as_ref()) {
+                    deps.push((p.clone(), stamp(p)));
+                }
+                let table = || made.map_or_else(|| build_table(spec, Path::new(".")), Ok).map(|t| t.table.clone());
+                sheets[i].push(crate::drift::sheet(key(spec, made), table).map_err(|e| wrong(format!("tables: {e}")))?);
+            }
+        }
         if !WARPS.contains(&o.warp.mode.as_str()) {
             return Err(format!("'{origin}': osc[{i}].warp.mode '{}' (there are: {})", o.warp.mode, WARPS[1..].join(", ")));
         }
@@ -1001,13 +1027,13 @@ fn build(doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>) -> Result<Lo
             needed[i] = true;
         }
     }
-    Ok(Loaded { patch, tables, osc_table, samples, blends, mods, from, needed, fx_mods, path: path.to_path_buf(), deps })
+    Ok(Loaded { patch, tables, osc_table, samples, blends, sheets, mods, from, needed, fx_mods, path: path.to_path_buf(), deps })
 }
 
 pub const WARPS: &[&str] = &["", "sync", "bend", "squeeze", "mirror", "quantize", "asym"];
 pub const FILTERS: &[&str] = &["off", "lp12", "lp24", "hp12", "hp24", "bp12", "notch"];
 const SOURCES: &str = "env2, env3, lfo1 … lfo4, velocity, key, wheel, random, macro1 … macro4 (or a macro's name)";
-const TARGETS: &str = "osc1.position, osc1.warp, osc1.level, osc1.pitch, osc1.pan, osc1.detune, osc1.fm, osc1.ring, osc1.join, osc1.mix (a blend: 0 all a, 1 all b) (and osc2.… to osc4.…), pitch, filter.cutoff, filter.resonance, sub.level, noise.level, level; \
+const TARGETS: &str = "osc1.position, osc1.warp, osc1.level, osc1.pitch, osc1.pan, osc1.detune, osc1.fm, osc1.ring, osc1.join, osc1.layer and osc1.drift (tables stacked with `drift`: which one, how far it wanders), osc1.mix (a blend: 0 all a, 1 all b) (and osc2.… to osc4.…), pitch, filter.cutoff, filter.resonance, sub.level, noise.level, level; \
     an effect's parameter: effects1.mix (this layer's first effect), common1.…, aux1.… (from a macro, an LFO or the wheel)";
 
 /// 一张波表怎么来：库里的一张（`"yinse:wavetable/<作者>/<名字>"`）、一个 wav（`{ "wav": … }`），或者一份文字的描述
@@ -1096,7 +1122,9 @@ const A_FM: usize = 6 * MAX_OSC;
 const A_RING: usize = 7 * MAX_OSC;
 const A_MIX: usize = 8 * MAX_OSC;
 const A_JOIN: usize = 9 * MAX_OSC;
-const A_ALL: usize = 10 * MAX_OSC;
+const A_LAYER: usize = 10 * MAX_OSC;
+const A_DRIFT: usize = 11 * MAX_OSC;
+const A_ALL: usize = 12 * MAX_OSC;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Target {
@@ -1110,6 +1138,8 @@ enum Target {
     Ring(usize),
     Mix(usize),
     Join(usize),
+    Layer(usize),
+    Drift(usize),
     Pitch,
     Cutoff,
     Resonance,
@@ -1133,6 +1163,8 @@ impl Target {
                 (Some(i), _, "ring") => Self::Ring(i),
                 (Some(i), _, "mix") => Self::Mix(i),
                 (Some(i), _, "join") => Self::Join(i),
+                (Some(i), _, "layer") => Self::Layer(i),
+                (Some(i), _, "drift") => Self::Drift(i),
                 (None, "filter", "cutoff") => Self::Cutoff,
                 (None, "filter", "resonance") => Self::Resonance,
                 (None, "sub", "level") => Self::SubLevel,
@@ -1402,6 +1434,8 @@ struct OscState {
     join_a: [f64; 3],
     join_b: f64,
     join_dc: [(f64, f64); 3],
+    /// 叠着几张波表的时候：飘到哪了。
+    drift: Option<Box<DriftState>>,
 }
 
 /// 接起来的几段（[`Splice`]）之间的淡入淡出：一个声部一份，等功率。
@@ -1621,7 +1655,8 @@ impl YinseSynth {
             .patch
             .osc
             .iter()
-            .map(|o| OscState {
+            .enumerate()
+            .map(|(i, o)| OscState {
                 phase: [0.0; MAX_UNISON],
                 offset: [0.0; MAX_UNISON],
                 gain: [(0.0, 0.0); MAX_UNISON],
@@ -1645,6 +1680,7 @@ impl YinseSynth {
                 join_a: [0.0; 3],
                 join_b: 0.0,
                 join_dc: [(0.0, 0.0); 3],
+                drift: (!self.loaded.sheets[i].is_empty()).then(|| Box::new(DriftState::new(&o.drift.mode))),
             })
             .collect();
         Voice {
@@ -1755,6 +1791,8 @@ impl YinseSynth {
                 Target::Ring(i) => A_RING + i,
                 Target::Mix(i) => A_MIX + i,
                 Target::Join(i) => A_JOIN + i,
+                Target::Layer(i) => A_LAYER + i,
+                Target::Drift(i) => A_DRIFT + i,
                 Target::Pitch => A_ALL,
                 Target::Cutoff => A_ALL + 1,
                 Target::Resonance => A_ALL + 2,
@@ -1819,7 +1857,22 @@ impl YinseSynth {
             let synced = if o.sync && ratio > 0.0 && ratio < 1.0 { 1.0 / ratio } else { 1.0 };
             // 和另一个振荡器相乘：每个泛音旁边多出"加上对方的频率"的一个，最高的那些会过界——给它们留出地方
             let room = if o.ring > 0.0 || o.am > 0.0 || add[A_RING + i] > 0.0 { 1.0 / (1.0 - 4.0 * top * ratio).max(0.2) } else { 1.0 };
-            st.level_idx = table.level_for(2.0 * top * faster * synced * room * (1.0 + TAU * fm * ratio));
+            let top = 2.0 * top * faster * synced * room * (1.0 + TAU * fm * ratio);
+            st.level_idx = table.level_for(top);
+            if let Some(d) = &mut st.drift {
+                let rate = o.drift.beats.filter(|b| *b > 0.0).map_or(o.drift.rate, |b| self.bpm / 60.0 / b);
+                let turn = Turn {
+                    voices: n,
+                    layer: (o.drift.layer + add[A_LAYER + i]).clamp(0.0, 1.0),
+                    depth: (o.drift.depth + add[A_DRIFT + i]).clamp(0.0, 1.0),
+                    rate,
+                    spread: o.drift.spread,
+                    position: if o.reverse { 1.0 - at } else { at },
+                    top,
+                    dt,
+                };
+                d.control(&loaded.sheets[i], &turn);
+            }
             st.ring = (o.ring + add[A_RING + i]).clamp(0.0, 1.0);
             st.join = (o.join.amount + add[A_JOIN + i]).clamp(0.0, 1.0);
             st.level = (o.level + add[A_LEVEL + i]).max(0.0);
@@ -2048,9 +2101,13 @@ impl YinseSynth {
                 for u in 0..o.unison.voices {
                     let ph = st.phase[u];
                     let (q, gain) = warp_phase(modes[i], st.warp, ph);
-                    let mut s = table.read(st.level_idx, st.position, q + pm) * gain;
+                    let read = |q: f64| match &st.drift {
+                        Some(d) => d.read(&loaded.sheets[i], u, ph, q),
+                        None => table.read(st.level_idx, st.position, q),
+                    };
+                    let mut s = read(q + pm) * gain;
                     if joins[i] == 1 && st.join > 0.0 {
-                        s -= table.read(st.level_idx, st.position, q + pm + 0.5 * st.join) * gain * (8.0 * st.join).min(1.0);
+                        s -= read(q + pm + 0.5 * st.join) * gain * (8.0 * st.join).min(1.0);
                     }
                     sl += s * st.gain[u].0;
                     sr += s * st.gain[u].1;
@@ -2058,6 +2115,9 @@ impl YinseSynth {
                     let next = ph + st.inc[u];
                     if u == 0 && next >= 1.0 {
                         st.wrapped = Some((next - 1.0) / st.inc[u].max(1e-12));
+                    }
+                    if let Some(d) = st.drift.as_mut().filter(|_| next >= 1.0) {
+                        d.wrapped(u);
                     }
                     st.phase[u] = next.fract();
                 }
@@ -2178,6 +2238,9 @@ impl YinseSynth {
             let seed = v.rng.next();
             if let Some(b) = &mut v.osc[i].blend {
                 b.start(!running, seed);
+            }
+            if let Some(d) = v.osc[i].drift.as_mut().filter(|_| !running) {
+                d.start(seed, n);
             }
             for u in 0..n {
                 // 声部在 -1…1 之间匀着排；中间的（一个或两个）算"中间的声部"，别的是散开的
@@ -3538,6 +3601,49 @@ mod tests {
             im += f64::from(*v) * hann * (w * i as f64).sin();
         }
         2.0 * re.hypot(im) / n as f64
+    }
+
+    /// 层间飘荡：停在哪层就是哪层的声音；飘的时候音色在变、音量不塌、不咔；每次一样；写错的说清楚。
+    #[test]
+    fn frames_drift_between_stacked_tables() {
+        let sound = |drift: &str, rest: &str, ticks: usize| {
+            let text = format!(
+                r#"{{ "format": "muser-yinse-synth", "name": "d", "tables": {{ "a": "sine" }}, "osc": [ {{ "table": "a", "level": 0.8, "drift": {{ {drift} }} }} ],
+                     "env": {{ "amp": {{ "attack": 0.001, "sustain": 1.0 }} }}{rest} }}"#
+            );
+            parse(&text, Path::new("d.yinse.json")).map(|i| perform(i, &[(0, 60, true)], ticks))
+        };
+        // 第二个泛音比基音：正弦没有，锯齿是一半
+        let second = |y: &[f32], at: f64| heard(y, 72, at) / heard(y, 60, at);
+        let still = |layer: &str| sound(&format!(r#""tables": ["saw"], "mode": "none", "layer": {layer}"#), "", 100).unwrap();
+        let (low, mid, high) = (second(&still("0"), 0.5), second(&still("0.5"), 0.5), second(&still("1"), 0.5));
+        assert!(low < 0.01 && (high - 0.5).abs() < 0.05 && mid > 0.1 && mid < high, "{low} {mid} {high}");
+        let pushed =
+            sound(r#""tables": ["saw"], "mode": "none", "layer": 0"#, r#", "mod": [ { "source": "velocity", "target": "osc1.layer", "amount": 2 } ]"#, 100)
+                .unwrap();
+        assert!(second(&pushed, 0.5) > 0.4, "a modulation moves it");
+        let step = |y: &[f32]| y.windows(2).map(|p| (p[1] - p[0]).abs()).fold(0.0f32, f32::max);
+        let plain = step(&still("1")[4800..]);
+        for mode in &crate::drift::DRIFTS[1..] {
+            let text = format!(r#""tables": ["saw", "square", "sine", "saw"], "mode": "{mode}", "rate": 1.5"#);
+            let y = sound(&text, "", 300).unwrap();
+            assert_eq!(y, sound(&text, "", 300).unwrap(), "{mode}: the same every time");
+            let (seen, loud): (Vec<f64>, Vec<f64>) = (4..58)
+                .map(|n| {
+                    let at = f64::from(n) * 0.05;
+                    let part = &y[(at * 48_000.0) as usize..][..2400];
+                    (second(&y, at), (part.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / 2400.0).sqrt())
+                })
+                .unzip();
+            let span = |v: &[f64]| (v.iter().copied().fold(f64::MAX, f64::min), v.iter().copied().fold(0.0, f64::max));
+            let ((dull, bright), (soft, hard)) = (span(&seen), span(&loud));
+            assert!(bright - dull > 0.08, "{mode}: the tone moves: {dull} {bright}");
+            assert!(soft > 0.5 * hard && soft > 0.05, "{mode}: the level holds: {soft} {hard}");
+            assert!(step(&y[4800..]) < 1.6 * plain, "{mode}: no clicks: {} {plain}", step(&y[4800..]));
+        }
+        let bad = |d: &str| sound(d, "", 1).err().unwrap_or_default();
+        assert!(bad(r#""tables": ["saw"], "mode": "fly""#).contains("osc[0].drift.mode"));
+        assert!(bad(r#""tables": ["nope"]"#).contains("osc[0].drift.tables") && bad(r#""tables": [{ "wav": "a.wav" }]"#).contains("library"));
     }
 
     /// 接起来的几段：一段接一段、最后一段响到松手；后按的键从头走，不跟着前一个。

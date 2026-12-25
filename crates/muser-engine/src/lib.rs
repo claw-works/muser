@@ -176,6 +176,7 @@ mod accordion;
 pub mod amp;
 pub mod arp;
 mod chinese;
+pub mod drift;
 pub mod drum_machine;
 mod electric;
 pub mod fx_library;

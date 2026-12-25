@@ -134,6 +134,10 @@ const I18N = {
     mod: "调制", source: "谁", target: "管什么", macros: "宏", macroName: "名字", unsaved: "有没保存的改动。不要了吗？", dirty: "改过" },
 };
 // 振荡器之间的合并、探索
+Object.assign(I18N.en, { driftHead: "Stacked wavetables", driftHint: "Stack more wavetables in this oscillator and let the sound drift between them.", driftAdd: "+ wavetable on top", driftLayer: "layer", driftOwn: "the table above", driftMode: "how it drifts", driftAt: "around layer", driftDepth: "how far", driftRate: "times a second", driftSpread: "voices apart", driftCount: (n) => `${n} tables`,
+  drifts: { none: "Stays (move it by modulation)", wander: "Wander", orbit: "Back and forth", spin: "Faster and faster", ripple: "Ripple: each harmonic on its own", hop: "Another layer each cycle", inside: "Inside one cycle", chaos: "Chaos" } });
+Object.assign(I18N.zh, { driftHead: "叠着的波表", driftHint: "在这个振荡器里再叠几张波表，声音在层间飘。", driftAdd: "+ 往上叠一张", driftLayer: "层", driftOwn: "上面那张表", driftMode: "怎么飘", driftAt: "在哪层附近", driftDepth: "飘多远", driftRate: "一秒几趟", driftSpread: "声部各飘各的", driftCount: (n) => `叠了 ${n} 张`,
+  drifts: { none: "不自己飘（用调制去推）", wander: "漫步", orbit: "来回转", spin: "越转越快", ripple: "波纹：每个泛音各飘各的", hop: "一圈换一层", inside: "一圈里面飘", chaos: "混沌" } });
 Object.assign(I18N.en, { join: "joined with the other", joinAmount: "how much", joins: { none: "not joined", shift: "Shift: minus itself, moved", fold: "Fold: added, folded back", compare: "Compare: the higher one", xor: "XOR: bit by bit", switch: "Switch: gated by the other" },
   explore: "Explore: find new sounds", exHint: "240 instruments are put together at random and measured; you hear the twelve that are least alike. Nothing is judged: harsh or out of tune is only said. Tick what you like and vary it, generation after generation.", exKind: "for", exNew: "Find twelve", exBusy: "looking…",
   exVary: (n) => n > 1 ? `Vary and mix the ${n} ticked` : "Vary the ticked one", exAround: (n) => `Vary ${n}`, exLike: "like", exKeep: "Keep", exKinds: { bass: "bass", pluck: "pluck", pad: "pad", lead: "lead", strange: "strange" }, exTags: {} });
@@ -163,7 +167,7 @@ const color = (name, a) => (window.muserColor ? window.muserColor(name, a) : get
 const MAX_OSC = 4, OSC_T = ["position", "warp", "level", "pitch", "pan", "detune", "fm", "ring", "join"];
 // 调制能去的地方：有几个振荡器就列几个的
 const TARGETS_ALL = ["pitch", "filter.cutoff", "filter.resonance", "sub.level", "noise.level", "level"];
-const targetsNow = () => [...(P ? P.osc : [{}]).flatMap((o, n) => [...OSC_T, ...(o.blend ? ["mix"] : [])].map((k) => `osc${n + 1}.${k}`)), ...TARGETS_ALL];
+const targetsNow = () => [...(P ? P.osc : [{}]).flatMap((o, n) => [...OSC_T, ...(o.blend ? ["mix"] : []), ...(o.drift ? ["layer", "drift"] : [])].map((k) => `osc${n + 1}.${k}`)), ...TARGETS_ALL];
 // 调频、调幅、环形调制、同步里的"另一个"是第几个（1 起）：写了 by 就是它；不写是下一个（最后一个的是第一个）
 const otherOf = (i) => { const o = P.osc[i], n = P.osc.length; return o.by ? o.by : n > 1 ? ((i + 1) % n) + 1 : 1; };
 // 去掉第 i 个振荡器（0 起）：它上面的调制去掉，后面几个的号往前挪，指着它的"另一个"回到不写
@@ -379,6 +383,22 @@ function joinKnobs(i, recorded) {
   return [pick(j, "mode", `${t("join")} (${other})`, L.joins.filter((m) => m !== "shift" || !recorded || j.mode === m).map((m) => [m, names[m] || m]), { after: () => { if (j.mode !== "none" && !j.amount) j.amount = 0.4; paintEditor(); if (drawer) paintDrawer(); } }),
     j.mode === "none" ? null : knob(j, "amount", t("joinAmount"), 0, 1, 0.005)];
 }
+// 叠几张波表，读到的帧在层间飘。第一层就是这个振荡器自己的表
+function driftCard(i, opts) {
+  const o = P.osc[i], d = o.drift, names = t("drifts"), full = opts.filter((x) => x[0]);
+  const add = el("button", { class: "small", disabled: !!d && d.tables.length >= 7, onclick: () => { if (o.drift) o.drift.tables.push("square"); else o.drift = { tables: ["sine"], mode: "wander", layer: 0.5, depth: 1, rate: 0.5, spread: 0.5 }; touched(); paintEditor(); if (drawer) paintDrawer(); } }, t("driftAdd"));
+  if (!d) return el("div", { class: "row" }, el("span", { class: "muted small grow" }, t("driftHint")), add);
+  const again = () => { touched(); paintEditor(); if (drawer) paintDrawer(); };
+  const row = (v, n) => { const plain = typeof v === "string", list = plain && !full.some((x) => x[0] === v) ? [[v, v], ...full] : full;
+    const s = el("select", { style: "flex:1;min-width:0", "aria-label": `${t("driftLayer")} ${n + 2}` }, plain ? null : el("option", { value: "", selected: true }, t("inFile")), list.map(([k, x]) => el("option", { value: k, selected: k === v }, x))); s.onchange = () => { if (s.value) { d.tables[n] = s.value; touched(); } };
+    return el("div", { class: "row" }, el("span", { class: "muted" }, `${t("driftLayer")} ${n + 2}`), s, el("button", { class: "small", "aria-label": `${t("remove")} ${n + 2}`, onclick: () => { d.tables.splice(n, 1); if (!d.tables.length) delete o.drift; again(); } }, "✕")); };
+  const by = el("input", { type: "checkbox", checked: d.beats != null }); by.onchange = () => { if (by.checked) d.beats = 4; else delete d.beats; again(); };
+  return el("div", { class: "sub" }, el("b", {}, t("driftHead")), el("div", { class: "row muted" }, `${t("driftLayer")} 1 · ${t("driftOwn")}`), d.tables.map(row), el("div", { class: "row" }, add),
+    pick(d, "mode", t("driftMode"), L.drifts.map((m) => [m, names[m] || m])), knob(d, "layer", t("driftAt"), 0, 1, 0.01), knob(d, "depth", t("driftDepth"), 0, 1, 0.01),
+    d.beats != null ? knob(d, "beats", t("beats"), 0.125, 32, 0.125) : knob(d, "rate", t("driftRate"), 0.02, 20, 0.01, { log: true }), el("div", { class: "row" }, el("label", { class: "muted" }, by, " ", t("inBeats"))),
+    P.osc[i].unison.voices > 1 ? knob(d, "spread", t("driftSpread"), 0, 1, 0.01) : null);
+}
+const driftRots = (o) => o.drift ? [rot(o.drift, "layer", t("driftAt"), 0, 1, 0.5, { colour: "var(--accent-2)" }), rot(o.drift, "depth", t("driftDepth"), 0, 1, 1, { colour: "var(--accent-2)" })] : [];
 const joinRot = (o) => o.join && o.join.mode !== "none" ? rot(o.join, "amount", (t("joins")[o.join.mode] || o.join.mode).split(/[: ]/)[0], 0, 1, 0, { colour: "var(--accent-2)" }) : null;
 // 放录音、放混合的振荡器共有的几样
 function recKnobs(i) {
@@ -685,7 +705,7 @@ function oscTableCard(i, harm) {
   const other = otherOf(i);
   return el("div", { class: "card edit" }, el("h2", {}, `${t("osc")} ${i + 1}`), sourceTabs(i), harm ? harmHead(i) : null, wave,
     harm ? null : el("div", { class: "row" }, el("span", { class: "muted" }, t("table")), sel, el("button", { class: "small", onclick: () => loadTableWav(i) }, t("loadWav")), el("button", { class: "small", onclick: () => startDrawing(i) }, t("drawTable"))),
-    !harm && cur.drawing === i ? drawCard(i) : null, posK,
+    !harm && cur.drawing === i ? drawCard(i) : null, posK, driftCard(i, opts),
     knob(o, "level", t("level"), 0, 1, 0.01), knob(o, "octave", t("octave"), -3, 3, 1), knob(o, "semi", t("semi"), -12, 24, 1), knob(o, "fine", t("fine"), -50, 50, 1), knob(o, "pan", t("pan"), -1, 1, 0.01),
     knob(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), knob(o.unison, "detune", t("detune"), 0, 1, 0.005), knob(o.unison, "blend", t("blend"), 0, 1, 0.01), knob(o.unison, "spread", t("spread"), 0, 1, 0.01),
     pick(o.warp, "mode", t("warp"), L.warps), knob(o.warp, "amount", t("amount"), 0, 1, 0.005),
@@ -899,11 +919,11 @@ const setFold = (k) => (v) => { folds[k] = v; try { localStorage.setItem("muser-
 function synthRack() {
   const S = (k) => rot(...k), sm = { small: true };
   const osc = (i) => { const o = P.osc[i], v = P.tables[o.table];
-    return unit({ id: "osc" + i, badge: "instrument", badgeText: "OSC", name: el("span", { class: "name" }, `${t("sOsc")} ${i + 1}`), what: srcMode(i) === "blend" ? `${wavName(o.blend.a.wav) || "A"} × ${wavName(o.blend.b.wav) || "B"}` : srcMode(i) === "audio" ? `${t("mAudio")} · ${o.sample.wav.split("/").pop()}` : srcMode(i) === "harm" ? `${t("mHarm")} · ${o.sample.wav.split("/").pop()}` : typeof v === "string" ? v.replace("yinse:wavetable/", "") : t("inFile"), folded: folds["osc" + i] ?? (i >= 1), setFold: setFold("osc" + i),
+    return unit({ id: "osc" + i, badge: "instrument", badgeText: "OSC", name: el("span", { class: "name" }, `${t("sOsc")} ${i + 1}`), what: srcMode(i) === "blend" ? `${wavName(o.blend.a.wav) || "A"} × ${wavName(o.blend.b.wav) || "B"}` : srcMode(i) === "audio" ? `${t("mAudio")} · ${o.sample.wav.split("/").pop()}` : srcMode(i) === "harm" ? `${t("mHarm")} · ${o.sample.wav.split("/").pop()}` : (typeof v === "string" ? v.replace("yinse:wavetable/", "") : t("inFile")) + (o.drift ? ` · ${t("driftCount", o.drift.tables.length + 1)}` : ""), folded: folds["osc" + i] ?? (i >= 1), setFold: setFold("osc" + i),
       main: srcMode(i) === "blend" ? [rot(o.blend, "mix", t("mixK"), 0, 1, 0.5), rot(o, "level", t("level"), 0, 1, 0.8)] : srcMode(i) === "audio" ? [rot(o, "level", t("level"), 0, 1, 0.8), rot(o.sample, "root", t("rootKey"), 0, 127, 60, { int: true })] : [rot(o, "position", t("position"), 0, 1, 0), rot(o, "level", t("level"), 0, 1, 0.8)],
       more: srcMode(i) === "audio" || srcMode(i) === "blend" ? [rot(o, "octave", t("octave"), -3, 3, 0, { int: true }), rot(o, "semi", t("semi"), -12, 24, 0, { int: true }), rot(o, "fine", t("fine"), -50, 50, 0), rot(o, "pan", t("pan"), -1, 1, 0), rot(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), rot(o.unison, "detune", t("detune"), 0, 1, 0.2), rot(o.unison, "spread", t("spread"), 0, 1, 0.6),
         rot(o, "am", "AM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "ring", "RING", 0, 1, 0, { colour: "var(--accent-2)" }), joinRot(o)] : [rot(o, "octave", t("octave"), -3, 3, 0, { int: true }), rot(o, "semi", t("semi"), -12, 24, 0, { int: true }), rot(o, "fine", t("fine"), -50, 50, 0), rot(o, "pan", t("pan"), -1, 1, 0), rot(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), rot(o.unison, "detune", t("detune"), 0, 1, 0.2), rot(o.unison, "spread", t("spread"), 0, 1, 0.6),
-        rot(o.warp, "amount", t("warp"), 0, 1, 0), rot(o, "fm", "FM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "am", "AM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "ring", "RING", 0, 1, 0, { colour: "var(--accent-2)" }), joinRot(o)],
+        ...driftRots(o), rot(o.warp, "amount", t("warp"), 0, 1, 0), rot(o, "fm", "FM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "am", "AM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "ring", "RING", 0, 1, 0, { colour: "var(--accent-2)" }), joinRot(o)],
       // 第二个往后的振荡器可以去掉（它上面的调制一起去掉）
       buttons: i >= 1 && !ro() ? [el("button", { class: "small", title: `${t("removeOsc")} ${i + 1}`, onclick: () => dropOsc(i) }, "✕")] : null,
       detail: () => openDrawer({ title: `${t("sOsc")} ${i + 1}`, build: () => [oscCard(i)] }) }); };
@@ -951,7 +971,7 @@ function synthRack() {
   // 背面：调制就是线。出口在右（包络 2、3，各个 LFO，宏，力度、音高、调制轮、随机），入口在左（每一格里能被管的东西）
   const back = (id, title, badge, ins, outs) => el("div", { class: "unit", "data-id": id }, el("div", { class: "top" }, el("span", { class: "name" }, title), el("span", { class: "badge " + badge[0] }, badge[1])),
     el("div", { class: "jacks" }, el("div", {}, ins.map(([jid, lab]) => jack("in ctl", jid, lab))), el("div", {}, outs.map(([jid, lab]) => jack("out ctl", jid, lab)))));
-  const oscIns = (n) => [...OSC_T, ...(P.osc[n - 1].blend ? ["mix"] : [])].map((k) => [`osc${n}.${k}`, k]);
+  const oscIns = (n) => [...OSC_T, ...(P.osc[n - 1].blend ? ["mix"] : []), ...(P.osc[n - 1].drift ? ["layer", "drift"] : [])].map((k) => [`osc${n}.${k}`, k]);
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.id = "cables";
   return el("div", {}, flip, el("div", { class: "rack back", id: "rackBox" },
     ...P.osc.map((_, n) => back("osc" + n, `${t("sOsc")} ${n + 1}`, ["instrument", "OSC"], oscIns(n + 1), [])),

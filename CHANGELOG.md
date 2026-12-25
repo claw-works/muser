@@ -17,6 +17,8 @@ Write the next version's section here before tagging; the heading must be `## vX
   In the edit page ("Blend of two" in an oscillator; a side can be a sound file or a note of a library instrument) and in `yinse set 'osc1.blend={…}'`.
 - **Join: two oscillators made into one wave by a rule** (`osc[].join`, version 3): `shift` (minus itself, moved), `fold`, `compare` (the higher one), `xor`, `switch` - next to
   the FM, AM, ring and sync that were there. How much is a knob and a modulation target (`oscN.join`).
+- **Drift: wavetables stacked in one oscillator, the frame wandering between them** (`osc[].drift`, version 3). Up to eight tables, seven ways to move (wander, back and forth, faster and faster,
+  a ripple through the harmonics, another table each cycle, within a cycle, chaos), in time or in beats, the unison voices together or each on its own. Modulation targets `oscN.layer`, `oscN.drift`.
 - **Explore: find sounds nobody designed.** `muser yinse explore --kind strange` puts 240 instruments together at random, measures them and keeps the twelve least alike, each with a phrase
   to listen to; `--from` the ones you like makes the next generation near and between them. Only silent ones are thrown away; harsh or unpitched is said, not judged. In the edit page too ("Explore").
 - **The edit page has a timeline for `splice`**: drag the borders, set lengths in seconds or beats, cross-fades, loop.
