@@ -301,6 +301,28 @@ written out in full. A layer may have `gain_db`, `transpose` (semitones), `keys:
 A macro reaches every layer that has one of that name; in a project `"2.cutoff"`, `"2.table1"`, `"2.<macro>"` reach the second layer only
 (`table1` / `table2` without a number are the first layer's). Three layers cost three times the computing.
 
+## Splice: layers one after another
+
+Without `splice` the layers sound together. With it a held key plays them in turn: a real attack, then a synthetic body; a voice that turns into glass and
+then into strings; or a loop of short steps in time with the song.
+
+```json
+{ "format": "muser-yinse-synth", "version": 3, "name": "struck-strings",
+  "layers": [ { "version": 3, "base": "yinse:synth/cloudbeer/pluck" }, { "base": "yinse:synth/cloudbeer/string-machine", "env": { "amp": { "attack": 0.01 } } } ],
+  "splice": { "steps": [ { "layer": 1, "seconds": 0.08, "fade": 0.05 }, { "layer": 2 } ] } }
+```
+
+- A step is a `layer` (from 1) and its length in `seconds` or `beats` (beats follow the project's tempo). The last step may have no length: it sounds until the
+  key is up. `"loop": true` goes back to the first step; then every step needs a length. Up to 64 steps; a layer may come back in several.
+- `fade` (same unit as the step's length, at most that long): when the step's time is up, the next one starts and the two cross-fade for this long. 0 is a hard cut
+  (2 ms, no click). A sustained sound wants 0.3-1 s, a recorded attack 0.03-0.08 s, a rhythm 0.
+- Each time a step comes its layer is struck again: a recording plays from its start, the envelopes restart. In a cross-fade a slow `attack` of the next layer
+  leaves a hole: give that layer a short attack and let `fade` do the work.
+- Every key has its own timeline, starting when it goes down. Layers not named in `steps` sound all the way through, under the splice.
+- A layer's `base` is an instrument of one layer. From one that has `layers` or `aux` itself (choir-pad, glass-choir) copy the layer you want, and its `aux`, into your file.
+- Match the layers' loudness first (`gain_db`; `muser yinse check` each `base`): a step 6 dB louder reads as a bump, not a change of colour.
+- `"version": 3` at the top and in the first layer makes a muser before 0.10.2 ask for an update instead of playing all layers at once.
+
 ## Racks: devices wired together
 
 A rack is a file of its own kind (`"format": "muser-yinse-rack"`, played as `yinse:rack/<owner>/<name>`): several devices and the cables between them.

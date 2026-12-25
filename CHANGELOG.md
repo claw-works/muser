@@ -10,6 +10,10 @@ Write the next version's section here before tagging; the heading must be `## vX
 - **Cymbals that sound like cymbals.** An extracted open hi-hat, crash, china or splash is now measured band by band (a part's `shimmer`, `muser-yinse-kit` version 2): each third of an octave follows the level the recording had from moment to moment - the crash swelling after the stroke, the two hi-hat cymbals rattling against each other - filled with noise at first and the measured partials rising out of it. Before, a cymbal was up to 72 decaying sines plus band noise: hissy, a metallic knock at the start, no rattle. `muser yinse extract --kit` does this by itself for pieces named so; `"shimmer": true / false` per piece in `kit.json` decides otherwise. `tune`, `decay`, `tone`, `level`, `pan` and chokes work as before.
 - Kits with such pieces need this version (an older muser says so); kits without are still written as version 1.
 
+### Wavetable instruments
+
+- **Splice: layers one after another** (`splice` in a layered instrument's file, version 3). A held key plays the layers in turn, each for so many seconds or beats, cross-faded: a recorded attack on a synthetic body, a tone that changes from a voice to glass to strings, or steps looping in time with the song. Every note has its own timeline; layers not in the list sound throughout. Written in the file for now; the instrument page and `muser yinse set` keep it when they save.
+
 ### Fixes
 
 - **No more pop when an `amp` or `distortion` starts.** The bias that makes their clipping asymmetric leaked out as a short thump at the very start of the render, even on a track that comes in a minute later (about -18 dBFS with the lead amp), and again when gain or drive was automated. Silence in is now silence out.

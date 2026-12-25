@@ -170,8 +170,10 @@ const ro = () => !cur || !cur.editable;
 // 合成器在页面上总是一摞层（多半只有一层）：cur.stack[LA] 是正在看的那一层，P 是它的 patch，cur.shapes 是它的波表的形状
 let LA = 0;
 const stacked = () => !!(cur && cur.stack && (cur.stack.length > 1 || (cur.common || []).length || (cur.aux || []).length));
+// 去掉了第 n 层：接起来的几段（splice）里用它的那几段也去掉，后面的层号往前挪（和 synth_edit.rs 的 splice_without 一个规矩）
+function spliceWithout(n) { if (!cur.splice) return; const steps = cur.splice.steps.filter((s) => s.layer !== n + 1).map((s) => ({ ...s, layer: s.layer > n + 1 ? s.layer - 1 : s.layer })); cur.splice = steps.length < 2 ? null : { ...cur.splice, steps }; }
 function setLayer(n) { LA = Math.min(Math.max(0, n), cur.stack.length - 1); const l = cur.stack[LA]; P = l.patch; if (!P.effects) P.effects = []; if (!P.play) P.play = {}; cur.shapes = l.shapes; cur.zoom = {}; cur.prevTable = {}; cur.lastMine = {}; lfoTab = 0; envTab = "amp"; drawer = null; pick1 = null; selCable = -1; }
-const stackBody = () => ({ stack: cur.stack.map((l) => ({ patch: clean(l.patch), base: l.base || null, gain_db: l.gain_db, transpose: l.transpose, keys: l.keys, velocities: l.velocities, send: l.send || 0, send_pre: !!l.send_pre })), effects: cur.common || [], aux: cur.aux || [], range: cur.range || null, level_db: cur.level_db || 0, kind: cur.kind || "", arp: cur.arp || cur.stack[0].patch.arp || null });
+const stackBody = () => ({ stack: cur.stack.map((l) => ({ patch: clean(l.patch), base: l.base || null, gain_db: l.gain_db, transpose: l.transpose, keys: l.keys, velocities: l.velocities, send: l.send || 0, send_pre: !!l.send_pre })), effects: cur.common || [], aux: cur.aux || [], splice: cur.splice || null, range: cur.range || null, level_db: cur.level_db || 0, kind: cur.kind || "", arp: cur.arp || cur.stack[0].patch.arp || null });
 const withSound = (b) => { if (ro()) b.spec = cur.spec; else if (isDrum()) b.drum = D; else if (isRack()) b.rack = R; else if (stacked()) Object.assign(b, stackBody()); else b.patch = clean(); return b; };
 function touched(redraw = true) { if (ro()) return; dirty = true; paintHead(); if (redraw) { drawAll(); rots.forEach((f) => f()); } bankSoon(); }
 
@@ -452,7 +454,7 @@ function layerBar() {
   const tabs = el("span", { class: "tabs" }, st.map((x, n) => el("button", { class: n === LA ? "on" : "", title: x.base || "", onclick: () => { setLayer(n); paintEditor(); } }, "ABCD"[n])));
   const row = el("div", { class: "row rack-toolbar" }, el("b", {}, t("layerBar")), tabs, ed && st.length < 4 ? add : null,
     st.length > 1 ? el("span", { class: "muted small", style: "flex:1" }, `${l.base ? String(l.base).replace("yinse:synth/", "") + " · " : ""}${t("layerHint")}`) : null,
-    ed && st.length > 1 ? el("button", { class: "small", onclick: () => { st.splice(LA, 1); setLayer(Math.min(LA, st.length - 1)); touched(); paintEditor(); } }, t("removeLayer")) : null);
+    ed && st.length > 1 ? el("button", { class: "small", onclick: () => { st.splice(LA, 1); spliceWithout(LA); setLayer(Math.min(LA, st.length - 1)); touched(); paintEditor(); } }, t("removeLayer")) : null);
   if (st.length < 2) return row;
   const strip = el("div", { class: "unit u", "data-id": "@layer" }, el("div", { class: "top" }, el("div", { class: "title" }, el("span", { class: "name" }, `${t("layer")} ${"ABCD"[LA]}`), el("span", { class: "badge mix" }, "LAYER")),
     el("div", { class: "mid" }, el("div", { class: "knobs" }, rot(l, "gain_db", t("lGain"), -36, 18, 0, { colour: "var(--dim)" }), rot(l, "transpose", t("lTranspose"), -36, 36, 0, { int: true, colour: "var(--dim)" }),

@@ -28,8 +28,9 @@ use crate::instrument::Playable;
 pub const FORMAT: &str = "muser-yinse-synth";
 /// `yinse:` 后面这样开头的是一张波表。
 pub const WAVETABLE: &str = "wavetable/";
-/// 2：最多四个振荡器、`by`（0.10.1）。用到这些的文件写 2，老的 muser 读到会说"更新 muser"，不会读错。
-pub const VERSION: u32 = 2;
+/// 2：最多四个振荡器、`by`（0.10.1）。3：`splice`（0.10.2）。用到这些的文件写上，老的 muser 读到会说"更新 muser"，不会读错。
+/// 0.10.1 不看带层的文件最外面的版本，只看每层的：用 `splice` 的文件在一层里也写 3。
+pub const VERSION: u32 = 3;
 /// 弯音轮满偏几个半音（和提取的乐器一样：音符的 `bend` 最多两个八度）。
 pub const BEND_RANGE: f64 = 24.0;
 /// 调制多久算一次（两倍采样率下的样本数）。
@@ -1272,11 +1273,48 @@ struct OscState {
     grng: u32,
 }
 
+/// 接起来的几段（[`Splice`]）之间的淡入淡出：一个声部一份，等功率。
+#[derive(Clone, Copy)]
+struct Fade {
+    gain: f64,
+    from: f64,
+    out: bool,
+    /// 走到几成（0…1）、一共几秒。
+    at: f64,
+    seconds: f64,
+}
+
+impl Fade {
+    const OPEN: Self = Self { gain: 1.0, from: 1.0, out: false, at: 1.0, seconds: 0.0 };
+    /// 从现在的音量起，往 1（或者往 0）走。
+    fn toward(&mut self, out: bool, seconds: f64) {
+        *self = Self { gain: self.gain, from: self.gain, out, at: 0.0, seconds };
+    }
+    fn step(&mut self, dt: f64) -> f64 {
+        if self.at < 1.0 {
+            self.at = if self.seconds > dt { (self.at + dt / self.seconds).min(1.0) } else { 1.0 };
+            let (rise, fall) = (self.at * PI / 2.0).sin_cos();
+            self.gain = if self.at >= 1.0 {
+                f64::from(!self.out)
+            } else if self.out {
+                self.from * fall
+            } else {
+                self.from + (1.0 - self.from) * rise
+            };
+        }
+        self.gain
+    }
+    fn done(&self) -> bool {
+        self.out && self.at >= 1.0
+    }
+}
+
 struct Voice {
     key: Option<u8>,
     channel: u8,
     held: bool,
     order: u64,
+    fade: Fade,
     /// 现在的音高（MIDI 音，滑音时在走）、要去的音高。
     pitch: f64,
     target: f64,
@@ -1477,6 +1515,7 @@ impl YinseSynth {
             channel: 0,
             held: false,
             order: 0,
+            fade: Fade::OPEN,
             pitch: 60.0,
             target: 60.0,
             velocity: 0.0,
@@ -1650,7 +1689,11 @@ impl YinseSynth {
         // 音量：包络 × 力度 × 总量
         let vel = 1.0 - p.velocity + p.velocity * v.velocity * v.velocity * 1.6;
         v.amp_prev = v.amp;
-        v.amp = env[0] * vel.max(0.0) * (1.0 + add[A_ALL + 5]).max(0.0);
+        v.amp = env[0] * vel.max(0.0) * (1.0 + add[A_ALL + 5]).max(0.0) * v.fade.step(dt);
+        if v.fade.done() {
+            // 这一小段走到零，声部就空出来
+            v.envs = [EnvState::OFF; 3];
+        }
     }
 
     /// 算一个音的一段（两倍采样率下的 n 个样本），加到 out 里。
@@ -1981,11 +2024,35 @@ impl YinseSynth {
             }
         }
         if !running {
+            v.fade = Fade::OPEN;
             v.sub_phase = 0.0;
             v.filt = [[Svf::default(); 2]; 2];
             v.amp = 0.0;
             v.amp_prev = 0.0;
             v.last = [0.0; MAX_OSC];
+        }
+    }
+}
+
+impl YinseSynth {
+    /// 接起来的一段开始：弹这个音，`seconds` 秒里淡入（0：直接进，起音归包络管）。
+    fn splice_in(&mut self, note: NoteRef, velocity: f32, accent: bool, seconds: f64) {
+        self.note_on(note, velocity, accent);
+        // 刚起的那个声部（连着弹的单声部不改 order 以外的东西，也是它）
+        if let Some(v) = self.voices.iter_mut().max_by_key(|v| v.order) {
+            if seconds > 0.0 && v.amp == 0.0 {
+                v.fade.gain = 0.0;
+            }
+            v.fade.toward(false, if seconds > 0.0 { seconds } else { DECLICK });
+        }
+    }
+
+    /// 这一段完了：`seconds` 秒里淡出，声部空出来。
+    fn splice_out(&mut self, note: NoteRef, seconds: f64) {
+        for v in &mut self.voices {
+            if v.held && !v.fade.out && v.key == Some(note.key) && v.channel == note.channel {
+                v.fade.toward(true, seconds.max(DECLICK));
+            }
         }
     }
 }
@@ -2015,9 +2082,10 @@ impl Playable for YinseSynth {
             return;
         }
         // 同一个键还在响：就地重新起；不然找空的，没有空的抢最早松开（或最早起）的
-        let same = self.voices.iter().position(|v| v.key == Some(note.key) && v.channel == note.channel && v.sounding());
+        // （正在淡出的那个让它淡完：接起来的几段里同一层可以接它自己）
+        let same = self.voices.iter().position(|v| v.key == Some(note.key) && v.channel == note.channel && v.sounding() && !v.fade.out);
         let free = self.voices.iter().position(|v| !v.sounding());
-        let oldest = || (0..self.voices.len()).min_by_key(|&i| (self.voices[i].held, self.voices[i].order)).unwrap_or(0);
+        let oldest = || (0..self.voices.len()).min_by_key(|&i| (self.voices[i].held && !self.voices[i].fade.out, self.voices[i].order)).unwrap_or(0);
         let vi = same.or(free).unwrap_or_else(oldest);
         self.start(vi, note, velocity, false);
     }
@@ -2132,6 +2200,83 @@ pub struct Layer {
     pub velocities: (f64, f64),
 }
 
+/// 硬接的时候也淡这么久（秒），不然断口是一声"咔"。
+const DECLICK: f64 = 0.002;
+
+/// 把几层按时间接起来：按下键先响第一段，再换第二段……每个音各走各的。没写进 `steps` 的层照旧一直响。
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Splice {
+    pub steps: Vec<SpliceStep>,
+    /// 走完最后一段回到第一段。
+    #[serde(default, rename = "loop")]
+    pub looped: bool,
+}
+
+/// 一段：第几层（1 起）、响多久（`seconds` 或 `beats`；都不写 = 一直响到松手，只能是最后一段）、
+/// 完了以后用多久换到下一段（`fade`，和长度一个单位；下一段在换的开头进来）。
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpliceStep {
+    pub layer: usize,
+    #[serde(default)]
+    pub seconds: Option<f64>,
+    #[serde(default)]
+    pub beats: Option<f64>,
+    #[serde(default)]
+    pub fade: f64,
+}
+
+impl SpliceStep {
+    fn length(&self) -> Option<f64> {
+        self.seconds.or(self.beats)
+    }
+    /// 一秒是几个单位（写秒的是 1，写拍的看速度）。
+    fn per_second(&self, bpm: f64) -> f64 {
+        if self.beats.is_some() {
+            bpm / 60.0
+        } else {
+            1.0
+        }
+    }
+}
+
+impl Splice {
+    fn check(&self, layers: usize) -> Result<(), String> {
+        if self.steps.len() < 2 && !self.looped || self.steps.is_empty() || self.steps.len() > 64 {
+            return Err("steps: a list of 2 to 64 steps (one is enough with \"loop\": true)".into());
+        }
+        for (i, s) in self.steps.iter().enumerate() {
+            let at = |what: &str| Err(format!("steps[{i}]: {what}"));
+            if !(1..=layers).contains(&s.layer) {
+                return at(&format!("layer {} (this instrument has {layers}: 1 … {layers})", s.layer));
+            }
+            if s.seconds.is_some() && s.beats.is_some() {
+                return at("write seconds or beats, not both");
+            }
+            match s.length() {
+                None if self.looped || i + 1 < self.steps.len() => {
+                    return at("needs a length (seconds or beats); only the last step of a splice that does not loop may go without");
+                }
+                None if s.fade != 0.0 => return at("the last step has nothing to fade into"),
+                Some(l) if !(0.005..=600.0).contains(&l) => return at("seconds / beats: 0.005 … 600"),
+                Some(l) if !(0.0..=l).contains(&s.fade) => return at("fade: from 0 to the step's own length"),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+/// 一个按着的音走到接起来的第几段、在这一段里过了多久（这一段的单位）。
+struct Walk {
+    note: NoteRef,
+    velocity: f32,
+    accent: bool,
+    step: usize,
+    at: f64,
+}
+
 /// 一件乐器：一层或几层。
 pub struct Instrument {
     pub name: String,
@@ -2140,6 +2285,8 @@ pub struct Instrument {
     pub kind: String,
     pub range: Option<(u8, u8)>,
     pub layers: Vec<Layer>,
+    /// 按时间接起来的几层（没写就是几层一起响）。
+    pub splice: Option<Splice>,
     /// 几层加在一起以后过的效果器。
     pub common: Vec<muser_core::EffectSlot>,
     /// 辅助效果器：各层照自己的 `send` 分一路过来，过完加回总的声音里（和公共效果器并排，不串着）。
@@ -2194,6 +2341,7 @@ fn instrument_from(mut doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>
         }
         return Ok(Instrument {
             arp: p.arp.clone().filter(|a| a.on),
+            splice: None,
             common: Vec::new(),
             aux: Vec::new(),
             level_db: 0.0,
@@ -2225,6 +2373,9 @@ fn instrument_from(mut doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>
     }
     if doc["format"] != FORMAT {
         return Err(format!("'{origin}' is not a yinse synth (format {FORMAT})"));
+    }
+    if let Some(v) = doc["version"].as_u64().filter(|v| *v > u64::from(VERSION)) {
+        return Err(format!("'{origin}' was written by a newer muser (version {v}, this muser reads up to {VERSION}): update muser"));
     }
     let name = doc["name"].as_str().ok_or_else(|| format!("'{origin}': needs a name"))?.to_string();
     let pair = |v: &Value| -> Option<(f64, f64)> { Some((v.get(0)?.as_f64()?, v.get(1)?.as_f64()?)) };
@@ -2275,6 +2426,13 @@ fn instrument_from(mut doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>
             velocities,
         });
     }
+    let splice: Option<Splice> = match doc.get("splice") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(serde_json::from_value(v.clone()).map_err(|e| format!("'{origin}': splice: {e}"))?),
+    };
+    if let Some(s) = &splice {
+        s.check(layers.len()).map_err(|e| format!("'{origin}': splice.{e}"))?;
+    }
     let common: Vec<muser_core::EffectSlot> = match doc.get("effects") {
         None | Some(Value::Null) => Vec::new(),
         Some(v) => serde_json::from_value(v.clone()).map_err(|e| format!("'{origin}': effects: {e}"))?,
@@ -2294,6 +2452,7 @@ fn instrument_from(mut doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>
     }
     Ok(Instrument {
         arp: arp.filter(|a| a.on),
+        splice,
         common,
         aux,
         level_db: overall,
@@ -2407,6 +2566,8 @@ pub struct Layered {
     /// 音色自己的琶音器和它一小段一小段算的时候用的缓冲。
     arp: Option<crate::arp::Arp>,
     piece: AudioBuffer<f32>,
+    /// 接起来的几段：按着的音各走到哪了。
+    walks: Vec<Walk>,
     /// 大旋钮"空间"用的厅（拧起来了才建）和它的那一路。
     hall: Vec<crate::effects::Fx>,
     hall_buf: AudioBuffer<f32>,
@@ -2431,6 +2592,7 @@ impl Layered {
             dry: params.dry,
             arp: inst.arp.clone().filter(|_| !params.no_arp).map(crate::arp::Arp::new),
             piece: AudioBuffer::new(2, 64),
+            walks: Vec::new(),
             hall: Vec::new(),
             hall_buf: AudioBuffer::new(2, 1),
             spec: None,
@@ -2639,8 +2801,8 @@ impl Playable for Layered {
     }
 
     fn process(&mut self, buffer: &mut AudioBuffer<f32>) {
-        // 有琶音器：64 个样本一小段地算，每段开头把它该弹、该放的音给各层（一毫秒多一格，够准了）
-        if self.arp.is_some() && buffer.num_channels() >= 2 {
+        // 有琶音器、有接起来的几段：64 个样本一小段地算，每段开头把该弹、该放、该换的给各层（一毫秒多一格，够准了）
+        if (self.arp.is_some() || self.inst.splice.is_some()) && buffer.num_channels() >= 2 {
             let (frames, sr) = (buffer.num_frames(), self.spec.map_or(48_000.0, |s| s.sample_rate));
             let mut at = 0;
             while at < frames {
@@ -2655,6 +2817,7 @@ impl Playable for Layered {
                         crate::arp::Event::Off(k) => self.layers_off(NoteRef { channel: 0, key: k, id: None }, 0.0),
                     }
                 }
+                self.walk(n as f64 / sr);
                 if self.piece.num_frames() != n {
                     self.piece = AudioBuffer::new(2, n);
                 }
@@ -2673,16 +2836,73 @@ impl Playable for Layered {
 }
 
 impl Layered {
+    /// 这个音、这个力度在第 i 层弹哪个键。
+    fn heard_in(&self, i: usize, note: NoteRef, velocity: f32) -> Option<NoteRef> {
+        let (lo, hi) = self.inst.layers[i].velocities;
+        self.key_in(i, note).filter(|_| (lo..=hi).contains(&f64::from(velocity)))
+    }
+
     fn layers_on(&mut self, note: NoteRef, velocity: f32, accent: bool) {
-        for i in 0..self.synths.len() {
-            let (lo, hi) = self.inst.layers[i].velocities;
-            if let Some(n) = self.key_in(i, note).filter(|_| (lo..=hi).contains(&f64::from(velocity))) {
+        let inst = self.inst;
+        let steps = inst.splice.as_ref().map_or(&[][..], |s| &s.steps);
+        let spliced = |i: usize| steps.iter().any(|s| s.layer == i + 1);
+        for i in (0..self.synths.len()).filter(|i| !spliced(*i)) {
+            if let Some(n) = self.heard_in(i, note, velocity) {
                 self.synths[i].note_on(n, velocity, accent);
             }
         }
+        let Some(first) = steps.first() else { return };
+        // 接起来的层里有单声部的：新的音把旧的接过去，旧的不再往下走（同一个键再按也是从头走）
+        let mono = steps.iter().any(|s| inst.layers[s.layer - 1].loaded.patch.voice.mono);
+        let same = |a: NoteRef| a.key == note.key && a.channel == note.channel;
+        for w in self.walks.extract_if(.., |w| mono || same(w.note)).collect::<Vec<_>>() {
+            for i in (0..self.synths.len()).filter(|i| spliced(*i)) {
+                if let Some(n) = self.key_in(i, w.note) {
+                    self.synths[i].note_off(n, 0.0);
+                }
+            }
+        }
+        if let Some(n) = self.heard_in(first.layer - 1, note, velocity) {
+            self.synths[first.layer - 1].splice_in(n, velocity, accent, 0.0);
+        }
+        self.walks.push(Walk { note, velocity, accent, step: 0, at: 0.0 });
+    }
+
+    /// 按着的音往前走 dt 秒：一段到头了，换下一段。
+    fn walk(&mut self, dt: f64) {
+        let inst = self.inst;
+        let Some(splice) = &inst.splice else { return };
+        let mut walks = std::mem::take(&mut self.walks);
+        walks.retain_mut(|w| {
+            let step = &splice.steps[w.step];
+            let rate = step.per_second(self.bpm);
+            let end = step.length().unwrap_or(f64::INFINITY);
+            if w.at < end {
+                w.at += dt * rate;
+                return true;
+            }
+            let fade = step.fade / rate;
+            if let Some(n) = self.key_in(step.layer - 1, w.note) {
+                self.synths[step.layer - 1].splice_out(n, fade);
+            }
+            let next = if w.step + 1 < splice.steps.len() { w.step + 1 } else { 0 };
+            if next == 0 && !splice.looped {
+                return false;
+            }
+            // 多走的那一点带到下一段里：循环久了不会越走越慢
+            let over = (w.at - end) / rate;
+            let to = &splice.steps[next];
+            (w.step, w.at) = (next, (over + dt) * to.per_second(self.bpm));
+            if let Some(n) = self.heard_in(to.layer - 1, w.note, w.velocity) {
+                self.synths[to.layer - 1].splice_in(n, w.velocity, w.accent, fade);
+            }
+            true
+        });
+        self.walks = walks;
     }
 
     fn layers_off(&mut self, note: NoteRef, velocity: f32) {
+        self.walks.retain(|w| w.note.key != note.key || w.note.channel != note.channel);
         for i in 0..self.synths.len() {
             if let Some(n) = self.key_in(i, note) {
                 self.synths[i].note_off(n, velocity);
@@ -3070,6 +3290,115 @@ mod tests {
         let bad = |from: &str, to: &str| parse(&text.replace(from, to), Path::new("/tmp/stack.yinse.json")).err().unwrap_or_default();
         assert!(bad(r#""keys": [0, 59]"#, r#""keys": [70, 59]"#).contains("layers[1].keys"));
         assert!(bad(r#""layers": ["#, r#""osc": [], "layers": ["#).contains("inside the layers"));
+    }
+
+    /// 三层三个音高（原位、高八度、高两个八度的正弦），好认出现在响的是哪一层。
+    fn spliced(splice: &str) -> Result<Instrument, String> {
+        let layer = |t: i32| {
+            format!(
+                r#"{{ "transpose": {t}, "tables": {{ "a": "sine" }}, "osc": [ {{ "table": "a", "level": 0.8 }} ],
+                     "env": {{ "amp": {{ "attack": 0.002, "decay": 0.1, "sustain": 1, "release": 0.05 }} }} }}"#
+            )
+        };
+        let text = format!(
+            r#"{{ "format": "muser-yinse-synth", "version": 3, "name": "s", "layers": [ {}, {}, {} ], "splice": {splice} }}"#,
+            layer(0),
+            layer(12),
+            layer(24)
+        );
+        parse(&text, Path::new("/tmp/spliced.yinse.json"))
+    }
+
+    /// 弹一串（第几个 10 毫秒, 键, 按下还是松开），120 拍；返回左声道。
+    fn perform(inst: Instrument, events: &[(usize, u8, bool)], blocks: usize) -> Vec<f32> {
+        let inst: &'static Instrument = Box::leak(Box::new(inst));
+        let mut w = Layered::new(inst, Params::of(inst));
+        w.prepare(&ProcessSpec { sample_rate: 48_000.0, max_block_size: 480, num_channels: 2 });
+        w.set_tempo(120.0);
+        let mut out = Vec::new();
+        for b in 0..blocks {
+            for (_, key, on) in events.iter().filter(|e| e.0 == b) {
+                let note = NoteRef { channel: 0, key: *key, id: None };
+                if *on {
+                    w.note_on(note, 0.8, false);
+                } else {
+                    w.note_off(note, 0.0);
+                }
+            }
+            let mut buf = AudioBuffer::<f32>::new(2, 480);
+            w.process(&mut buf);
+            out.extend_from_slice(buf.channel(0));
+        }
+        out
+    }
+
+    /// `key` 这个音在 `at` 秒起的 40 毫秒里有多响（幅度）。
+    fn heard(y: &[f32], key: u8, at: f64) -> f64 {
+        let (from, n) = ((at * 48_000.0) as usize, 1920);
+        let w = TAU * 440.0 * 2f64.powf((f64::from(key) - 69.0) / 12.0) / 48_000.0;
+        let (mut re, mut im) = (0.0, 0.0);
+        for (i, v) in y[from..from + n].iter().enumerate() {
+            let hann = 1.0 - (TAU * i as f64 / n as f64).cos();
+            re += f64::from(*v) * hann * (w * i as f64).cos();
+            im += f64::from(*v) * hann * (w * i as f64).sin();
+        }
+        2.0 * re.hypot(im) / n as f64
+    }
+
+    /// 接起来的几段：一段接一段、最后一段响到松手；后按的键从头走，不跟着前一个。
+    #[test]
+    fn a_splice_plays_layers_one_after_another() {
+        let s = r#"{ "steps": [ { "layer": 1, "seconds": 0.3, "fade": 0.1 }, { "layer": 2, "beats": 0.6 }, { "layer": 3 } ] }"#;
+        let y = perform(spliced(s).unwrap(), &[(0, 60, true), (50, 65, true), (120, 60, false), (120, 65, false)], 160);
+        let full = heard(&y, 60, 0.1);
+        assert!(full > 0.05, "the first step sounds ({full})");
+        let on = |key: u8, at: f64| heard(&y, key, at) > 0.7 * full;
+        let off = |key: u8, at: f64| heard(&y, key, at) < 0.03 * full;
+        // 第一个音：0–0.3 第一层，0.3–0.6 第二层，以后第三层
+        assert!(on(60, 0.1) && off(72, 0.1) && off(84, 0.1));
+        assert!(off(60, 0.45) && on(72, 0.45) && off(84, 0.45));
+        assert!(off(60, 0.9) && off(72, 0.9) && on(84, 0.9));
+        // 第二个音晚半秒，自己从第一层起
+        assert!(on(65, 0.6) && off(77, 0.6) && off(89, 0.6));
+        assert!(off(65, 0.95) && on(77, 0.95) && off(89, 0.95));
+        assert!(y[(1.4 * 48_000.0) as usize..].iter().all(|v| v.abs() < 1e-4), "silent after the keys are up");
+    }
+
+    /// 换段的时候不塌下去、不"咔"；循环照着拍子走，久了不跑。
+    #[test]
+    fn a_splice_joins_smoothly_and_loops_in_time() {
+        let rms = |y: &[f32], a: f64, b: f64| {
+            let y = &y[(a * 48_000.0) as usize..(b * 48_000.0) as usize];
+            (y.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / y.len() as f64).sqrt()
+        };
+        let s = r#"{ "steps": [ { "layer": 1, "seconds": 0.5, "fade": 0.4 }, { "layer": 2 } ] }"#;
+        let y = perform(spliced(s).unwrap(), &[(0, 60, true)], 150);
+        let (before, middle, after) = (rms(&y, 0.2, 0.4), rms(&y, 0.65, 0.75), rms(&y, 1.1, 1.3));
+        assert!((middle / before - 1.0).abs() < 0.12 && (after / before - 1.0).abs() < 0.12, "{before} {middle} {after}");
+
+        // 硬接、同一层接自己，半拍一段（0.25 秒），走 40 段
+        let s = r#"{ "loop": true, "steps": [ { "layer": 1, "beats": 0.5 }, { "layer": 1, "beats": 0.5 }, { "layer": 2, "beats": 1, "fade": 0.1 } ] }"#;
+        let y = perform(spliced(s).unwrap(), &[(0, 60, true)], 1050);
+        let step = |y: &[f32]| y.windows(2).map(|p| (p[1] - p[0]).abs()).fold(0.0f32, f32::max);
+        assert!(step(&y[4800..]) < 2.0 * step(&y[29_000..40_000]), "a jump of {} at a join", step(&y[4800..]));
+        let full = heard(&y, 60, 0.1);
+        for bar in [0.0, 5.0, 9.0] {
+            assert!(heard(&y, 60, bar + 0.42) > 0.7 * full && heard(&y, 72, bar + 0.42) < 0.03 * full, "bar at {bar} s: still the first layer");
+            assert!(heard(&y, 60, bar + 0.6) < 0.03 * full && heard(&y, 72, bar + 0.6) > 0.7 * full, "bar at {bar} s: the second layer");
+        }
+    }
+
+    #[test]
+    fn a_splice_says_what_is_wrong() {
+        let bad = |s: &str| spliced(s).err().unwrap_or_default();
+        assert!(bad(r#"{ "steps": [ { "layer": 1, "seconds": 1 }, { "layer": 4 } ] }"#).contains("steps[1]: layer 4"));
+        assert!(bad(r#"{ "steps": [ { "layer": 1 }, { "layer": 2 } ] }"#).contains("steps[0]: needs a length"));
+        assert!(bad(r#"{ "loop": true, "steps": [ { "layer": 1, "beats": 1 }, { "layer": 2 } ] }"#).contains("steps[1]: needs a length"));
+        assert!(bad(r#"{ "steps": [ { "layer": 1, "beats": 1, "fade": 2 }, { "layer": 2 } ] }"#).contains("fade"));
+        assert!(bad(r#"{ "steps": [ { "layer": 1, "beats": 1, "seconds": 1 }, { "layer": 2 } ] }"#).contains("not both"));
+        assert!(bad(r#"{ "steps": [ { "layer": 1, "bars": 1 }, { "layer": 2 } ] }"#).contains("unknown field"));
+        let text = r#"{ "format": "muser-yinse-synth", "version": 99, "name": "s", "layers": [ {} ] }"#;
+        assert!(parse(text, Path::new("/tmp/x.json")).err().unwrap_or_default().contains("update muser"));
     }
 
     /// 一个音紧接一个音（松开和按下在同一刻）：波形接着走，接缝上没有一声"滋"。单声部连奏的、单声部不连奏的、多声部同一个键再按，都一样。

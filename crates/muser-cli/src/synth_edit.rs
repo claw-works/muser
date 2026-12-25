@@ -682,6 +682,7 @@ fn open_at(state: &State, spec: &str, rel: &str) -> Result<Value, String> {
     let aux = if own["layers"].is_array() && own["aux"].is_array() { own["aux"].clone() } else { json!([]) };
     Ok(json!({ "spec": spec, "path": path.display().to_string(), "editable": mine(state, &path),
         "base": own["base"], "zh": own["zh"], "description": own["description"], "stack": stack, "common": common, "aux": aux, "kind": inst.kind,
+        "splice": if own["layers"].is_array() { own["splice"].clone() } else { Value::Null },
         "arp": if own["layers"].is_array() { own["arp"].clone() } else { Value::Null },
         "level_db": if own["layers"].is_array() { own["level_db"].as_f64().unwrap_or(0.0) } else { 0.0 },
         "range": inst.range, "summary": inst.summary() }))
@@ -855,7 +856,25 @@ fn stack_doc(body: &Value, name: &str, layer: impl Fn(usize, &Value, Option<&str
     if body["range"].is_array() {
         doc["range"] = body["range"].clone();
     }
+    if body["splice"].is_object() {
+        doc["splice"] = body["splice"].clone();
+        // 0.10.1 只看层里的版本：两处都写，它才会说"更新 muser"，不会把几段叠在一起放
+        doc["version"] = json!(ys::VERSION);
+        doc["layers"][0]["version"] = json!(ys::VERSION);
+    }
     Ok(doc)
+}
+
+/// 去掉了第 `gone` 层（0 起）：接起来的几段里用它的那几段也去掉，后面的层号往前挪；剩不下两段就不接了。
+pub(crate) fn splice_without(splice: &mut Value, gone: usize) {
+    let Some(steps) = splice["steps"].as_array_mut() else { return };
+    steps.retain(|s| s["layer"].as_u64() != Some(gone as u64 + 1));
+    for s in steps.iter_mut().filter(|s| s["layer"].as_u64() > Some(gone as u64 + 1)) {
+        s["layer"] = json!(s["layer"].as_u64().unwrap_or(1) - 1);
+    }
+    if steps.len() < 2 {
+        *splice = Value::Null;
+    }
 }
 
 /// 还没存盘的样子写成临时文件，返回能当乐器写的名字。
@@ -1492,6 +1511,19 @@ pub fn run(project: Option<String>, port: u16, open_page: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_splice_is_kept_when_saved() {
+        let splice = json!({ "steps": [{ "layer": 1, "seconds": 0.1 }, { "layer": 2, "beats": 1.0 }, { "layer": 3 }] });
+        let layer = json!({ "patch": { "osc": [] } });
+        let doc = stack_doc(&json!({ "stack": [layer, layer, layer], "splice": splice }), "x", |_, p, _| Ok(p.clone())).unwrap();
+        assert_eq!((&doc["splice"], &doc["version"], &doc["layers"][0]["version"]), (&splice, &json!(ys::VERSION), &json!(ys::VERSION)));
+        let mut s = splice;
+        splice_without(&mut s, 1);
+        assert_eq!(s["steps"], json!([{ "layer": 1, "seconds": 0.1 }, { "layer": 2 }]));
+        splice_without(&mut s, 0);
+        assert!(s.is_null());
+    }
 
     #[test]
     fn only_the_changes_are_written() {

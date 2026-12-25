@@ -170,6 +170,7 @@ pub(crate) fn body_of(cur: &Value) -> Value {
             .collect();
         body["effects"] = cur["common"].clone();
         body["aux"] = cur["aux"].clone();
+        body["splice"] = cur["splice"].clone();
         body["range"] = cur["range"].clone();
         body["level_db"] = cur["level_db"].clone();
         body["kind"] = cur["kind"].clone();
@@ -435,6 +436,9 @@ pub fn show_text(cur: &Value) -> String {
     if stack.len() > 1 || cur["common"].as_array().is_some_and(|c| !c.is_empty()) || cur["aux"].as_array().is_some_and(|c| !c.is_empty()) {
         let _ = writeln!(out, "common (all layers together): {}", effects_text(&cur["common"]));
         let _ = writeln!(out, "aux (fed by each layer's send): {}", effects_text(&cur["aux"]));
+        if cur["splice"].is_object() {
+            let _ = writeln!(out, "splice (layers one after another): {}", cur["splice"]);
+        }
         let _ = writeln!(out, "level_db (the whole instrument): {}", num(&cur["level_db"]));
         if cur["arp"].is_object() {
             let _ = writeln!(out, "arp: {}", arp_text(&cur["arp"]));
@@ -889,6 +893,7 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
                         .filter(|n| (1..=count).contains(n) && count > 1)
                         .ok_or_else(|| anyhow!("layers-={rhs}: which layer (1 … {count}); the last one stays"))?;
                     cur["stack"].as_array_mut().expect("a stack").remove(n - 1);
+                    ed::splice_without(&mut cur["splice"], n - 1);
                 }
                 _ => bail!("layers+=<instrument> adds a layer, layers-=<number> takes one away"),
             }
