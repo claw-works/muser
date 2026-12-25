@@ -255,7 +255,7 @@ function paintList() {
 }
 async function openOne(spec, force) {
   if (dirty && !force && !confirm(t("unsaved"))) return;
-  abStop();
+  abStop(); tuneStop();
   try { cur = await api("/api/open?spec=" + encodeURIComponent(spec)); } catch (e) { say(e.message, "err"); return; }
   P = null; R = cur.rack || null; D = cur.drum || null; if (cur.stack) { cur.stack.forEach((l) => { if (!l.patch.effects) l.patch.effects = []; }); cur.common = cur.common || []; cur.aux = cur.aux || []; setLayer(0); } dirty = false; report = ""; lfoTab = 0; envTab = "amp"; drawer = null; pick1 = null; selCable = -1;
   const [lo, hi] = cur.range || (P && P.range) || [36, 84]; root = Math.round((lo + hi) / 2); metadataOpen = false;
@@ -1436,7 +1436,18 @@ function pieceCard(p) {
 
 // —— 试听 ——
 const clean = (from = P) => { const p = JSON.parse(JSON.stringify(from)); for (const k of Object.keys(p.tables)) if (!p.osc.some((o) => o.table === k)) delete p.tables[k]; return p; };
+// 开着声卡就让引擎当场弹（听到的和自己弹的一样，图也跟着动）；没开才渲染好一段再放
+let tune = [];
+function tuneStop() { tune.forEach(clearTimeout); tune = []; Object.keys(sounding).forEach((id) => { if (id.startsWith("tune")) keyOff(id); }); }
+function playLive(notes) {
+  if (audio) audio.pause(); tuneStop();
+  const beat = 60000 / (Number($("tempo").value) || 120);
+  // 早 25 毫秒松手：同一个键接着再按，两个请求不会前后颠倒
+  notes.forEach(([key, at, length, velocity], n) => { const id = "tune" + n;
+    tune.push(setTimeout(() => { if (!live) return; noteOn(key, velocity); sounding[id] = { live: true, key }; drawAll(); }, at * beat), setTimeout(() => { keyOff(id); drawAll(); }, Math.max(at * beat + 20, (at + length) * beat - 25))); });
+}
 async function play(notes) {
+  if (live) { playLive(notes); return; }
   say("…");
   try {
     const body = { notes, tempo: Number($("tempo").value) || 120 };
@@ -1466,7 +1477,7 @@ async function abGo() {
       got.push({ lufs: Number(r.headers.get("X-Lufs")), buf: await ctx.decodeAudioData(await r.arrayBuffer()) });
     }
     if (cur.spec !== spec) { ctx.close(); return; }
-    abStop(); if (audio) audio.pause();
+    abStop(); tuneStop(); if (audio) audio.pause();
     const low = Math.min(...got.map((g) => g.lufs)), level = got.map((g) => (Number.isFinite(g.lufs) && Number.isFinite(low) ? Math.pow(10, (low - g.lufs) / 20) : 1)), at = ctx.currentTime + 0.05;
     const gain = got.map((_, i) => { const g = ctx.createGain(); g.gain.value = i ? level[i] : 0; g.connect(ctx.destination); return g; });
     const src = got.map((g, i) => { const s = ctx.createBufferSource(); s.buffer = g.buf; s.loop = true; s.connect(gain[i]); s.start(at); return s; });
@@ -1546,7 +1557,7 @@ async function exploreKeep(p) {
 function explorePanel() {
   const kinds = t("exKinds"), tags = t("exTags"), liked = [...EX.liked], synth = cur && P && !isRack() && !isDrum();
   const kind = el("select", { "aria-label": t("exKind"), disabled: EX.busy }, L.explore.map((k) => el("option", { value: k, selected: k === EX.kind }, kinds[k] || k))); kind.onchange = () => { EX.kind = kind.value; };
-  const listen = (p) => { if (audio) audio.pause(); EX.playing = p.id; audio = new Audio("/api/explore/wav?id=" + encodeURIComponent(p.id)); audio.play().catch((e) => say(e.message, "err")); paintExplore(); };
+  const listen = (p) => { tuneStop(); if (audio) audio.pause(); EX.playing = p.id; audio = new Audio("/api/explore/wav?id=" + encodeURIComponent(p.id)); audio.play().catch((e) => say(e.message, "err")); paintExplore(); };
   return el("div", { class: "explore" }, el("p", { class: "muted small" }, t("exHint")),
     el("div", { class: "row" }, el("span", { class: "muted" }, t("exKind")), kind, el("button", { class: "primary", disabled: EX.busy, onclick: () => exploreRun([]) }, t(EX.busy ? "exBusy" : "exNew"))),
     el("div", { class: "row" }, el("button", { class: "small", disabled: EX.busy || !liked.length, onclick: () => exploreRun(liked) }, t("exVary", liked.length)),
