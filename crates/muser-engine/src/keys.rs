@@ -31,6 +31,8 @@ enum Cmd {
     Off(u8),
     Bend(i16),
     Wheel(u8),
+    /// 触后：哪个键（不写是全部）、多重。
+    Press(Option<u8>, u8),
     Param(String, f64),
     /// 延音踏板：踩着的时候松开的键先不放，抬起来一起放（在这里做，哪件乐器都一样）。
     Pedal(bool),
@@ -94,6 +96,10 @@ impl KeysInput {
     }
     pub fn wheel(&self, value: u8) {
         let _ = self.cmd.send(Cmd::Wheel(value.min(127)));
+    }
+    /// 触后：0…127，`key` 不写就是全部按着的键。
+    pub fn press(&self, key: Option<u8>, value: u8) {
+        let _ = self.cmd.send(Cmd::Press(key, value.min(127)));
     }
     pub fn pedal(&self, down: bool) {
         let _ = self.cmd.send(Cmd::Pedal(down));
@@ -179,6 +185,10 @@ impl Keys {
     /// 调制轮：0…127。
     pub fn wheel(&self, value: u8) {
         let _ = self.cmd.send(Cmd::Wheel(value.min(127)));
+    }
+    /// 触后：0…127，`key` 不写就是全部按着的键。
+    pub fn press(&self, key: Option<u8>, value: u8) {
+        let _ = self.cmd.send(Cmd::Press(key, value.min(127)));
     }
 
     /// 运行中改一个参数（名字同 `instrument_params`，比如宏的名字）。
@@ -411,6 +421,11 @@ impl Engine {
                 self.wheel = v;
                 if let Some(i) = &mut self.now {
                     i.control(1, v);
+                }
+            }
+            Cmd::Press(key, v) => {
+                if let Some(i) = &mut self.now {
+                    i.press(key, v);
                 }
             }
             Cmd::Param(name, value) => {

@@ -6,6 +6,8 @@
 //!
 //! 读写都走编辑页的那一套（[`crate::synth_edit`] 的 open / save）：照着别的音色做的只记不一样的地方，写错的在存之前就报。
 
+use std::path::Path;
+
 use crate::synth_edit as ed;
 use anyhow::{anyhow, bail, Result};
 use muser_engine::{synth_check, yinse_synth as ys};
@@ -145,7 +147,7 @@ pub fn new(
         println!("use it: \"instrument\": \"{spec}\"; turn the six knobs in \"instrument_params\" (e.g. {{ \"bright\": 0.3, \"space\": 0.4 }}) or for good with `muser yinse set {spec} bright=0.3`");
         Ok(())
     } else {
-        set(&spec, sets, project, no_check, None)
+        set(&spec, sets, project, no_check, None, None)
     }
 }
 
@@ -437,7 +439,11 @@ pub fn show_text(cur: &Value) -> String {
             .into_iter()
             .flatten()
             .enumerate()
-            .map(|(n, m)| format!("{}. {} → {} × {}", n + 1, m["source"].as_str().unwrap_or(""), m["target"].as_str().unwrap_or(""), num(&m["amount"])))
+            .map(|(n, m)| {
+                let via = m["via"].as_str().map_or(String::new(), |v| format!(" via {v}"));
+                let curve = m["curve"].as_f64().filter(|c| *c != 0.0).map_or(String::new(), |c| format!(" curve {c}"));
+                format!("{}. {} → {} × {}{via}{curve}", n + 1, m["source"].as_str().unwrap_or(""), m["target"].as_str().unwrap_or(""), num(&m["amount"]))
+            })
             .collect();
         if !mods.is_empty() {
             let _ = writeln!(out, "  mod: {}", mods.join("; "));
@@ -752,6 +758,17 @@ fn measure(spec: &str, pitch: Option<u8>) -> Result<Measured> {
     Ok(Measured { lufs: r.basic.lufs, bright_hz: r.brightness.hz, attack_ms: r.basic.attack_ms, stereo_pct: r.stereo_pct, dies: r.dies_seconds, says: r.says })
 }
 
+/// 按住的这个音里，人听得出差别吗：响度 1 dB、亮度 5%、起音慢了（快了）四分之一又不止 5 毫秒、宽度 5 个百分点，一样都没到就是听不出。
+/// 同一件量两遍一个数都不差（渲染是确定的），所以数变了就是真变了——只是可能小得听不见。
+fn heard(a: &Measured, b: &Measured) -> bool {
+    (a.lufs - b.lufs).abs() >= 1.0
+        || (b.bright_hz / a.bright_hz.max(1.0)).ln().abs() >= 0.05
+        || ((a.attack_ms - b.attack_ms).abs() > 5.0 && (b.attack_ms / a.attack_ms.max(0.1)).ln().abs() >= 0.22)
+        || (a.stereo_pct - b.stereo_pct).abs() >= 5.0
+        || a.dies.is_some() != b.dies.is_some()
+        || matches!((a.dies, b.dies), (Some(a), Some(b)) if (b / a.max(0.01)).ln().abs() >= 0.2)
+}
+
 fn measured(spec: &str, before: Option<&Measured>, pitch: Option<u8>) -> Result<String> {
     let now = measure(spec, pitch)?;
     let pair = |a: Option<f64>, b: f64, unit: &str, digits: usize| match a {
@@ -770,6 +787,9 @@ fn measured(spec: &str, before: Option<&Measured>, pitch: Option<u8>) -> Result<
             _ => dies(now.dies),
         }
     );
+    if before.is_some_and(|b| !heard(b, &now)) {
+        out += "  ! nothing here moved enough to be heard in this held note: it may show in the attack, over time, at another velocity or key, or wait for the wheel, the pressure or a macro - or the change reaches nothing\n";
+    }
     for s in now.says.iter().filter(|s| s.starts_with('!')) {
         out += &format!("  {s}\n");
     }
@@ -832,15 +852,37 @@ fn walk<'a>(root: &'a mut Value, path: &str) -> Result<&'a mut Value> {
     Ok(at)
 }
 
+/// `--try`：不存，只把原来的和改过的弹同一小段、调到一样响，写成两个 wav 给人挑。
+fn try_out(state: &ed::State, spec: &str, cur: &Value, said: &str, dir: &Path, before: Option<&Measured>, pitch: Option<u8>) -> Result<()> {
+    let tried = ed::instrument_of(state, &body_of(cur)).map_err(|e| anyhow!("{e}"))?;
+    let files = [cur["path"].as_str().unwrap_or(""), tried.trim_start_matches("yinse:")].map(Path::new);
+    let (takes, loud) = muser_engine::synth_explore::side_by_side(files, cur["kind"].as_str().unwrap_or("")).map_err(|e| anyhow!("{e}"))?;
+    std::fs::create_dir_all(dir)?;
+    println!("{spec}: {said} - tried, not saved. The same phrase, equally loud (as they are: {:.1} and {:.1} LUFS):", loud[0], loud[1]);
+    for (y, name) in takes.iter().zip(["A-now.wav", "B-tried.wav"]) {
+        let file = dir.join(name);
+        std::fs::write(&file, crate::voice::wav_bytes(&crate::poly::pcm16(y), 48_000, 2))?;
+        println!("  {}", file.display());
+    }
+    if let Some(b) = before {
+        print!("{}", measured(&tried, Some(b), pitch)?);
+    }
+    println!("Let the person listen and choose; the same command without --try keeps it.");
+    Ok(())
+}
+
 /// `muser yinse set`
-pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: bool, pitch: Option<u8>) -> Result<()> {
+pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: bool, pitch: Option<u8>, attempt: Option<&Path>) -> Result<()> {
     let state = ed::state_for(project);
     let spec = spec_of(instrument);
     let mut cur = ed::open(&state, &spec).map_err(|e| anyhow!(e))?;
-    if cur["editable"] != true {
+    if cur["editable"] != true && attempt.is_none() {
         bail!("{spec} is in a library. Make your own from it first: muser yinse new <name> --from {spec}");
     }
     if cur["rack"].is_object() || cur["drum"].is_object() {
+        if attempt.is_some() {
+            bail!("--try is for wavetable synths; {spec} is a rack or a drum machine");
+        }
         return set_other(&state, &spec, cur, sets, no_check, pitch);
     }
     if !cur["stack"].is_array() {
@@ -1085,8 +1127,19 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
                                 let (source, rest) = rhs
                                     .split_once('>')
                                     .ok_or_else(|| anyhow!("a modulation is written source>target*amount, e.g. mod+=lfo1>filter.cutoff*0.5"))?;
+                                // 后面还可以跟 `,via=pressure`、`,curve=0.5`
+                                let mut parts = rest.split(',');
+                                let rest = parts.next().unwrap_or("");
                                 let (target, amount) = rest.split_once('*').unwrap_or((rest, "1"));
-                                json!({ "source": source.trim(), "target": target.trim(), "amount": value_of(amount) })
+                                let mut m = json!({ "source": source.trim(), "target": target.trim(), "amount": value_of(amount) });
+                                for p in parts {
+                                    match p.split_once('=').map(|(k, v)| (k.trim(), v.trim())) {
+                                        Some(("via", v)) => m["via"] = json!(v),
+                                        Some(("curve", v)) => m["curve"] = value_of(v),
+                                        _ => bail!("'{p}': after the amount a modulation takes via=<source> and curve=<-1 … 1>"),
+                                    }
+                                }
+                                m
                             }
                             "macros" if !rhs.starts_with('{') => json!({ "name": rhs, "value": 0.0 }),
                             // 一个 LFO：`lfo+=sine@0.2`（每秒几圈）
@@ -1119,6 +1172,9 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
             s.insert("wav".into(), made["path"].clone());
             s.entry("root").or_insert(json!(note));
         }
+    }
+    if let Some(dir) = attempt {
+        return try_out(&state, &spec, &cur, &said.join("; "), dir, before.as_ref(), pitch);
     }
     ed::save(&state, &body_of(&cur)).map_err(|e| anyhow!("not saved: {e}"))?;
     println!("{spec}: {}", said.join("; "));

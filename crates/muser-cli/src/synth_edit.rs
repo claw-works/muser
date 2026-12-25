@@ -69,8 +69,11 @@ fn needs_v3(v: &Value) -> bool {
         |t: &str| t == "width" || t.starts_with("vector.") || (t.starts_with("osc") && [".spread", ".phase", ".stereo"].iter().any(|w| t.ends_with(w)));
     v["osc"].as_array().is_some_and(|o| {
         o.iter().any(|o| o["blend"].is_object() || o["join"].is_object() || o["drift"].is_object() || o["stereo"].as_f64().is_some_and(|x| x != 0.0))
-    }) || v["mod"].as_array().is_some_and(|m| m.iter().any(|m| m["target"].as_str().is_some_and(new_target)))
-        || v["layers"].as_array().is_some_and(|l| l.iter().any(needs_v3))
+    }) || v["mod"].as_array().is_some_and(|m| {
+        m.iter().any(|m| {
+            m["target"].as_str().is_some_and(new_target) || m["source"] == "pressure" || !m["via"].is_null() || m["curve"].as_f64().is_some_and(|c| c != 0.0)
+        })
+    }) || v["layers"].as_array().is_some_and(|l| l.iter().any(needs_v3))
 }
 
 pub(crate) fn file_text(doc: &Value) -> String {
@@ -1084,6 +1087,7 @@ fn live(state: &State, what: &str, body: &Value) -> Result<Value, String> {
                 ),
                 "bend" => keys.bend(body["value"].as_i64().unwrap_or(0).clamp(-8192, 8191) as i16),
                 "wheel" => keys.wheel(body["value"].as_u64().unwrap_or(0).min(127) as u8),
+                "press" => keys.press(body["key"].as_u64().map(|k| k.min(127) as u8), body["value"].as_u64().unwrap_or(0).min(127) as u8),
                 "all-off" => keys.all_off(),
                 "status" => return Ok(status(keys)),
                 _ => return Err("not found".into()),
@@ -1170,7 +1174,7 @@ fn midi_bend_range(_: &State, _: f64) -> Value {
     json!({})
 }
 
-fn instrument_of(state: &State, body: &Value) -> Result<String, String> {
+pub(crate) fn instrument_of(state: &State, body: &Value) -> Result<String, String> {
     if body["drum"].is_object() {
         let mut d = body["drum"].clone();
         d["format"] = json!(muser_engine::drum_machine::FORMAT);
@@ -1201,8 +1205,8 @@ fn instrument_of(state: &State, body: &Value) -> Result<String, String> {
     }
 }
 
-/// 弹几个音听听：`notes` 是 [[音, 第几拍起, 几拍, 力度], …]。
-fn play(state: &State, body: &Value) -> Result<Vec<u8>, String> {
+/// 弹几个音听听：`notes` 是 [[音, 第几拍起, 几拍, 力度], …]。返回 wav 和它多响（LUFS：页面比两个版本的时候调到一样响）。
+fn play(state: &State, body: &Value) -> Result<(Vec<u8>, f64), String> {
     let instrument = instrument_of(state, body)?;
     let tempo = body["tempo"].as_f64().unwrap_or(120.0).clamp(30.0, 300.0);
     let mut end = 0.0f64;
@@ -1228,7 +1232,8 @@ fn play(state: &State, body: &Value) -> Result<Vec<u8>, String> {
     let sr = 48_000u32;
     let audio =
         muser_engine::render(&project, RenderSettings { sample_rate: sr, tail_seconds: 2.5, ..RenderSettings::default() }).map_err(|e| format!("{e}"))?;
-    Ok(crate::voice::wav_bytes(&crate::poly::pcm16(&audio), sr, 2))
+    let lufs = muser_engine::audition::analyze(&audio, f64::from(sr), (0, audio.num_frames())).lufs;
+    Ok((crate::voice::wav_bytes(&crate::poly::pcm16(&audio), sr, 2), lufs))
 }
 
 /// `want` 比 `base` 改了什么，写成叠在 `base` 上的那一份（见 `yinse_synth::merge` 的规矩）。写不出来（比如列表变短了）就是 None。
@@ -1570,8 +1575,11 @@ fn handle(mut req: tiny_http::Request, port: u16, state: &State) {
         (Method::Post, "/api/device") => respond_json(req, 200, &device_knobs(&body)),
         (Method::Post, "/api/shape") => answer(req, ys::table_shape(&body["table"], &state.home, 128, 24).map(|s| json!({ "shape": s }))),
         (Method::Post, "/api/play") => match play(state, &body) {
-            Ok(wav) => {
-                let r = tiny_http::Response::from_data(wav).with_header(header("Content-Type", "audio/wav")).with_header(header("Cache-Control", "no-store"));
+            Ok((wav, lufs)) => {
+                let r = tiny_http::Response::from_data(wav)
+                    .with_header(header("Content-Type", "audio/wav"))
+                    .with_header(header("Cache-Control", "no-store"))
+                    .with_header(header("X-Lufs", &format!("{lufs:.2}")));
                 let _ = req.respond(r);
             }
             Err(e) => respond_json(req, 400, &json!({ "error": e })),

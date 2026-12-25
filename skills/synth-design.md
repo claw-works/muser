@@ -179,6 +179,33 @@ What it keeps is the timbre at each moment, not the sound: breath, attack and vi
 | weight under a bass | `sub.level` 0.4 – 0.6 (a sine an octave below) |
 | one knob for the person | a macro: `"macros": [{ "name": "growl", "value": 0 }]` and `{ "source": "growl", "target": "filter.cutoff", "amount": 2 }` in `mod` |
 
+## When they give you a word: too dull, too thin, too stiff
+
+One word, one change, then let them choose: `muser yinse set <instrument> bright=0.5 --try /tmp/try` saves nothing and writes `A-now.wav` and `B-tried.wav`, the same phrase at the same loudness
+(louder always sounds better, so an uneven comparison decides nothing). Works on library instruments too. Give them both files, say what to listen for, and only then run it without `--try`.
+
+Measured on fourteen library synths (basses, leads, keys, plucks, pads, a bell), at equal loudness, the middle one of the fourteen:
+
+| they say | first try | what it does | when it does nothing |
+|---|---|---|---|
+| too bright, harsh | `bright=-0.5` | above 6 kHz -11 dB, 2.5 … 6 kHz -4 dB. `-0.3` is half of that | always works (it adds a filter if there is none). To keep the body and lose only the top: `common+="eq(shape=high_shelf, frequency=4000, gain_db=-5)"` (-5 dB above 6 kHz, nothing below 2.5) |
+| too dull, muffled | `bright=0.5` | above 6 kHz +4.5 dB, 2.5 … 6 kHz +2 | 3 in 14: the filter is off or open already. Then the same shelf with `gain_db=5`, or another table |
+| too thin | `sub.level=0.25`; for body higher up `common+="eq(shape=peak, frequency=300, gain_db=4, q=0.8)"` | under 120 Hz +8 dB (on a lead with nothing there: +28, a new sound); the peak: 120 … 800 Hz +1, the top -2 | a sub is heard on headphones, hardly on a phone: use the peak there |
+| muddy, boxy | the same peak at `gain_db=-5`; in a mix `common+="eq(shape=highpass, frequency=150)"` | 120 … 300 Hz -2, the top +2; the high-pass: under 120 Hz -8 and nothing else | - |
+| no punch, soft at the front | `common+="transient_shaper(attack_db=6)"` | the start +4 dB against what follows | `attack=-0.7` alone moved only half of them: most begin at once already, it is for pads |
+| too clean, polite | `filter.model=lp12 filter.drive_db=10` | adds harmonics on chords and hot levels, little on one quiet note | **`drive_db` with the filter `off` does nothing at all** (9 in 14); then the effect `distortion` |
+| too dry | `space=0.3` | a tail 28 dB louder after the last note, the held sound untouched | `0.6` also widens and softens the front |
+| too far, washed out | `release=-0.6`, less `mix` in its reverb and delay | shorter tails | `space` cannot go under the instrument's own effects: see them in `show` |
+| too narrow | `width=0.5`, or `osc1.stereo=0.15` | the sides from a fifth of the middle to about twice that | not on a bass |
+| too wide, hollow in mono | `width=-0.5` | the sides cut to a quarter | mono already |
+| stiff, lifeless | `moves+=breathe`, or `velocity` and `pressure` wired to something they can play | the brightness swells and sinks | `motion=1` only enlarges LFOs that are there: no effect on half of them |
+
+- **The word may be about the song, not the sound.** "Too bright" under a voice is often a level or an EQ on the track; change the instrument when it is wrong alone, the track when it is wrong together.
+- **How small is nothing?** The same instrument renders to the same samples every time, so any difference in the numbers is real, but not every difference is heard: under 1 dB of loudness, 5 % of brightness,
+  5 points of width there is nothing to report. `yinse set` says so when a change stays under that ("nothing here moved enough to be heard"): look for the cause (a filter that is off, a level of 0, an effect with `mix` 0) before turning it further.
+- **One change at a time.** Two changes and one listen cannot be told apart. After three tries that miss, say so and offer another starting instrument.
+- Numbers say what moved, never that it is better. Do not tell them it "sounds warmer now"; say what changed and let them hear it.
+
 ## The instrument file
 
 ```json
@@ -224,11 +251,16 @@ What it keeps is the timbre at each moment, not the sound: breath, attack and vi
 - **warp modes**: `sync` (the table is read 1 … 8 times a cycle: the classic sync sweep), `bend`, `squeeze` (pulse width), `mirror`, `quantize` (steps, digital), `asym`.
 - **filter models**: `off`, `lp12`, `lp24`, `hp12`, `hp24`, `bp12`, `notch`.
 - **LFO shapes**: `sine`, `triangle`, `saw_up`, `saw_down`, `square`, or points `[[x, y], …]` (both 0 … 1). `rate` in Hz, or `beats` per cycle. `once` plays it one time: a drawn envelope.
-- **mod sources**: `env2`, `env3`, `lfo1` … `lfo4`, `velocity`, `key` (octaves from C4), `wheel` (CC1), `random` (per note), a macro by name.
+- **mod sources**: `env2`, `env3`, `lfo1` … `lfo4`, `velocity`, `key` (octaves from C4), `wheel` (CC1), `pressure` (aftertouch: pressing on into the key, one for all or key by key), `random` (per note), a macro by name.
+  In a song nobody turns a wheel: draw it. `wheel` and `pressure` (0 … 1) are `instrument_params` and track `automation` like `cutoff`:
+  `{"target": "instrument", "param": "pressure", "shape": "points", "points": [[0, 0], [2, 0], [4, 1]], "curve": "smooth"}` swells into the end of a held note.
+- **`via` and `curve`** on a modulation: `{ "source": "lfo1", "target": "pitch", "amount": 0.4, "via": "pressure" }` - the second source says how much of the first gets through (press harder, deeper vibrato; or `via` a macro, `env2`,
+  `velocity`). `"curve"` -1 … 1 bends the source: 0 straight, 0.5 gentle then steep (velocity that opens the filter only on hard notes), -0.5 there at a touch. On the command line `mod+=lfo1>pitch*0.4,via=pressure`, `mod+=velocity>filter.cutoff*3,curve=0.5`, `mod1.curve=0.5`.
+  An expressive lead: `lfo+=sine@5.5 mod+=lfo1>pitch*0.4,via=pressure mod+=pressure>filter.cutoff*1.5`, and draw `pressure` on the long notes. Files with these are version 3.
 - **mod targets** (amount in the target's unit): `osc1.position` (0 … 1), `osc1.warp` (0 … 1), `osc1.level`, `osc1.pitch` (semitones), `osc1.pan`, `osc1.detune`, `osc1.fm`, `osc1.mix` (a blend: 0 … 1), `osc1.ring`, `osc1.join`, `osc1.layer` and `osc1.drift` (stacked tables: which one, how far),
   `osc1.spread` (how far apart its unison voices sit), `osc1.phase` (cycles), `osc1.stereo` (cycles between left and right)
   (and `osc2.…`), `pitch` (semitones), `filter.cutoff` (octaves), `filter.resonance`, `sub.level`, `noise.level`, `level`, `width` (-1 mono, 0 as it is, 1 twice as wide).
-  From a macro, an LFO or the wheel only: `vector.x`, `vector.y`, `vector.depth`, and the effects (`effects1.mix`).
+  From a macro, an LFO, the wheel or the pressure only: `vector.x`, `vector.y`, `vector.depth`, and the effects (`effects1.mix`).
 - **phase and width**: `osc1.phase` alone cannot be heard; against a second, equal oscillator it moves a comb through the sound (half a cycle: the odd harmonics vanish). `osc[].stereo` (-0.5 … 0.5) lets the right ear
   read that far behind the left: wide with one voice and no beating. In mono it thins out: keep it under 0.25, and at 0 on a bass. Neither does anything to an oscillator that plays a recording. `width` needs sides to work on
   (unison `spread`, `pan`, `stereo`); it does not touch the effects.

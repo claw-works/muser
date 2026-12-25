@@ -405,6 +405,12 @@ pub struct Mod {
     pub source: String,
     pub target: String,
     pub amount: f64,
+    /// 弯：0 是直的；正的先慢后快（到头才使劲），负的一碰就到。-1…1。
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub curve: f64,
+    /// 另一个来源说它现在使多大劲（两个相乘）：`lfo1` 经 `pressure` 到 `pitch` 就是按得越重揉得越深。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -617,13 +623,13 @@ pub struct Loaded {
     blends: Vec<Option<[&'static Parts; 2]>>,
     /// 每个振荡器叠着的波表（不飘的是空的）。
     sheets: Vec<Vec<&'static Sheet>>,
-    mods: Vec<(Source, Target, f64)>,
+    mods: Vec<(Wire, Target)>,
     /// 每个振荡器的"另一个"是第几个（只有一个振荡器、又没写自己的时候没有）。
     from: Vec<Option<usize>>,
     /// 这个振荡器自己不出声的时候还要不要算：有别的振荡器拿它来调。
     needed: Vec<bool>,
     /// 管效果器参数的调制：（从哪来, 哪一串 0 这层的 / 1 公共的 / 2 辅助的, 第几个, 参数名, 多少）。
-    fx_mods: Vec<(Source, u8, usize, String, f64)>,
+    fx_mods: Vec<(Wire, u8, usize, String)>,
     pub path: PathBuf,
     /// 它是从哪些文件来的（自己、`base`、波表的 wav 和 meta）：哪个变了都要重读。
     deps: Vec<(PathBuf, String)>,
@@ -999,6 +1005,17 @@ fn build(doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>) -> Result<Lo
     let mut fx_mods = Vec::new();
     for (i, m) in patch.mods.iter().enumerate() {
         let s = Source::parse(&m.source, &patch).ok_or_else(|| format!("'{origin}': mod[{i}].source '{}' (there are: {})", m.source, SOURCES))?;
+        let via = match m.via.as_deref().filter(|v| !v.is_empty()) {
+            Some(v) => Some(Source::parse(v, &patch).ok_or_else(|| format!("'{origin}': mod[{i}].via '{v}' (there are: {SOURCES})"))?),
+            None => None,
+        };
+        if !(-1.0..=1.0).contains(&m.curve) {
+            return Err(format!("'{origin}': mod[{i}].curve is -1 … 1 (0 = straight)"));
+        }
+        let wire = Wire { source: s, via, amount: m.amount, curve: m.curve };
+        // 不分哪个音的东西，只有不分哪个音的来源管得了
+        let shared = |s: &Source| matches!(s, Source::Macro(_) | Source::Lfo(_) | Source::Wheel | Source::Pressure);
+        let shared = shared(&s) && via.as_ref().is_none_or(shared);
         // 目标是效果器的参数：`effects1.mix`（这一层的第一个）、`common1.…`（公共的）、`aux1.…`（辅助的）。效果器在所有的音后面，
         // 所以只有不分哪个音的来源管得了它：宏、LFO（照不重新起的那样走）、调制轮
         // 四角的点（`vector.x`）也是整件乐器的，一样
@@ -1006,13 +1023,13 @@ fn build(doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>) -> Result<Lo
             if !["x", "y", "depth"].contains(&axis) {
                 return Err(format!("'{origin}': mod[{i}].target '{}': vector.x, vector.y or vector.depth", m.target));
             }
-            if !matches!(s, Source::Macro(_) | Source::Lfo(_) | Source::Wheel) {
+            if !shared {
                 return Err(format!(
-                    "'{origin}': mod[{i}]: the point between the corners is shared by all the notes, so only a macro, an LFO or the wheel can move it (not '{}')",
+                    "'{origin}': mod[{i}]: the point between the corners is shared by all the notes, so only a macro, an LFO, the wheel or the pressure can move it (not '{}')",
                     m.source
                 ));
             }
-            fx_mods.push((s, VECTOR, 0, axis.to_string(), m.amount));
+            fx_mods.push((wire, VECTOR, 0, axis.to_string()));
             continue;
         }
         if let Some((chain, rest)) = [("effects", 0u8), ("common", 1), ("aux", 2)].iter().find_map(|(p, c)| m.target.strip_prefix(p).map(|r| (*c, r))) {
@@ -1020,9 +1037,9 @@ fn build(doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>) -> Result<Lo
             let index =
                 n.parse::<usize>().ok().filter(|n| *n >= 1).ok_or_else(|| format!("'{origin}': mod[{i}].target '{}': effects are counted from 1", m.target))?
                     - 1;
-            if !matches!(s, Source::Macro(_) | Source::Lfo(_) | Source::Wheel) {
+            if !shared {
                 return Err(format!(
-                    "'{origin}': mod[{i}]: an effect comes after all the notes, so only a macro, an LFO or the wheel can move it (not '{}')",
+                    "'{origin}': mod[{i}]: an effect comes after all the notes, so only a macro, an LFO, the wheel or the pressure can move it (not '{}')",
                     m.source
                 ));
             }
@@ -1037,16 +1054,16 @@ fn build(doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>) -> Result<Lo
                     return Err(format!("'{origin}': mod[{i}].target '{}': {kind} has no '{param}' (it has: {})", m.target, names.join(", ")));
                 }
             }
-            fx_mods.push((s, chain, index, param.to_string(), m.amount));
+            fx_mods.push((wire, chain, index, param.to_string()));
             continue;
         }
         let t = Target::parse(&m.target, patch.osc.len()).ok_or_else(|| format!("'{origin}': mod[{i}].target '{}' (there are: {})", m.target, TARGETS))?;
-        mods.push((s, t, m.amount));
+        mods.push((wire, t));
     }
     // 谁被别的振荡器拿去用了（调频、调幅、环形调制、同步，或者调制矩阵里往这些量上加东西）
     let mut needed = vec![false; n_osc];
     for (j, o) in patch.osc.iter().enumerate() {
-        let moved = mods.iter().any(|(_, t, _)| matches!(t, Target::Fm(k) | Target::Ring(k) | Target::Join(k) if *k == j));
+        let moved = mods.iter().any(|(_, t)| matches!(t, Target::Fm(k) | Target::Ring(k) | Target::Join(k) if *k == j));
         if let Some(i) = from[j].filter(|_| o.fm > 0.0 || o.am > 0.0 || o.ring > 0.0 || o.sync || o.join.amount > 0.0 || moved) {
             needed[i] = true;
         }
@@ -1056,9 +1073,9 @@ fn build(doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>) -> Result<Lo
 
 pub const WARPS: &[&str] = &["", "sync", "bend", "squeeze", "mirror", "quantize", "asym"];
 pub const FILTERS: &[&str] = &["off", "lp12", "lp24", "hp12", "hp24", "bp12", "notch"];
-const SOURCES: &str = "env2, env3, lfo1 … lfo4, velocity, key, wheel, random, macro1 … macro4 (or a macro's name)";
-const TARGETS: &str = "osc1.position, osc1.warp, osc1.level, osc1.pitch, osc1.pan, osc1.detune, osc1.fm, osc1.ring, osc1.join, osc1.spread (how far apart its unison voices sit), osc1.phase (cycles; heard against another oscillator), osc1.stereo (left and right that many cycles apart), osc1.layer and osc1.drift (tables stacked with `drift`: which one, how far it wanders), osc1.mix (a blend: 0 all a, 1 all b) (and osc2.… to osc4.…), pitch, filter.cutoff, filter.resonance, sub.level, noise.level, level, width (-1 mono, 0 as it is, 1 twice as wide); vector.x, vector.y, vector.depth (from a macro, an LFO or the wheel); \
-    an effect's parameter: effects1.mix (this layer's first effect), common1.…, aux1.… (from a macro, an LFO or the wheel)";
+const SOURCES: &str = "env2, env3, lfo1 … lfo4, velocity, key, wheel, pressure (aftertouch), random, macro1 … macro4 (or a macro's name)";
+const TARGETS: &str = "osc1.position, osc1.warp, osc1.level, osc1.pitch, osc1.pan, osc1.detune, osc1.fm, osc1.ring, osc1.join, osc1.spread (how far apart its unison voices sit), osc1.phase (cycles; heard against another oscillator), osc1.stereo (left and right that many cycles apart), osc1.layer and osc1.drift (tables stacked with `drift`: which one, how far it wanders), osc1.mix (a blend: 0 all a, 1 all b) (and osc2.… to osc4.…), pitch, filter.cutoff, filter.resonance, sub.level, noise.level, level, width (-1 mono, 0 as it is, 1 twice as wide); vector.x, vector.y, vector.depth (from a macro, an LFO, the wheel or the pressure); \
+    an effect's parameter: effects1.mix (this layer's first effect), common1.…, aux1.… (from the same)";
 
 /// 一张波表怎么来：库里的一张（`"yinse:wavetable/<作者>/<名字>"`）、一个 wav（`{ "wav": … }`），或者一份文字的描述
 ///（帧、式子、两张表合成一张——见 [`crate::wavetable_make`]）。
@@ -1108,8 +1125,31 @@ enum Source {
     Velocity,
     Key,
     Wheel,
+    Pressure,
     Random,
     Macro(usize),
+}
+
+/// 一条调制：谁、经过谁、多少、多弯。
+#[derive(Clone, Copy, Debug)]
+struct Wire {
+    source: Source,
+    via: Option<Source>,
+    amount: f64,
+    curve: f64,
+}
+
+impl Wire {
+    /// `get` 给出一个来源现在的值；`motion` 是大旋钮"动静"把 LFO 放大几倍。
+    fn value(&self, motion: f64, get: impl Fn(Source) -> f64) -> f64 {
+        let mut x = get(self.source);
+        // 正负两边对称地弯；过了 1 的（按八度算的 `key`）照直走
+        if self.curve != 0.0 && x.abs() < 1.0 {
+            x = x.signum() * x.abs().powf(8f64.powf(self.curve));
+        }
+        let lfo = matches!(self.source, Source::Lfo(_)) || matches!(self.via, Some(Source::Lfo(_)));
+        x * self.via.map_or(1.0, get) * self.amount * if lfo { motion } else { 1.0 }
+    }
 }
 
 impl Source {
@@ -1121,6 +1161,7 @@ impl Source {
             "velocity" => Self::Velocity,
             "key" => Self::Key,
             "wheel" => Self::Wheel,
+            "pressure" => Self::Pressure,
             "random" => Self::Random,
             _ => {
                 if let Some(i) = num("lfo", patch.lfo.len()) {
@@ -1233,6 +1274,8 @@ pub struct SynthParams {
     pub send: f64,
     /// 四角的点：横、竖、走多远，各加多少（整件乐器一个点，看第一层的）。
     pub vector: [f64; 3],
+    /// 谱子里推的调制轮、按的力（0…1）：加在真的轮子、触后上。
+    pub touch: [f64; 2],
     /// 工程里给振荡器另换的波表（`table1` … `table4`）。
     pub tables: [Option<&'static TableData>; MAX_OSC],
 }
@@ -1257,6 +1300,7 @@ impl SynthParams {
             play,
             send: -1.0,
             vector: [0.0; 3],
+            touch: [0.0; 2],
             tables: [None; MAX_OSC],
         }
     }
@@ -1296,6 +1340,8 @@ pub const PARAMS: &[(&str, f64, f64, &str)] = &[
     ("vector_x", -1.0, 1.0, "Moves the point between the corners (`vector`) right (1) or left (-1), added to where the instrument puts it"),
     ("vector_y", -1.0, 1.0, "The same, down (1) or up (-1)"),
     ("vector_depth", -1.0, 1.0, "Added to how far the point travels by itself; -1 stops it, and vector_x / vector_y alone say where it is"),
+    ("wheel", 0.0, 1.0, "The modulation wheel, drawn instead of turned (does what the instrument's file wires to `wheel`)"),
+    ("pressure", 0.0, 1.0, "Pressing harder into the held keys (aftertouch), drawn: does what the file wires to `pressure`"),
 ];
 
 impl SynthParams {
@@ -1324,6 +1370,8 @@ impl SynthParams {
                 "vector_x" => &mut self.vector[0],
                 "vector_y" => &mut self.vector[1],
                 "vector_depth" => &mut self.vector[2],
+                "wheel" => &mut self.touch[0],
+                "pressure" => &mut self.touch[1],
                 _ => &mut self.glide,
             },
             lo,
@@ -1547,6 +1595,9 @@ struct Voice {
     target: f64,
     velocity: f64,
     random: f64,
+    /// 这个键自己的触后：现在按多重，和跟过去的。
+    pressed: f64,
+    press: f64,
     envs: [EnvState; 3],
     lfo_phase: [f64; 4],
     lfo_age: f64,
@@ -1665,7 +1716,9 @@ pub struct YinseSynth {
     bpm: f64,
     voices: Vec<Voice>,
     order: u64,
-    wheel: f64,
+    /// 调制轮、触后：手上现在的，和慢几毫秒跟过去的（MIDI 只有 128 格，直接用会一格一格地响）。
+    hand: [f64; 2],
+    touch: Option<[f64; 2]>,
     bend: [f64; 16],
     /// 不重新起的 LFO：所有音共用的相位。
     free_lfo: [f64; 4],
@@ -1691,7 +1744,8 @@ impl YinseSynth {
             bpm: 120.0,
             voices: Vec::new(),
             order: 0,
-            wheel: 0.0,
+            hand: [0.0; 2],
+            touch: None,
             bend: [0.0; 16],
             free_lfo: [0.0; 4],
             warp_mode,
@@ -1761,6 +1815,8 @@ impl YinseSynth {
             target: 60.0,
             velocity: 0.0,
             random: 0.0,
+            pressed: 0.0,
+            press: 0.0,
             envs: [EnvState::OFF; 3],
             lfo_phase: [0.0; 4],
             lfo_age: 0.0,
@@ -1783,16 +1839,30 @@ impl YinseSynth {
     }
 
     /// 不分哪个音的来源现在的值（宏、不重新起的 LFO、调制轮）：管效果器参数的调制用。
-    fn slow(&self, s: Source) -> f64 {
-        match s {
+    fn slow(&self, w: &Wire) -> f64 {
+        w.value(1.0 + self.params.play[3], |s| match s {
             Source::Macro(i) => self.params.macros[i],
-            Source::Wheel => self.wheel,
+            Source::Wheel => self.touched()[0],
+            Source::Pressure => self.touched()[1],
             Source::Lfo(i) => self.loaded.patch.lfo.get(i).map_or(0.0, |l| {
                 let x = lfo_value(&l.shape, (self.free_lfo[i] + l.phase).fract());
-                (if l.bipolar { 2.0 * x - 1.0 } else { x }) * (1.0 + self.params.play[3])
+                if l.bipolar {
+                    2.0 * x - 1.0
+                } else {
+                    x
+                }
             }),
             _ => 0.0,
-        }
+        })
+    }
+
+    /// 调制轮和触后现在的值：手上的加谱子里的。
+    fn touched(&self) -> [f64; 2] {
+        self.touch.unwrap_or_else(|| self.want())
+    }
+
+    fn want(&self) -> [f64; 2] {
+        [0, 1].map(|i| (self.hand[i] + self.params.touch[i]).min(1.0))
     }
 
     /// 这一段（CONTROL 个样本）开头：走包络和 LFO，照调制矩阵算出每样东西的值。
@@ -1800,7 +1870,9 @@ impl YinseSynth {
         let (p, loaded) = (&self.loaded.patch, self.loaded);
         let sr2 = self.sr * 2.0;
         let dt = CONTROL as f64 / sr2;
+        let touch = self.touched();
         let v = &mut self.voices[vi];
+        v.press += (v.pressed - v.press) * (dt / TOUCH).min(1.0);
         // 大旋钮：起音、收尾改的是音量包络的时间
         let play = self.params.play;
         let amp = if play[1] != 0.0 || play[2] != 0.0 {
@@ -1876,17 +1948,17 @@ impl YinseSynth {
                 Target::Width => A_ALL + 6,
             }
         };
-        for (s, t, amount) in &loaded.mods {
-            let x = match *s {
+        for (wire, t) in &loaded.mods {
+            add[slot(*t)] += wire.value(1.0 + play[3], |s| match s {
                 Source::Env(i) => env[i],
-                Source::Lfo(i) => lfo[i] * (1.0 + play[3]),
+                Source::Lfo(i) => lfo[i],
                 Source::Velocity => v.velocity,
                 Source::Key => (v.pitch - 60.0) / 12.0,
-                Source::Wheel => self.wheel,
+                Source::Wheel => touch[0],
+                Source::Pressure => (touch[1] + v.press).min(1.0),
                 Source::Random => v.random,
                 Source::Macro(i) => self.params.macros[i],
-            };
-            add[slot(*t)] += x * amount;
+            });
         }
         let bend = self.bend[usize::from(v.channel.min(15))] * p.pitch_bend;
         let base = v.pitch + bend + add[A_ALL];
@@ -2331,6 +2403,7 @@ impl YinseSynth {
             v.pitch = key;
         }
         v.random = v.rng.next();
+        (v.pressed, v.press) = (0.0, 0.0);
         for e in &mut v.envs {
             e.gate(true);
         }
@@ -2466,7 +2539,12 @@ impl Playable for YinseSynth {
     fn midi(&mut self, message: MidiMessage) {
         match message {
             MidiMessage::PitchBend { channel, value } => self.bend[usize::from(channel.min(15))] = f64::from(value) / 8192.0 * BEND_RANGE,
-            MidiMessage::ControlChange { controller: 1, value, .. } => self.wheel = f64::from(value) / 127.0,
+            MidiMessage::ControlChange { controller: 1, value, .. } => self.hand[0] = f64::from(value) / 127.0,
+            MidiMessage::ChannelPressure { pressure, .. } => self.hand[1] = f64::from(pressure) / 127.0,
+            // 一个键一个键的触后：只管那个键
+            MidiMessage::PolyPressure { channel, note, pressure } => {
+                self.voices.iter_mut().filter(|v| v.held && v.key == Some(note) && v.channel == channel).for_each(|v| v.pressed = f64::from(pressure) / 127.0);
+            }
             _ => {}
         }
     }
@@ -2497,6 +2575,8 @@ impl Playable for YinseSynth {
             at += n;
             // 不重新起的 LFO 一直走着（每一小段走一步：一块走一步的话，音量、相位跟着它一格一格地跳）
             let dt = n as f64 / (2.0 * self.sr);
+            let (now, want) = (self.touched(), self.want());
+            self.touch = Some([0, 1].map(|i| now[i] + (want[i] - now[i]) * (dt / TOUCH).min(1.0)));
             for (i, l) in self.loaded.patch.lfo.iter().enumerate() {
                 let rate = l.beats.filter(|b| *b > 0.0).map_or(l.rate, |b| self.bpm / 60.0 / b);
                 self.free_lfo[i] = (self.free_lfo[i] + rate * dt).fract();
@@ -2558,6 +2638,9 @@ pub struct Layer {
     pub keys: (u8, u8),
     pub velocities: (f64, f64),
 }
+
+/// 调制轮、触后跟着手走，慢这么久（秒）。
+const TOUCH: f64 = 0.01;
 
 /// 硬接的时候也淡这么久（秒），不然断口是一声"咔"。
 const DECLICK: f64 = 0.002;
@@ -2917,11 +3000,10 @@ impl Params {
 
 struct FxMod {
     layer: usize,
-    source: Source,
+    wire: Wire,
     chain: u8,
     index: usize,
     param: String,
-    amount: f64,
     base: f64,
     range: (f64, f64),
     last: f64,
@@ -3098,7 +3180,7 @@ impl Layered {
         // 管效果器参数的调制：找到它管的那个效果器，记下文件里写的值和范围
         self.fx_mods.clear();
         for (li, l) in self.inst.layers.iter().enumerate() {
-            for (source, chain, index, param, amount) in &l.loaded.fx_mods {
+            for (wire, chain, index, param) in &l.loaded.fx_mods {
                 let list = match *chain {
                     0 => &l.effects,
                     1 => &self.inst.common,
@@ -3110,11 +3192,10 @@ impl Layered {
                 let base = serde_json::to_value(slot).ok().and_then(|v| v[param.as_str()].as_f64()).unwrap_or(p.default);
                 self.fx_mods.push(FxMod {
                     layer: li,
-                    source: *source,
+                    wire: *wire,
                     chain: *chain,
                     index: *index,
                     param: param.clone(),
-                    amount: *amount,
                     base,
                     range: (p.min, p.max),
                     last: f64::NAN,
@@ -3131,7 +3212,7 @@ impl Layered {
             if self.fx_mods[..i].iter().any(same) {
                 continue;
             }
-            let total: f64 = self.fx_mods.iter().filter(|o| same(o)).map(|o| o.amount * self.synths[o.layer].slow(o.source)).sum();
+            let total: f64 = self.fx_mods.iter().filter(|o| same(o)).map(|o| self.synths[o.layer].slow(&o.wire)).sum();
             let value = (m.base + total).clamp(m.range.0, m.range.1);
             if (value - m.last).abs() > 1e-6 || m.last.is_nan() {
                 let (chain, layer, index, param) = (m.chain, m.layer, m.index, m.param.clone());
@@ -3224,7 +3305,7 @@ impl Playable for Layered {
                     for (k, axis) in ["x", "y", "depth"].iter().enumerate() {
                         at[k] += self.synths[0].params.vector[k];
                         for (l, s) in self.inst.layers.iter().zip(&self.synths) {
-                            at[k] += l.loaded.fx_mods.iter().filter(|m| m.1 == VECTOR && m.3 == *axis).map(|m| m.4 * s.slow(m.0)).sum::<f64>();
+                            at[k] += l.loaded.fx_mods.iter().filter(|m| m.1 == VECTOR && m.3 == *axis).map(|m| s.slow(&m.0)).sum::<f64>();
                         }
                     }
                     let to = self.vector.step(v, at.map(|p| p.clamp(0.0, 1.0)), self.synths.len(), self.bpm, n as f64 / sr);
@@ -3980,6 +4061,54 @@ mod tests {
         };
         assert!(bad("velocity", "vector.x").contains("shared by all the notes") && bad("lfo1", "vector.z").contains("vector.depth"));
         assert_eq!(bad("lfo1", "vector.x"), "");
+    }
+
+    /// 按重一点（触后）、经过另一个来源、弯：揉得多深跟着手走；整个键盘的、一个键的、谱子里画的都行。
+    #[test]
+    fn pressure_goes_through_and_curves() {
+        let doc = |m: &str| {
+            format!(
+                r#"{{ "format": "muser-yinse-synth", "name": "p", "tables": {{ "a": "sine" }}, "osc": [ {{ "table": "a", "level": 0.6 }} ], "lfo": [ {{ "rate": 5 }} ], "mod": [ {m} ],
+                     "env": {{ "amp": {{ "attack": 0.002, "decay": 0.1, "sustain": 1, "release": 0.05 }} }} }}"#
+            )
+        };
+        let open = |m: &str| -> &'static Instrument { Box::leak(Box::new(parse(&doc(m), Path::new("/tmp/p.yinse.json")).unwrap())) };
+        // 按着 57、69 两个键一秒，`act` 在起音以后做点什么；返回后半秒的左边
+        let hold = |inst: &'static Instrument, act: &dyn Fn(&mut Layered)| -> Vec<f32> {
+            let mut w = Layered::new(inst, Params::of(inst));
+            w.prepare(&ProcessSpec { sample_rate: 48_000.0, max_block_size: 480, num_channels: 2 });
+            for key in [57, 69] {
+                w.note_on(NoteRef { channel: 0, key, id: None }, 0.8, false);
+            }
+            act(&mut w);
+            let mut out = Vec::new();
+            for _ in 0..100 {
+                let mut buf = AudioBuffer::new(2, 480);
+                w.process(&mut buf);
+                out.extend_from_slice(buf.channel(0));
+            }
+            out
+        };
+        let vibrato = open(r#"{ "source": "lfo1", "target": "pitch", "amount": 3, "via": "pressure" }"#);
+        let both = |y: &[f32]| (heard(y, 57, 0.4), heard(y, 69, 0.4));
+        let still = both(&hold(vibrato, &|_| ()));
+        let all = both(&hold(vibrato, &|w| w.midi(MidiMessage::ChannelPressure { channel: 0, pressure: 127 })));
+        let one = both(&hold(vibrato, &|w| w.midi(MidiMessage::PolyPressure { channel: 0, note: 69, pressure: 127 })));
+        let drawn = both(&hold(vibrato, &|w| w.set_param("pressure", 1.0)));
+        assert!(all.0 < 0.8 * still.0 && all.1 < 0.8 * still.1, "{still:?} {all:?}");
+        assert!(one.0 > 0.98 * still.0 && one.1 < 0.8 * still.1, "only the key pressed: {still:?} {one:?}");
+        assert!((drawn.0 - all.0).abs() < 1e-6 && (drawn.1 - all.1).abs() < 1e-6);
+        // 弯：半按的时候，正的只过去一点，负的几乎全过去
+        let level = |curve: f64| {
+            let inst = open(&format!(r#"{{ "source": "wheel", "target": "level", "amount": -1, "curve": {curve} }}"#));
+            both(&hold(inst, &|w| w.set_param("wheel", 0.5))).0 / still.0
+        };
+        let (late, straight, early) = (level(1.0), level(0.0), level(-1.0));
+        assert!((straight - 0.5).abs() < 0.03 && late > 0.95 && early < 0.12, "{late} {straight} {early}");
+        let bad = |m: &str| parse(&doc(m), Path::new("/tmp/p.yinse.json")).err().unwrap_or_default();
+        assert!(bad(r#"{ "source": "lfo1", "target": "pitch", "amount": 1, "via": "nose" }"#).contains("via 'nose'"));
+        assert!(bad(r#"{ "source": "lfo1", "target": "pitch", "amount": 1, "curve": 3 }"#).contains("curve"));
+        assert!(bad(r#"{ "source": "lfo1", "target": "vector.x", "amount": 1, "via": "velocity" }"#).contains("shared by all"));
     }
 
     /// 现成的动法：每个都接得上、读得回来、声音真的在动、不咔；接第二遍、LFO 满了说清楚。

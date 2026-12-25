@@ -822,10 +822,16 @@ impl Playable for Playing {
     }
 
     fn midi(&mut self, message: MidiMessage) {
-        self.each_instrument(|inst, _, _, _| match message {
+        self.each_instrument(|inst, transpose, _, _| match message {
             MidiMessage::PitchBend { value, .. } => inst.bend(None, value),
             MidiMessage::ControlChange { controller: 64, value, .. } => inst.pedal(None, value >= 64),
             MidiMessage::ControlChange { controller, value, .. } => inst.control(controller, value),
+            MidiMessage::ChannelPressure { pressure, .. } => inst.press(None, pressure),
+            MidiMessage::PolyPressure { note, pressure, .. } => {
+                if let Ok(key @ 0..=127) = u8::try_from(i32::from(note) + transpose) {
+                    inst.press(Some(key), pressure);
+                }
+            }
             _ => {}
         });
     }

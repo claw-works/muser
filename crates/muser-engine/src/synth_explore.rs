@@ -390,8 +390,43 @@ pub fn choose(looks: &[Option<Look>], known: &[Look], count: usize, kind: &str) 
     out
 }
 
+/// 两件弹同一小段，调到一样响（响的那个往下调）：听的是音色，不是谁更大声。返回两段声音和它们本来的响度（LUFS）。
+pub fn side_by_side(files: [&Path; 2], kind: &str) -> Result<([crate::AudioBuffer<f32>; 2], [f64; 2]), String> {
+    // 音色的用途 → 弹哪一段
+    let kind = match kind {
+        "keys" | "bell" => "pluck",
+        "fx" => "strange",
+        k => k,
+    };
+    let mut takes = [played(files[0], kind)?, played(files[1], kind)?];
+    let loud = [0, 1].map(|i| crate::audition::analyze(&takes[i], f64::from(SR), (0, takes[i].num_frames())).lufs);
+    if let Some(i) = loud.iter().position(|l| !l.is_finite() || *l < -70.0) {
+        return Err(format!("{} makes no sound in this phrase", files[i].display()));
+    }
+    let level = loud[0].min(loud[1]);
+    let mut gains = loud.map(|l| 10f64.powf((level - l) / 20.0) as f32);
+    let peak = |y: &crate::AudioBuffer<f32>| (0..2).flat_map(|c| y.channel(c)).fold(1e-6f32, |m, v| m.max(v.abs()));
+    let top = (peak(&takes[0]) * gains[0]).max(peak(&takes[1]) * gains[1]);
+    if top > 0.89 {
+        gains = gains.map(|g| g * 0.89 / top);
+    }
+    for (y, g) in takes.iter_mut().zip(gains) {
+        (0..2).for_each(|c| y.channel_mut(c).iter_mut().for_each(|v| *v *= g));
+    }
+    Ok((takes, loud))
+}
+
 /// 这件弹一小段，给人听（立体声，120 拍）。
 pub fn phrase(file: &Path, kind: &str) -> Result<crate::AudioBuffer<f32>, String> {
+    let mut y = played(file, kind)?;
+    let peak = (0..2).flat_map(|c| y.channel(c)).fold(1e-6f32, |m, v| m.max(v.abs()));
+    if peak > 0.89 {
+        (0..2).for_each(|c| y.channel_mut(c).iter_mut().for_each(|v| *v *= 0.89 / peak));
+    }
+    Ok(y)
+}
+
+fn played(file: &Path, kind: &str) -> Result<crate::AudioBuffer<f32>, String> {
     let run = |keys: &[(u8, f64, f64)]| -> Value {
         keys.iter().map(|(k, s, l)| json!({ "pitch": k, "start": s, "length": l, "velocity": if s.fract() == 0.0 { 0.9 } else { 0.72 } })).collect()
     };
@@ -420,12 +455,7 @@ pub fn phrase(file: &Path, kind: &str) -> Result<crate::AudioBuffer<f32>, String
         "lead" => (run(&[(69, 0.0, 0.95), (72, 1.0, 0.5), (76, 1.5, 1.4), (74, 3.0, 0.5), (72, 3.5, 0.5), (67, 4.0, 1.4), (69, 5.5, 3.0)]), 9.0),
         _ => (run(&[(52, 0.0, 5.0), (40, 6.0, 1.5), (59, 8.0, 3.5)]), 12.0),
     };
-    let mut y = render(file, notes, beats, 1.5)?;
-    let peak = (0..2).flat_map(|c| y.channel(c)).fold(1e-6f32, |m, v| m.max(v.abs()));
-    if peak > 0.89 {
-        (0..2).for_each(|c| y.channel_mut(c).iter_mut().for_each(|v| *v *= 0.89 / peak));
-    }
-    Ok(y)
+    render(file, notes, beats, 1.5)
 }
 
 /// 一句话说它是怎么来的：`saw + sine · fold · fm`。
@@ -486,6 +516,17 @@ mod tests {
             v.as_object_mut().unwrap().remove("format");
             std::fs::write(file, format!("{{\"format\":\"{}\",{}", ys::FORMAT, &v.to_string()[1..])).unwrap();
         };
+        // 比两件：轻的重的都调到一样响，不削波
+        let one = |level: f64| {
+            let file = dir.join(format!("level-{level}.yinse.json"));
+            put(&file, json!({ "name": "x", "kind": "keys", "tables": { "a": "saw" }, "osc": [{ "table": "a", "level": level }] }));
+            file
+        };
+        let (soft, hard, none) = (one(0.1), one(0.9), one(0.0));
+        let ([a, b], loud) = side_by_side([&soft, &hard], "keys").unwrap();
+        let lufs = |y: &crate::AudioBuffer<f32>| crate::audition::analyze(y, f64::from(SR), (0, y.num_frames())).lufs;
+        assert!(loud[1] - loud[0] > 15.0 && (lufs(&a) - lufs(&b)).abs() < 0.1, "{loud:?} {} {}", lufs(&a), lufs(&b));
+        assert!(side_by_side([&soft, &none], "keys").unwrap_err().contains("no sound"));
         let mut d = Dice::new(3);
         let looks: Vec<Option<Look>> = (0..12)
             .map(|n| {

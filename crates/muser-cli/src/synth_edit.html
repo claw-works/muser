@@ -40,7 +40,7 @@
   .tabs { display: inline-flex; gap: 2px; } .tabs button { min-height: 26px; padding: 0 9px; font-size: 12px; }
   #report { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); color: var(--dim); margin: 6px 0 0; }
   #msg { margin-left: auto; color: var(--warn); font-size: 12px; overflow-wrap: anywhere; } #msg.err { color: var(--err); } #msg.ok { color: var(--ok); }
-  table.mod { width: 100%; border-collapse: collapse; } table.mod td { padding: 2px 3px; } table.mod select { width: 100%; }
+  table.mod { width: 100%; border-collapse: collapse; } table.mod td { padding: 2px 3px; } table.mod select { width: 100%; } table.mod select, table.mod input { padding: 0 4px; font-size: 12px; appearance: auto; background-image: none; } table.mod input[type=number] { width: 52px; } table.mod button { padding: 0 6px; }
   .explore { display: grid; gap: 8px; } .found { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; } .found.on { border-color: var(--accent); } .found-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; } #explore { grid-column: 1 / -1; }
   .ro .card.edit, .ro .unit.edit { pointer-events: none; }
   .note { padding: 9px 14px; border-radius: 8px; color: var(--dim); border: 1px solid var(--line); background: var(--panel-2); margin-bottom: 12px; }
@@ -133,6 +133,11 @@ const I18N = {
     lfo: "LFO", add: "+ 加一个", remove: "去掉", shape: "形状", drawn: "自己画的", draw: "自己画", rate: "速度 Hz", beats: "几拍", inBeats: "按拍子（跟着速度）", retrigger: "每个音从头来", once: "只走一遍", bipolar: "上下都摆", delay: "等 秒", rise: "渐入 秒", lfoHint: "点一下加一个点，拖动，双击去掉",
     mod: "调制", source: "谁", target: "管什么", macros: "宏", macroName: "名字", unsaved: "有没保存的改动。不要了吗？", dirty: "改过" },
 };
+// 调制的弯和"经过谁"、等响对比
+Object.assign(I18N.en, { via: "through", viaNone: "-", curve: "curve", modHint: "Through: a second source says how much of it gets in (lfo1 → pitch through pressure: press harder, deeper vibrato). Curve: 0 straight, 1 slow then sudden, -1 at a touch.",
+  ab: "Compare with the saved one", abA: "A as saved", abB: "B as it is now", abStop: "Stop", abHint: "The same notes at the same loudness, round and round; switch while they play.", abSame: "Nothing is changed yet." });
+Object.assign(I18N.zh, { via: "经过", viaNone: "-", curve: "弯", modHint: "经过：另一个来源说放多少过去（lfo1 → pitch 经过 pressure：按得越重，揉得越深）。弯：0 是直的，1 先慢后猛，-1 一碰就到。",
+  ab: "和存着的比一比", abA: "A 存着的", abB: "B 现在的", abStop: "停", abHint: "同一段音、一样响，一遍遍地放；放着的时候随时换。", abSame: "还没改过什么。" });
 // 现成的动法、宽度和相位
 Object.assign(I18N.en, { moves: "Ready-made", moveHint: "One click wires an LFO and its modulations into this layer; change or remove them below like any other.", stereo: "L/R phase",
   moveNames: { breathe: "Breathing brightness", open: "Slowly opening", swirl: "Turning left and right", hollow: "Hollows passing through", sway: "Wide and narrow", pump: "Pumping on the beat" } });
@@ -247,6 +252,7 @@ function paintList() {
 }
 async function openOne(spec, force) {
   if (dirty && !force && !confirm(t("unsaved"))) return;
+  abStop();
   try { cur = await api("/api/open?spec=" + encodeURIComponent(spec)); } catch (e) { say(e.message, "err"); return; }
   P = null; R = cur.rack || null; D = cur.drum || null; if (cur.stack) { cur.stack.forEach((l) => { if (!l.patch.effects) l.patch.effects = []; }); cur.common = cur.common || []; cur.aux = cur.aux || []; setLayer(0); } dirty = false; report = ""; lfoTab = 0; envTab = "amp"; drawer = null; pick1 = null; selCable = -1;
   const [lo, hi] = cur.range || (P && P.range) || [36, 84]; root = Math.round((lo + hi) / 2); metadataOpen = false;
@@ -803,7 +809,7 @@ function lfoCard() {
     l.beats != null ? knob(l, "beats", t("beats"), 0.0625, 32, 0.0625) : knob(l, "rate", t("rate"), 0.01, 40, 0.01),
     knob(l, "delay", t("delay"), 0, 4, 0.01), knob(l, "rise", t("rise"), 0, 4, 0.01),
     el("div", { class: "row" }, tick(l, "retrigger", t("retrigger")), tick(l, "once", t("once")), tick(l, "bipolar", t("bipolar")),
-      el("span", { class: "grow" }), el("button", { class: "small", onclick: () => { const n = lfoTab + 1; P.lfo.splice(lfoTab, 1); P.mod = P.mod.filter((m) => m.source !== "lfo" + n).map((m) => { const k = /^lfo(\d)$/.exec(m.source); return k && Number(k[1]) > n ? { ...m, source: "lfo" + (k[1] - 1) } : m; }); lfoTab = Math.max(0, lfoTab - 1); touched(); paintEditor(); } }, t("remove"))));
+      el("span", { class: "grow" }), el("button", { class: "small", onclick: () => { const n = lfoTab + 1; P.lfo.splice(lfoTab, 1); P.mod = P.mod.filter((m) => m.source !== "lfo" + n && m.via !== "lfo" + n); P.mod.forEach((m) => { for (const f of ["source", "via"]) { const k = /^lfo(\d)$/.exec(m[f]); if (k && Number(k[1]) > n) m[f] = "lfo" + (k[1] - 1); } }); lfoTab = Math.max(0, lfoTab - 1); touched(); paintEditor(); } }, t("remove"))));
   return card;
 }
 
@@ -813,20 +819,23 @@ const moveRow = () => ro() ? null : el("div", { class: "row" }, el("span", { cla
   const to = P;
   try { const r = await api("/api/move", { name: m, patch: to }); if (to !== P) return; Object.assign(P, r.patch); touched(); paintEditor(); say(r.did); } catch (e) { say(e.message, "err"); } } }, t("moveNames")[m] || m)));
 function modCard() {
-  const sources = () => ["env2", "env3", ...P.lfo.map((_, i) => "lfo" + (i + 1)), "velocity", "key", "wheel", "random", ...P.macros.map((m) => m.name).filter(Boolean)];
+  const sources = () => ["env2", "env3", ...P.lfo.map((_, i) => "lfo" + (i + 1)), "velocity", "key", "wheel", "pressure", "random", ...P.macros.map((m) => m.name).filter(Boolean)];
   const rows = P.mod.map((m, i) => {
     const sel = (key, list) => { const s = el("select", {}, [...new Set([m[key], ...list])].map((x) => el("option", { value: x, selected: x === m[key] }, x))); s.onchange = () => { m[key] = s.value; touched(); }; return s; };
     const amount = el("input", { type: "number", step: 0.05, value: m.amount }); amount.onchange = () => { m.amount = Number(amount.value) || 0; touched(); };
-    return el("tr", {}, el("td", {}, sel("source", sources())), el("td", {}, "→"), el("td", {}, sel("target", allTargets())), el("td", {}, amount), el("td", {}, el("button", { class: "small", onclick: () => { P.mod.splice(i, 1); touched(); paintEditor(); } }, "×")));
+    const via = el("select", { title: t("via") }, ["", ...new Set([...(m.via ? [m.via] : []), ...sources()])].map((x) => el("option", { value: x, selected: x === (m.via || "") }, x || t("viaNone"))));
+    via.onchange = () => { if (via.value) m.via = via.value; else delete m.via; touched(); };
+    const curve = el("input", { type: "number", min: -1, max: 1, step: 0.1, value: m.curve || 0, title: t("curve") }); curve.onchange = () => { const c = Math.min(1, Math.max(-1, Number(curve.value) || 0)); curve.value = c; if (c) m.curve = c; else delete m.curve; touched(); };
+    return el("tr", {}, el("td", {}, sel("source", sources())), el("td", {}, "→"), el("td", {}, sel("target", allTargets())), el("td", {}, amount), el("td", {}, via), el("td", {}, curve), el("td", {}, el("button", { class: "small", onclick: () => { P.mod.splice(i, 1); touched(); paintEditor(); } }, "×")));
   });
   const macros = P.macros.map((m, i) => {
     const name = el("input", { type: "text", value: m.name, style: "width:110px" });
-    name.onchange = () => { const old = m.name, now = name.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, ""); m.name = now; P.mod.forEach((x) => { if (x.source === old) x.source = now || "macro" + (i + 1); }); touched(); paintEditor(); };
+    name.onchange = () => { const old = m.name, now = name.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, ""); m.name = now; P.mod.forEach((x) => { for (const k of ["source", "via"]) if (x[k] === old) x[k] = now || "macro" + (i + 1); }); touched(); paintEditor(); };
     const k = knob(m, "value", "", 0, 1, 0.01); k.style.gridTemplateColumns = "0 1fr 68px"; k.style.flex = "1";
-    return el("div", { class: "row" }, name, k, el("button", { class: "small", onclick: () => { P.mod = P.mod.filter((x) => x.source !== m.name); P.macros.splice(i, 1); touched(); paintEditor(); } }, "×"));
+    return el("div", { class: "row" }, name, k, el("button", { class: "small", onclick: () => { P.mod = P.mod.filter((x) => x.source !== m.name && x.via !== m.name); P.macros.splice(i, 1); touched(); paintEditor(); } }, "×"));
   });
   return el("div", { class: "card edit" }, el("h2", {}, t("mod"), el("button", { class: "small", onclick: () => { P.mod.push({ source: sources()[0], target: "filter.cutoff", amount: 1 }); touched(); paintEditor(); } }, t("add"))),
-    moveRow(), ro() ? null : el("p", { class: "muted small" }, t("moveHint")), el("table", { class: "mod" }, rows),
+    moveRow(), ro() ? null : el("p", { class: "muted small" }, t("moveHint")), P.mod.length ? el("p", { class: "muted small" }, t("modHint")) : null, el("table", { class: "mod" }, P.mod.length ? el("tr", { class: "muted small" }, [t("source"), "", t("target"), "×", t("via"), t("curve"), ""].map((x) => el("td", {}, x))) : null, rows),
     el("h2", { style: "margin-top:14px" }, t("macros"), P.macros.length < 4 ? el("button", { class: "small", onclick: () => { P.macros.push({ name: "macro" + (P.macros.length + 1), value: 0 }); touched(); paintEditor(); } }, t("add")) : null), macros);
 }
 function restCard() {
@@ -982,7 +991,7 @@ function synthRack() {
       detail: () => openDrawer({ title: t("sLfo"), build: () => [lfoCard()] }) }),
     unit({ id: "mod", badge: "mix", badgeText: "MOD", name: el("span", { class: "name" }, t("sMod")), what: `${P.mod.length} →`, folded: folds.mod ?? false, setFold: setFold("mod"),
       main: P.macros.filter((m) => m.name).map((m) => rot(m, "value", m.name, 0, 1, 0, { colour: "var(--accent-2)" })), more: [],
-      wires: [moveRow(), ...P.mod.map((m) => el("span", { class: "chip ctl" }, `${m.source} → ${m.target} ${m.amount}`))].filter(Boolean),
+      wires: [moveRow(), ...P.mod.map((m) => el("span", { class: "chip ctl" }, `${m.source} → ${m.target} ${m.amount}${m.via ? ` · ${t("via")} ${m.via}` : ""}`))].filter(Boolean),
       detail: () => openDrawer({ title: t("sMod"), build: () => [modCard()] }) }),
     unit({ id: "fx", badge: "effect", badgeText: "FX", name: el("span", { class: "name" }, t("sFx")), what: P.effects.length ? P.effects.map((e) => e.type).join(" → ") : t("noFx"),
       // 正面：每个效果器头两个旋钮
@@ -1014,7 +1023,7 @@ function synthRack() {
     back("filter", t("sFilter"), ["effect", "FILTER"], [["filter.cutoff", "cutoff"], ["filter.resonance", "resonance"], ["sub.level", "sub"], ["noise.level", "noise"], ["pitch", "pitch"], ["level", "level"], ["width", "width"]], []),
     back("env", t("sEnv"), ["lfo", "ENV"], [], [["env2", "env2"], ["env3", "env3"]]),
     back("lfo", t("sLfo"), ["lfo", "LFO"], [], P.lfo.map((_, i) => ["lfo" + (i + 1), "lfo" + (i + 1)])),
-    back("mod", t("sMod"), ["mix", "MOD"], [], [...P.macros.filter((m) => m.name).map((m) => [m.name, m.name]), ["velocity", "velocity"], ["key", "key"], ["wheel", "wheel"], ["random", "random"]]), svg));
+    back("mod", t("sMod"), ["mix", "MOD"], [], [...P.macros.filter((m) => m.name).map((m) => [m.name, m.name]), ["velocity", "velocity"], ["key", "key"], ["wheel", "wheel"], ["pressure", "pressure"], ["random", "random"]]), svg));
 }
 
 // —— 一台机架 ——
@@ -1313,6 +1322,33 @@ async function play(notes) {
     if (audio) audio.pause(); audio = new Audio(URL.createObjectURL(await r.blob())); audio.play(); say("");
   } catch (e) { say(e.message, "err"); }
 }
+// 存着的和现在的弹同一段，调到一样响，两份一起循环着放，只开一份的声音：换的时候不断
+let ab = null;
+function abStop() { if (ab) { ab.src.forEach((s) => s.stop()); ab.ctx.close(); ab = null; } const box = $("abBox"); if (box) abPaint(box); }
+function abPaint(box) {
+  box.replaceChildren(...(ab ? [["A", "abA"], ["B", "abB"]].map(([k, name], i) => el("button", { class: "small" + (ab.on === i ? " primary" : ""), "data-ab": k, onclick: () => { ab.on = i; ab.gain.forEach((g, n) => g.gain.setTargetAtTime(n === i ? ab.level[n] : 0, ab.ctx.currentTime, 0.01)); abPaint(box); } }, t(name))).concat(el("button", { class: "small", "data-ab": "stop", onclick: abStop }, t("abStop")), el("span", { class: "muted small" }, t("abHint")))
+    : [el("button", { class: "small", "data-ab": "go", onclick: () => abGo() }, t("ab"))]));
+}
+async function abGo() {
+  if (!dirty) { say(t("abSame")); return; }
+  say("…");
+  const tempo = Number($("tempo").value) || 120, spec = cur.spec, notes = [[root, 0, 1], [root, 1, 0.5], [root + 7, 1.5, 0.5], [root + 12, 2, 1], [root + 10, 3, 0.5], [root + 7, 3.5, 0.5], [root, 4, 3]].map((n) => [...n, kbVel]);
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try {
+    const got = [];
+    for (const body of [{ spec, notes, tempo }, withSound({ notes, tempo })]) {
+      const r = await fetch("/api/play", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error((await r.json()).error);
+      got.push({ lufs: Number(r.headers.get("X-Lufs")), buf: await ctx.decodeAudioData(await r.arrayBuffer()) });
+    }
+    if (cur.spec !== spec) { ctx.close(); return; }
+    abStop(); if (audio) audio.pause();
+    const low = Math.min(...got.map((g) => g.lufs)), level = got.map((g) => (Number.isFinite(g.lufs) && Number.isFinite(low) ? Math.pow(10, (low - g.lufs) / 20) : 1)), at = ctx.currentTime + 0.05;
+    const gain = got.map((_, i) => { const g = ctx.createGain(); g.gain.value = i ? level[i] : 0; g.connect(ctx.destination); return g; });
+    const src = got.map((g, i) => { const s = ctx.createBufferSource(); s.buffer = g.buf; s.loop = true; s.connect(gain[i]); s.start(at); return s; });
+    ab = { ctx, src, gain, level, on: 1, lufs: got.map((g) => g.lufs) }; say(""); const box = $("abBox"); if (box) abPaint(box);
+  } catch (e) { ctx.close(); say(e.message, "err"); }
+}
 function playCard() {
   const [lo, hi] = cur.range || (P && P.range) || [36, 84], vel = () => Number(velIn.value);
   const velIn = el("input", { type: "range", min: 0.1, max: 1, step: 0.05, value: kbVel });
@@ -1343,7 +1379,7 @@ function playCard() {
   const checkBtn = el("button", { onclick: async () => { report = t("checking"); $("report").textContent = report; try { const body = withSound({ tempo: Number($("tempo").value) || 120, pitch: root }); report = (await api("/api/check", body)).text; } catch (e) { report = e.message; } $("report").textContent = report; } }, t("check"));
   return el("div", { class: "card audition-panel" }, el("h2", {}, t("play")), kb,
     el("div", { class: "row audition-controls" }, el("button", { class: "primary", onclick: phrase }, t("phrase")), el("button", { onclick: () => play([[root, 0, 8, vel()]]) }, t("hold")),
-      el("button", { onclick: () => play([0, 3, 7, 10].map((d) => [root + d, 0, 4, vel()])) }, t("chord")), velocityControl(velIn, v => { kbVel = v; if (!live) bankSoon(true); }), el("label", { class: "key-enable" }, sw, t("keys")), bendSelect(), el("span", { class: "grow" }), checkBtn), hint,
+      el("button", { onclick: () => play([0, 3, 7, 10].map((d) => [root + d, 0, 4, vel()])) }, t("chord")), velocityControl(velIn, v => { kbVel = v; if (!live) bankSoon(true); }), el("label", { class: "key-enable" }, sw, t("keys")), bendSelect(), el("span", { class: "grow" }), checkBtn), ro() ? null : (() => { const box = el("div", { class: "row", id: "abBox" }); abPaint(box); return box; })(), hint,
     !P ? null : el("div", { class: "small " + (P.voice.mono ? "" : "muted"), style: P.voice.mono ? "color:var(--warn)" : "" }, P.voice.mono ? t("monoNote") : t("polyNote", P.voice.polyphony)),
     el("pre", { id: "report" }, report));
 }

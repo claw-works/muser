@@ -230,6 +230,14 @@ impl TrackInstrument {
     pub fn control(&mut self, controller: u8, value: u8) {
         self.inner.midi(MidiMessage::ControlChange { channel: self.channel, controller, value });
     }
+    /// 按下去以后再使劲（触后，0 – 127）：`key` 是哪个键，不写就是全部按着的。
+    pub fn press(&mut self, key: Option<u8>, pressure: u8) {
+        let channel = self.channel;
+        self.inner.midi(match key {
+            Some(note) => MidiMessage::PolyPressure { channel, note, pressure },
+            None => MidiMessage::ChannelPressure { channel, pressure },
+        });
+    }
     /// 弯音轮（-8192 – 8191，满偏 ±2 半音）。
     pub fn bend(&mut self, channel: Option<u8>, value: i16) {
         self.inner.midi(MidiMessage::PitchBend { channel: channel.unwrap_or(self.channel), value });

@@ -83,6 +83,17 @@ fn message(shared: &Shared, data: &[u8]) {
             }
             seen.wheel = b;
         }
+        // 触后：整个键盘一个力（0xd0，力在第一个字节），或者一个键一个（0xa0）。页面不画它，不用叫醒
+        0xd0 | 0xa0 => {
+            if let Some(t) = &target {
+                if status & 0xf0 == 0xd0 {
+                    t.press(None, a);
+                } else {
+                    t.press(Some(a), b);
+                }
+            }
+            return;
+        }
         _ => return,
     }
     seen.seq += 1;

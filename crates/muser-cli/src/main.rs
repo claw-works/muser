@@ -615,6 +615,8 @@ enum YinseCommand {
     /// Layers one after another: 'splice={"steps":[{"layer":1,"seconds":0.1,"fade":0.1},{"layer":2}]}' (beats instead of seconds, "loop":true), splice=off.
     /// Layers in the corners, a point travelling between them: vector=circle (eight, step, wander, chaos), vector.beats=4, vector=off.
     /// Ready-made movements, wired as an LFO and modulations you can change afterwards: moves+=breathe (open, swirl, hollow, sway, pump).
+    /// A modulation can bend and can go through another source: mod+=velocity>filter.cutoff*3,curve=0.5 mod+=lfo1>pitch*0.4,via=pressure (press harder, deeper vibrato).
+    /// Not sure? --try <folder> saves nothing and writes the old and the new sound playing the same phrase equally loud, for a person to choose.
     /// mod targets for width and phase: width, osc1.spread, osc1.phase, osc1.stereo; vector.x, vector.y, vector.depth.
     Set {
         instrument: String,
@@ -629,6 +631,9 @@ enum YinseCommand {
         /// The note held for the measurement (MIDI; default: the middle of the range).
         #[arg(long)]
         pitch: Option<u8>,
+        /// Save nothing: write A-now.wav and B-tried.wav into this folder, the same phrase at the same loudness. Works on library instruments too.
+        #[arg(long = "try", value_name = "FOLDER")]
+        attempt: Option<std::path::PathBuf>,
     },
     /// Check a yinse synth instrument without ears: hold a note and measure loudness, brightness and how the brightness moves in time (still, swinging with the beat, falling like a pluck), attack and tail, width, pitch (in tune, a knock at the start, vibrato), how much of the sound lies beside the harmonics; then what each macro, velocity and the register change. Ends with a few plain sentences; lines starting with ! want attention.
     Check {
@@ -2161,7 +2166,9 @@ fn cmd_yinse(command: YinseCommand) -> Result<()> {
             return synth_explore::run(&kind, count, tries, seed, &from, output, project.as_deref(), json)
         }
         YinseCommand::Show { instrument, project, json } => return synth_cmd::show(&instrument, project.as_deref(), json),
-        YinseCommand::Set { instrument, sets, project, no_check, pitch } => return synth_cmd::set(&instrument, &sets, project.as_deref(), no_check, pitch),
+        YinseCommand::Set { instrument, sets, project, no_check, pitch, attempt } => {
+            return synth_cmd::set(&instrument, &sets, project.as_deref(), no_check, pitch, attempt.as_deref())
+        }
         YinseCommand::Check { instrument, params, pitch, tempo, beats, project, json } => {
             if let Some(p) = &project {
                 let p = std::path::absolute(p).unwrap_or_else(|_| std::path::PathBuf::from(p));
