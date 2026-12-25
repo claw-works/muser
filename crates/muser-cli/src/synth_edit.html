@@ -41,6 +41,7 @@
   #report { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); color: var(--dim); margin: 6px 0 0; }
   #msg { margin-left: auto; color: var(--warn); font-size: 12px; overflow-wrap: anywhere; } #msg.err { color: var(--err); } #msg.ok { color: var(--ok); }
   table.mod { width: 100%; border-collapse: collapse; } table.mod td { padding: 2px 3px; } table.mod select { width: 100%; }
+  .explore { display: grid; gap: 8px; } .found { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; } .found.on { border-color: var(--accent); } .found-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; } #explore { grid-column: 1 / -1; }
   .ro .card.edit, .ro .unit.edit { pointer-events: none; }
   .note { padding: 9px 14px; border-radius: 8px; color: var(--dim); border: 1px solid var(--line); background: var(--panel-2); margin-bottom: 12px; }
   /* 机架 */
@@ -95,7 +96,7 @@
     <div class="browser-title"><h2 id="browserTitle"></h2><button id="browseToggle" type="button" aria-controls="browserContents"></button></div>
     <div id="browserContents">
       <div class="searchbox"><i aria-hidden="true"></i><input id="find" type="text" autocomplete="off"></div>
-      <div class="create-actions"><button id="new" type="button"></button><button id="newRack" type="button"></button><button id="newDrum" type="button"></button></div>
+      <div class="create-actions"><button id="new" type="button"></button><button id="newRack" type="button"></button><button id="newDrum" type="button"></button><button id="explore" type="button"></button></div>
       <nav id="list" aria-labelledby="browserTitle"></nav>
       <div class="library-location"><span class="folder-icon" aria-hidden="true"></span><span id="where"></span></div>
     </div>
@@ -132,6 +133,14 @@ const I18N = {
     lfo: "LFO", add: "+ 加一个", remove: "去掉", shape: "形状", drawn: "自己画的", draw: "自己画", rate: "速度 Hz", beats: "几拍", inBeats: "按拍子（跟着速度）", retrigger: "每个音从头来", once: "只走一遍", bipolar: "上下都摆", delay: "等 秒", rise: "渐入 秒", lfoHint: "点一下加一个点，拖动，双击去掉",
     mod: "调制", source: "谁", target: "管什么", macros: "宏", macroName: "名字", unsaved: "有没保存的改动。不要了吗？", dirty: "改过" },
 };
+// 振荡器之间的合并、探索
+Object.assign(I18N.en, { join: "joined with the other", joinAmount: "how much", joins: { none: "not joined", shift: "Shift: minus itself, moved", fold: "Fold: added, folded back", compare: "Compare: the higher one", xor: "XOR: bit by bit", switch: "Switch: gated by the other" },
+  explore: "Explore: find new sounds", exHint: "240 instruments are put together at random and measured; you hear the twelve that are least alike. Nothing is judged: harsh or out of tune is only said. Tick what you like and vary it, generation after generation.", exKind: "for", exNew: "Find twelve", exBusy: "looking…",
+  exVary: (n) => n > 1 ? `Vary and mix the ${n} ticked` : "Vary the ticked one", exAround: (n) => `Vary ${n}`, exLike: "like", exKeep: "Keep", exKinds: { bass: "bass", pluck: "pluck", pad: "pad", lead: "lead", strange: "strange" }, exTags: {} });
+Object.assign(I18N.zh, { join: "和另一个合并", joinAmount: "合并多少", joins: { none: "不合并", shift: "错位相减 减去错开的自己", fold: "折叠 加起来再折回来", compare: "比大小 听高的那个", xor: "异或 逐位比", switch: "开关 另一个来放行" },
+  explore: "探索：找没听过的声音", exHint: "随机拼 240 件音色，一件件量过，给你听彼此最不像的十二件。不评好坏：刺耳、不在调上只是说一声。勾上喜欢的，在它们附近再变，一代一代往下找。", exKind: "做什么用", exNew: "找十二个", exBusy: "正在找…",
+  exVary: (n) => n > 1 ? `用勾上的 ${n} 个变一代` : "用勾上的变一代", exAround: (n) => `在「${n}」附近变`, exLike: "喜欢", exKeep: "留下", exKinds: { bass: "低音", pluck: "拨弦", pad: "铺底", lead: "主音", strange: "奇怪的" },
+  exTags: { "in tune": "在调上", "bell-like": "像钟", unpitched: "没有音高", harsh: "刺耳", bright: "亮", dark: "暗", warm: "暖", restless: "躁动", moving: "会动", steady: "平稳" } });
 // 混合（两段录音混成一个声音）和接起来（几层一层接一层）
 Object.assign(I18N.en, { srcBlend: "Blend of two", blendHint: "Two recordings are taken apart into harmonics, pitch, loudness and noise, mixed, and made into one new sound - one instrument, not two playing together. Give each side one held (or plucked) note.",
   bEmpty: "choose a recording or an instrument", bFile: "Sound file…", bLib: "From an instrument…", bCat: "group", bInst: "instrument", bNote: "key", bRecord: "Record this note", bRecording: "recording the note…", bWorking: "taking it apart…", bDies: "dies away by itself", bHolds: "steady",
@@ -151,7 +160,7 @@ if (window.parent !== window) {
 }
 const t = (k, ...a) => { const v = I18N[lang][k] || I18N.en[k] || k; return typeof v === "function" ? v(...a) : v; };
 const color = (name, a) => (window.muserColor ? window.muserColor(name, a) : getComputedStyle(document.documentElement).getPropertyValue(name).trim());
-const MAX_OSC = 4, OSC_T = ["position", "warp", "level", "pitch", "pan", "detune", "fm", "ring"];
+const MAX_OSC = 4, OSC_T = ["position", "warp", "level", "pitch", "pan", "detune", "fm", "ring", "join"];
 // 调制能去的地方：有几个振荡器就列几个的
 const TARGETS_ALL = ["pitch", "filter.cutoff", "filter.resonance", "sub.level", "noise.level", "level"];
 const targetsNow = () => [...(P ? P.osc : [{}]).flatMap((o, n) => [...OSC_T, ...(o.blend ? ["mix"] : [])].map((k) => `osc${n + 1}.${k}`)), ...TARGETS_ALL];
@@ -363,12 +372,20 @@ function sampleCard(i) {
     sm.mode === "grain" ? kn(sm, "grain_ms", t("grainMs"), 5, 500, 1, 90) : null, sm.mode === "grain" ? kn(sm, "speed", t("gSpeed"), -2, 2, 0.01, 1) : null, sm.mode === "grain" ? kn(sm, "spray", t("gSpray"), 0, 1, 0.01, 0.2) : null,
     ...recKnobs(i)];
 }
+// 和另一个振荡器怎么合成一个。放录音、放混合的没有"减去错开的自己"
+const joinOf = (o) => o.join || (o.join = { mode: "none", amount: 0 });
+function joinKnobs(i, recorded) {
+  const o = P.osc[i], j = joinOf(o), names = t("joins"), other = otherOf(i);
+  return [pick(j, "mode", `${t("join")} (${other})`, L.joins.filter((m) => m !== "shift" || !recorded || j.mode === m).map((m) => [m, names[m] || m]), { after: () => { if (j.mode !== "none" && !j.amount) j.amount = 0.4; paintEditor(); if (drawer) paintDrawer(); } }),
+    j.mode === "none" ? null : knob(j, "amount", t("joinAmount"), 0, 1, 0.005)];
+}
+const joinRot = (o) => o.join && o.join.mode !== "none" ? rot(o.join, "amount", (t("joins")[o.join.mode] || o.join.mode).split(/[: ]/)[0], 0, 1, 0, { colour: "var(--accent-2)" }) : null;
 // 放录音、放混合的振荡器共有的几样
 function recKnobs(i) {
   const o = P.osc[i], other = otherOf(i);
   return [knob(o, "level", t("level"), 0, 1, 0.01), knob(o, "octave", t("octave"), -3, 3, 1), knob(o, "semi", t("semi"), -12, 24, 1), knob(o, "fine", t("fine"), -50, 50, 1), knob(o, "pan", t("pan"), -1, 1, 0.01),
     knob(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), knob(o.unison, "detune", t("detune"), 0, 1, 0.005), knob(o.unison, "blend", t("blend"), 0, 1, 0.01), knob(o.unison, "spread", t("spread"), 0, 1, 0.01),
-    P.osc.length > 1 ? knob(o, "am", `${t("am")} (${other})`, 0, 1, 0.01) : null, P.osc.length > 1 ? knob(o, "ring", `${t("ring")} (${other})`, 0, 1, 0.01) : null];
+    P.osc.length > 1 ? knob(o, "am", `${t("am")} (${other})`, 0, 1, 0.01) : null, P.osc.length > 1 ? knob(o, "ring", `${t("ring")} (${other})`, 0, 1, 0.01) : null, ...(P.osc.length > 1 ? joinKnobs(i, true) : [])];
 }
 
 // —— 混合：两段录音混成一个声音 ——
@@ -673,6 +690,7 @@ function oscTableCard(i, harm) {
     knob(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), knob(o.unison, "detune", t("detune"), 0, 1, 0.005), knob(o.unison, "blend", t("blend"), 0, 1, 0.01), knob(o.unison, "spread", t("spread"), 0, 1, 0.01),
     pick(o.warp, "mode", t("warp"), L.warps), knob(o.warp, "amount", t("amount"), 0, 1, 0.005),
     knob(o, "fm", `${t("fm")} (${other})`, 0, 1, 0.005), knob(o, "am", `${t("am")} (${other})`, 0, 1, 0.01), knob(o, "ring", `${t("ring")} (${other})`, 0, 1, 0.01), knob(o, "random_phase", t("randomPhase"), 0, 1, 0.01),
+    ...joinKnobs(i, false),
     el("div", { class: "row" }, tick(o, "sync", `${t("sync")} (${other})`), tick(o, "reverse", t("reverse"))),
     // "另一个"是谁：两个以上才用得着选（也能选自己：自己调自己，反馈）
     P.osc.length > 1 || o.by ? pick(o, "by", t("oscBy"), [[0, `${t("oscByAuto")} (${P.osc.length > 1 ? ((i + 1) % P.osc.length) + 1 : 1})`], ...P.osc.map((_, n) => [n + 1, n === i ? `${n + 1} · ${t("oscBySelf")}` : String(n + 1)])], { num: true, after: () => { if (!o.by) delete o.by; paintEditor(); if (drawer) paintDrawer(); } }) : null);
@@ -884,8 +902,8 @@ function synthRack() {
     return unit({ id: "osc" + i, badge: "instrument", badgeText: "OSC", name: el("span", { class: "name" }, `${t("sOsc")} ${i + 1}`), what: srcMode(i) === "blend" ? `${wavName(o.blend.a.wav) || "A"} × ${wavName(o.blend.b.wav) || "B"}` : srcMode(i) === "audio" ? `${t("mAudio")} · ${o.sample.wav.split("/").pop()}` : srcMode(i) === "harm" ? `${t("mHarm")} · ${o.sample.wav.split("/").pop()}` : typeof v === "string" ? v.replace("yinse:wavetable/", "") : t("inFile"), folded: folds["osc" + i] ?? (i >= 1), setFold: setFold("osc" + i),
       main: srcMode(i) === "blend" ? [rot(o.blend, "mix", t("mixK"), 0, 1, 0.5), rot(o, "level", t("level"), 0, 1, 0.8)] : srcMode(i) === "audio" ? [rot(o, "level", t("level"), 0, 1, 0.8), rot(o.sample, "root", t("rootKey"), 0, 127, 60, { int: true })] : [rot(o, "position", t("position"), 0, 1, 0), rot(o, "level", t("level"), 0, 1, 0.8)],
       more: srcMode(i) === "audio" || srcMode(i) === "blend" ? [rot(o, "octave", t("octave"), -3, 3, 0, { int: true }), rot(o, "semi", t("semi"), -12, 24, 0, { int: true }), rot(o, "fine", t("fine"), -50, 50, 0), rot(o, "pan", t("pan"), -1, 1, 0), rot(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), rot(o.unison, "detune", t("detune"), 0, 1, 0.2), rot(o.unison, "spread", t("spread"), 0, 1, 0.6),
-        rot(o, "am", "AM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "ring", "RING", 0, 1, 0, { colour: "var(--accent-2)" })] : [rot(o, "octave", t("octave"), -3, 3, 0, { int: true }), rot(o, "semi", t("semi"), -12, 24, 0, { int: true }), rot(o, "fine", t("fine"), -50, 50, 0), rot(o, "pan", t("pan"), -1, 1, 0), rot(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), rot(o.unison, "detune", t("detune"), 0, 1, 0.2), rot(o.unison, "spread", t("spread"), 0, 1, 0.6),
-        rot(o.warp, "amount", t("warp"), 0, 1, 0), rot(o, "fm", "FM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "am", "AM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "ring", "RING", 0, 1, 0, { colour: "var(--accent-2)" })],
+        rot(o, "am", "AM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "ring", "RING", 0, 1, 0, { colour: "var(--accent-2)" }), joinRot(o)] : [rot(o, "octave", t("octave"), -3, 3, 0, { int: true }), rot(o, "semi", t("semi"), -12, 24, 0, { int: true }), rot(o, "fine", t("fine"), -50, 50, 0), rot(o, "pan", t("pan"), -1, 1, 0), rot(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), rot(o.unison, "detune", t("detune"), 0, 1, 0.2), rot(o.unison, "spread", t("spread"), 0, 1, 0.6),
+        rot(o.warp, "amount", t("warp"), 0, 1, 0), rot(o, "fm", "FM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "am", "AM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "ring", "RING", 0, 1, 0, { colour: "var(--accent-2)" }), joinRot(o)],
       // 第二个往后的振荡器可以去掉（它上面的调制一起去掉）
       buttons: i >= 1 && !ro() ? [el("button", { class: "small", title: `${t("removeOsc")} ${i + 1}`, onclick: () => dropOsc(i) }, "✕")] : null,
       detail: () => openDrawer({ title: `${t("sOsc")} ${i + 1}`, build: () => [oscCard(i)] }) }); };
@@ -1289,6 +1307,32 @@ async function makeOwn(from, kind) {
   const name = prompt(from ? t("ownName") : kind === "rack" ? t("newRackName") : kind === "drum" ? t("newDrumName") : t("newName"), suggestion); if (!name) return;
   try { const r = await api("/api/create", from ? { name: name.trim(), from } : { name: name.trim(), kind }); await loadList(); await openOne(r.spec, true); } catch (e) { say(e.message, "err"); }
 }
+// —— 探索：机器随机拼几百件，挑出彼此最不像的十二件；听，勾上喜欢的，在它们附近再变一代 ——
+const EX = { kind: "strange", picks: [], liked: new Set(), kept: {}, busy: false, playing: "" };
+function openExplore() { openDrawer({ title: t("explore"), build: () => [explorePanel()] }); }
+const paintExplore = () => { if (drawer && drawer.title === t("explore")) paintDrawer(); };
+async function exploreRun(from) {
+  EX.busy = true; paintExplore();
+  try { const r = await api("/api/explore", { kind: EX.kind, from }); EX.picks = r.picks; EX.liked.clear(); EX.kept = {}; EX.playing = ""; } catch (e) { say(e.message, "err"); }
+  EX.busy = false; paintExplore();
+}
+async function exploreKeep(p) {
+  const name = prompt(t("newName"), "found-" + p.id.slice(-9)); if (!name) return;
+  try { const r = await api("/api/create", { name: name.trim(), from: "yinse:" + p.file }); EX.kept[p.id] = r.spec; await loadList(); say(t("saved"), "ok"); paintExplore(); } catch (e) { say(e.message, "err"); }
+}
+function explorePanel() {
+  const kinds = t("exKinds"), tags = t("exTags"), liked = [...EX.liked], synth = cur && P && !isRack() && !isDrum();
+  const kind = el("select", { "aria-label": t("exKind"), disabled: EX.busy }, L.explore.map((k) => el("option", { value: k, selected: k === EX.kind }, kinds[k] || k))); kind.onchange = () => { EX.kind = kind.value; };
+  const listen = (p) => { if (audio) audio.pause(); EX.playing = p.id; audio = new Audio("/api/explore/wav?id=" + encodeURIComponent(p.id)); audio.play().catch((e) => say(e.message, "err")); paintExplore(); };
+  return el("div", { class: "explore" }, el("p", { class: "muted small" }, t("exHint")),
+    el("div", { class: "row" }, el("span", { class: "muted" }, t("exKind")), kind, el("button", { class: "primary", disabled: EX.busy, onclick: () => exploreRun([]) }, t(EX.busy ? "exBusy" : "exNew"))),
+    el("div", { class: "row" }, el("button", { class: "small", disabled: EX.busy || !liked.length, onclick: () => exploreRun(liked) }, t("exVary", liked.length)),
+      synth ? el("button", { class: "small", disabled: EX.busy, onclick: () => exploreRun([cur.spec]) }, t("exAround", displayName(cur.spec, cur.zh))) : null),
+    EX.picks.map((p) => { const c = el("input", { type: "checkbox", checked: EX.liked.has(p.id), "aria-label": `${t("exLike")} ${p.recipe}` }); c.onchange = () => { c.checked ? EX.liked.add(p.id) : EX.liked.delete(p.id); paintExplore(); };
+      return el("div", { class: "found" + (EX.playing === p.id ? " on" : "") }, c, el("button", { class: "small", "aria-label": `${t("play")} ${p.recipe}`, onclick: () => listen(p) }, "▶"),
+        el("div", { class: "found-copy" }, el("div", {}, p.tags.map((x) => tags[x] || x).join(" · ")), el("div", { class: "muted small" }, p.recipe)),
+        EX.kept[p.id] ? el("button", { class: "small", onclick: () => openOne(EX.kept[p.id]) }, t("openIt")) : el("button", { class: "small", onclick: () => exploreKeep(p) }, t("exKeep"))); }));
+}
 // Show the frames of the loaded oscillator table. The foreground follows its current position.
 function wavetablePreview() {
   const osc = P?.osc?.[0], frames = osc && cur.shapes?.[osc.table];
@@ -1352,11 +1396,11 @@ function paintEditor() {
 function paintAll() {
   document.documentElement.lang = lang; $("browserTitle").textContent = t("browser");
   showBrowser(browserOpen); $("find").setAttribute("aria-label",t("find"));
-  $("language").textContent = lang === "zh" ? "EN" : "中"; $("language").title = lang === "zh" ? "English" : "中文"; $("toFront").textContent = lang === "zh" ? "◂ 乐器" : "◂ Instrument"; $("find").placeholder = t("find"); $("new").textContent = t("newOne"); $("newRack").textContent = t("newRack"); $("newDrum").textContent = t("newDrum");
+  $("language").textContent = lang === "zh" ? "EN" : "中"; $("language").title = lang === "zh" ? "English" : "中文"; $("toFront").textContent = lang === "zh" ? "◂ 乐器" : "◂ Instrument"; $("find").placeholder = t("find"); $("new").textContent = t("newOne"); $("newRack").textContent = t("newRack"); $("newDrum").textContent = t("newDrum"); $("explore").textContent = t("explore");
   if (L) paintList(); paintEditor();
 }
 $("language").onclick = () => { lang = lang === "zh" ? "en" : "zh"; try { localStorage.setItem("muser-synth-language", lang); } catch (_) {} paintAll(); };
-$("tempo").onchange = () => { bankSoon(true); drawAll(); }; $("find").oninput = paintList; $("new").onclick = () => makeOwn(null, "synth"); $("newRack").onclick = () => makeOwn(null, "rack"); $("newDrum").onclick = () => makeOwn(null, "drum");
+$("tempo").onchange = () => { bankSoon(true); drawAll(); }; $("find").oninput = paintList; $("new").onclick = () => makeOwn(null, "synth"); $("newRack").onclick = () => makeOwn(null, "rack"); $("newDrum").onclick = () => makeOwn(null, "drum"); $("explore").onclick = openExplore;
 window.addEventListener("resize", drawAll);
 window.addEventListener("pagehide", () => { if (live) navigator.sendBeacon("/api/live/off", new Blob(["{}"], { type: "application/json" })); });
 window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });

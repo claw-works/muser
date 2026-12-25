@@ -190,6 +190,7 @@ pub mod shimmer_extract;
 pub mod slice;
 pub mod stand_in;
 pub mod synth_check;
+pub mod synth_explore;
 pub mod voice_record;
 pub mod wavetable_make;
 pub mod yinse_synth;

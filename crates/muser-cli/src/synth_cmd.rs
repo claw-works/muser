@@ -351,13 +351,19 @@ pub fn show_text(cur: &Value) -> String {
             if o["warp"]["mode"].as_str().is_some_and(|m| !m.is_empty() && m != "none") {
                 line += &format!(", warp {} {}", o["warp"]["mode"].as_str().unwrap_or(""), num(&o["warp"]["amount"]));
             }
-            // "另一个"是谁：调频、调幅、环形调制、同步用到它的时候说出来
+            let join = o["join"]["mode"].as_str().filter(|m| *m != "none");
+            if let Some(m) = join {
+                line += &format!(", join {m} {}", num(&o["join"]["amount"]));
+            }
+            // "另一个"是谁：调频、调幅、环形调制、合并、同步用到它的时候说出来
             let count = p["osc"].as_array().map_or(1, Vec::len);
             let by = o["by"].as_u64().filter(|b| *b > 0).map_or_else(|| (n + 1) % count + 1, |b| b as usize);
             if o["sync"] == true {
                 line += &format!(", synced to osc{by}");
             }
-            if ["fm", "am", "ring"].iter().any(|k| o[*k].as_f64().is_some_and(|v| v != 0.0)) && (count > 1 || o["by"].as_u64().is_some_and(|b| b > 0)) {
+            if (join.is_some_and(|m| m != "shift") || ["fm", "am", "ring"].iter().any(|k| o[*k].as_f64().is_some_and(|v| v != 0.0)))
+                && (count > 1 || o["by"].as_u64().is_some_and(|b| b > 0))
+            {
                 line += &if by == n + 1 { " (by itself: feedback)".to_string() } else { format!(" (by osc{by})") };
             }
             let _ = writeln!(out, "{line}");
@@ -1001,6 +1007,13 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
                     } else if path.ends_with(".blend") && matches!(rhs, "off" | "none") {
                         *walk(p, path)? = Value::Null;
                     } else {
+                        // 没合并过的文件里没有 join 这一格：先放上
+                        if let Some((osc, _)) = path.split_once(".join.") {
+                            let j = walk(p, &format!("{osc}.join"))?;
+                            if !j.is_object() {
+                                *j = json!({ "mode": "none", "amount": 0.0 });
+                            }
+                        }
                         *walk(p, path)? = value_of(rhs);
                     }
                 } else {

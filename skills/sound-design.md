@@ -41,6 +41,21 @@ Rules that hold nearly always:
 - **Far away** is less treble, more room, softer edges: `layerN.filter.cutoff` down to 1000 - 2000, a longer `decay_seconds` and more `mix`, a slow `fade`.
 - **Loops**: let the beats of all steps add up to 1, 2 or 4, or the figure drifts against the bar. Repeat one layer often and let the others answer it.
 
+## Or look for a sound nobody designed: explore
+
+When the wish is "strange", "something I have not heard", or there is no picture of the sound yet, do not start from a recipe: let the machine propose.
+
+```sh
+muser yinse explore --kind strange --seed 7 -o found        # also bass, pluck, pad, lead: 240 tried, the 12 least alike kept, a few seconds
+muser yinse explore --kind strange --from found/03/explore-03.yinse.json --from found/08/explore-08.yinse.json -o found2   # the next generation, near (and between) the liked ones
+muser yinse new glass-engine --from yinse:$PWD/found2/05/explore-05.yinse.json       # keep one: an instrument of your own, to `set` further
+```
+
+- Each find is `NN.wav` (a short phrase) and `NN/explore-NN.yinse.json`; `list.json` has the recipe and the tags (in tune / bell-like / unpitched, harsh / bright / dark / warm, restless / moving / steady).
+- **The user's ears choose.** Harsh or unpitched is a description, not a fault: it suits some music. Hand over the wavs with their tags and ask which ones they like; do not weed them out yourself.
+- Two or three generations are usually enough; then tune by hand (`muser yinse show` says what it is made of). An unpitched one is for effects, hits and transitions, not for the melody.
+- An existing instrument works as `--from` too: a family of relatives of a sound the song already has. The same is in the edit page ("Explore").
+
 ## Or make one sound out of two: blend
 
 A splice goes from one sound to another; a **blend** is both at every moment, as one instrument (one pitch, one set of harmonics). Choose it for "half X, half Y",

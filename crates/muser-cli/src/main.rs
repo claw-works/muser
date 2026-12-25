@@ -27,6 +27,7 @@ mod slice_cmd;
 mod studio;
 mod synth_cmd;
 mod synth_edit;
+mod synth_explore;
 mod synth_install;
 mod takes;
 mod view;
@@ -564,6 +565,33 @@ enum YinseCommand {
         no_check: bool,
         /// Changes to make at once, as for `muser yinse set`.
         sets: Vec<String>,
+    },
+    /// Find sounds nobody designed: put a few hundred synth instruments together at random (waves joined by fold, compare, xor, switch, shift; FM, ring, sync, warps,
+    /// moving filters), play and measure each, and keep the dozen that are least like each other, each as an instrument file with a short phrase to listen to.
+    /// Only silent ones are thrown away: harsh or out of tune is said in words, not judged. --from the ones you like makes the next generation near them.
+    Explore {
+        /// bass, pluck, pad, lead or strange (what it is for: how long the notes are, which phrase is played).
+        #[arg(long, default_value = "pluck")]
+        kind: String,
+        /// How many to keep.
+        #[arg(long, default_value_t = 12)]
+        count: usize,
+        /// How many to try.
+        #[arg(long, default_value_t = 240)]
+        tries: usize,
+        /// The same seed finds the same sounds again.
+        #[arg(long)]
+        seed: Option<u64>,
+        /// Vary this instrument (a found .yinse.json, or any wavetable synth); several: mix them too.
+        #[arg(long)]
+        from: Vec<String>,
+        /// The folder to make (default: explore-<kind>-<seed>).
+        #[arg(short, long)]
+        output: Option<std::path::PathBuf>,
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long)]
+        json: bool,
     },
     /// Say in a few lines what a wavetable synth instrument is now: each layer's oscillators, filter, envelopes, LFOs, modulations, macros and
     /// effects, the six knobs, the effects common to all layers and on the aux path. The names shown are the paths `muser yinse set` takes.
@@ -2125,6 +2153,9 @@ fn cmd_yinse(command: YinseCommand) -> Result<()> {
         }
         YinseCommand::New { name, kind, from, project, zh, description, force, no_check, sets } => {
             return synth_cmd::new(&name, kind.as_deref(), from.as_deref(), project.as_deref(), zh.as_deref(), description.as_deref(), force, &sets, no_check);
+        }
+        YinseCommand::Explore { kind, count, tries, seed, from, output, project, json } => {
+            return synth_explore::run(&kind, count, tries, seed, &from, output, project.as_deref(), json)
         }
         YinseCommand::Show { instrument, project, json } => return synth_cmd::show(&instrument, project.as_deref(), json),
         YinseCommand::Set { instrument, sets, project, no_check, pitch } => return synth_cmd::set(&instrument, &sets, project.as_deref(), no_check, pitch),

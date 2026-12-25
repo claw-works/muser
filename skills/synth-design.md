@@ -203,11 +203,18 @@ What it keeps is the timbre at each moment, not the sound: breath, attack and vi
   the modulators' `level` 0, their depth from an envelope: `mod+=env2>osc1.fm*0.8`). `"by": 3` names another; `"by"` its own number is feedback
   (a sine turning into a saw as `fm` rises). Three oscillators with `fm` 0 are simply three sounds: saws an octave and a fifth apart, or three slightly detuned.
   `muser yinse set x "osc+=copy" osc3.octave=-1 osc3.level=0.5` adds one; four oscillators with sixteen unison voices each cost twice what two do.
+- **join** (`"join": { "mode": "fold", "amount": 0.4 }`): this oscillator and the other made into one wave by a rule, instead of simply added. `amount` 0 is the
+  plain oscillator, more is deeper; move it (`mod+=lfo1>osc1.join*0.4`, an envelope, a macro): the movement is most of the charm.
+  `shift`: minus itself, moved along the cycle (a saw becomes a pulse whose width is the amount; needs no other oscillator, no effect on recordings and blends) ·
+  `fold`: the two added, what is too big folded back (rich, vowel-like, from sines too) · `compare`: at each moment the higher of the two (hollow, reedy; two pitches interlock) ·
+  `xor`: the two as binary numbers, bit by bit (digital, harsh, metallic) · `switch`: heard only while the other is high (a gate at audio rate: buzzy, sync-like).
+  A simple ratio between the two (`semi` 0, 7, 12, 19) stays in tune; `fine` a few cents makes the join itself drift slowly; an odd ratio rings like a bell or loses its pitch. The other's `level` can be 0.
+  Files with a join are version 3.
 - **warp modes**: `sync` (the table is read 1 … 8 times a cycle: the classic sync sweep), `bend`, `squeeze` (pulse width), `mirror`, `quantize` (steps, digital), `asym`.
 - **filter models**: `off`, `lp12`, `lp24`, `hp12`, `hp24`, `bp12`, `notch`.
 - **LFO shapes**: `sine`, `triangle`, `saw_up`, `saw_down`, `square`, or points `[[x, y], …]` (both 0 … 1). `rate` in Hz, or `beats` per cycle. `once` plays it one time: a drawn envelope.
 - **mod sources**: `env2`, `env3`, `lfo1` … `lfo4`, `velocity`, `key` (octaves from C4), `wheel` (CC1), `random` (per note), a macro by name.
-- **mod targets** (amount in the target's unit): `osc1.position` (0 … 1), `osc1.warp` (0 … 1), `osc1.level`, `osc1.pitch` (semitones), `osc1.pan`, `osc1.detune`, `osc1.fm`, `osc1.mix` (a blend: 0 … 1), `osc1.ring`
+- **mod targets** (amount in the target's unit): `osc1.position` (0 … 1), `osc1.warp` (0 … 1), `osc1.level`, `osc1.pitch` (semitones), `osc1.pan`, `osc1.detune`, `osc1.fm`, `osc1.mix` (a blend: 0 … 1), `osc1.ring`, `osc1.join`
   (and `osc2.…`), `pitch` (semitones), `filter.cutoff` (octaves), `filter.resonance`, `sub.level`, `noise.level`, `level`.
 - `level_db`: set it so that a phrase sits near the library's other instruments (`muser yinse check` says when it is far off).
 

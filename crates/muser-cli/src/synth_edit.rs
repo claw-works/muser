@@ -63,16 +63,17 @@ fn needs_v2(v: &Value) -> bool {
     }
 }
 
-/// 哪一层用了混合（0.10.1 没有：写上版本，它才会说"更新 muser"）。
-fn has_blend(v: &Value) -> bool {
-    v["osc"].as_array().is_some_and(|o| o.iter().any(|o| o["blend"].is_object())) || v["layers"].as_array().is_some_and(|l| l.iter().any(has_blend))
+/// 哪一层用了混合、合并（0.10.1 没有：写上版本，它才会说"更新 muser"）。
+fn needs_v3(v: &Value) -> bool {
+    v["osc"].as_array().is_some_and(|o| o.iter().any(|o| o["blend"].is_object() || o["join"].is_object()))
+        || v["layers"].as_array().is_some_and(|l| l.iter().any(needs_v3))
 }
 
-fn file_text(doc: &Value) -> String {
+pub(crate) fn file_text(doc: &Value) -> String {
     let mut rest = doc.clone();
-    if rest["format"] == ys::FORMAT && has_blend(&rest) {
+    if rest["format"] == ys::FORMAT && needs_v3(&rest) {
         rest["version"] = json!(ys::VERSION);
-        for l in rest.get_mut("layers").and_then(Value::as_array_mut).into_iter().flatten().filter(|l| has_blend(l)) {
+        for l in rest.get_mut("layers").and_then(Value::as_array_mut).into_iter().flatten().filter(|l| needs_v3(l)) {
             l["version"] = json!(ys::VERSION);
         }
     }
@@ -156,7 +157,62 @@ fn list(state: &State) -> Value {
     }
     json!({ "home": state.home.display().to_string(), "beside": state.beside.display().to_string(), "project": state.project.as_ref().map(|p| p.display().to_string()),
         "mine": mine, "library": library, "wavetables": tables,
-        "live": cfg!(feature = "device"), "basic": ["sine", "triangle", "saw", "square"], "warps": ys::WARPS, "filters": ys::FILTERS })
+        "live": cfg!(feature = "device"), "basic": ["sine", "triangle", "saw", "square"], "warps": ys::WARPS, "joins": ys::JOINS, "explore": muser_engine::synth_explore::KINDS.iter().map(|k| k.0).collect::<Vec<_>>(), "filters": ys::FILTERS })
+}
+
+/// 各个库里的波表的写法（探索的时候拿来当材料）。
+pub(crate) fn wavetables(state: &State) -> Vec<String> {
+    list(state)["wavetables"].as_array().into_iter().flatten().filter_map(|t| t["spec"].as_str().map(str::to_string)).collect()
+}
+
+/// 页面上探索出来的东西放哪：临时文件夹，一批一个（种子就是文件夹的名字）。
+fn explore_home(state: &State) -> PathBuf {
+    state.draft.with_file_name(format!("{}-explore", state.draft.file_name().map_or("muser".into(), |n| n.to_string_lossy().replace(".yinse.json", ""))))
+}
+
+/// 页面说的编号 `<种子>-<第几个>` 是哪个文件夹、哪一个。只认数字：拼不出别的路径。
+fn explore_at(state: &State, id: &str) -> Result<(PathBuf, String), String> {
+    let (seed, n) = id.split_once('-').and_then(|(s, n)| Some((s.parse::<u64>().ok()?, n.parse::<u8>().ok()?))).ok_or("which sound?")?;
+    Ok((explore_home(state).join(seed.to_string()), format!("{n:02}")))
+}
+
+/// 探索一批（或者在 `from` 那几个附近变一代）：另起一个进程做，几百件试过的音色不留在这个进程的内存里。
+fn explore(state: &State, body: &Value) -> Result<Value, String> {
+    let kind = body["kind"].as_str().filter(|k| muser_engine::synth_explore::KINDS.iter().any(|x| x.0 == *k)).ok_or("kind")?;
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_millis() as u64);
+    std::fs::create_dir_all(explore_home(state)).map_err(|e| e.to_string())?;
+    let mut run = std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
+    run.args(["yinse", "explore", "--json", "--kind", kind, "--count", "12", "--seed", &seed.to_string(), "-o"])
+        .arg(explore_home(state).join(seed.to_string()));
+    if let Some(p) = &state.project {
+        run.arg(format!("--project={}", p.display()));
+    }
+    for f in body["from"].as_array().into_iter().flatten().filter_map(Value::as_str).take(8) {
+        let f = if f.starts_with("yinse:") {
+            rel_of(f)?;
+            f.to_string()
+        } else {
+            let (dir, n) = explore_at(state, f)?;
+            dir.join(&n).join(format!("explore-{n}.yinse.json")).display().to_string()
+        };
+        run.arg(format!("--from={f}"));
+    }
+    let out = run.output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or("explore failed").to_string());
+    }
+    let mut v: Value = String::from_utf8_lossy(&out.stdout).lines().rev().find_map(|l| serde_json::from_str(l).ok()).ok_or("no answer")?;
+    // 只留最近几代（要的已经另存了）
+    let mut old: Vec<u64> =
+        std::fs::read_dir(explore_home(state)).into_iter().flatten().flatten().filter_map(|e| e.file_name().to_str()?.parse().ok()).collect();
+    old.sort_unstable_by(|a, b| b.cmp(a));
+    for gone in old.iter().skip(4) {
+        let _ = std::fs::remove_dir_all(explore_home(state).join(gone.to_string()));
+    }
+    for p in v["picks"].as_array_mut().into_iter().flatten() {
+        p["id"] = json!(format!("{seed}-{}", p["id"].as_str().unwrap_or("")));
+    }
+    Ok(v)
 }
 
 pub(crate) fn rel_of(spec: &str) -> Result<&str, String> {
@@ -1476,6 +1532,19 @@ fn handle(mut req: tiny_http::Request, port: u16, state: &State) {
         (Method::Post, "/api/save-preset") => answer(req, save_preset(state, &body)),
         (Method::Post, "/api/save-slices") => answer(req, save_slices(state, &body)),
         (Method::Post, "/api/resynth") => answer(req, resynth(state, &body)),
+        (Method::Post, "/api/explore") => answer(req, explore(state, &body)),
+        (Method::Get, "/api/explore/wav") => {
+            let wav = explore_at(state, q.get("id").map_or("", String::as_str))
+                .and_then(|(dir, n)| std::fs::read(dir.join(format!("{n}.wav"))).map_err(|e| e.to_string()));
+            match wav {
+                Ok(wav) => {
+                    let _ = req.respond(
+                        tiny_http::Response::from_data(wav).with_header(header("Content-Type", "audio/wav")).with_header(header("Cache-Control", "no-store")),
+                    );
+                }
+                Err(e) => respond_json(req, 404, &json!({ "error": e })),
+            }
+        }
         (Method::Post, "/api/bounce") => {
             answer(req, bounce(state, body["spec"].as_str().unwrap_or(""), body["from"].as_str().unwrap_or(""), body["note"].as_i64().unwrap_or(57)))
         }
@@ -1613,6 +1682,15 @@ mod tests {
         assert_eq!((doc["osc"][0]["blend"]["b"]["wav"].as_str(), doc["version"].as_u64()), (a["file"].as_str(), Some(u64::from(ys::VERSION))));
         assert_eq!(open(&state, &spec).unwrap()["stack"][0]["patch"]["osc"][0]["blend"]["a"]["wav"], a["path"]);
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn an_explored_sound_is_named_by_numbers_only() {
+        let state = state_for(None);
+        assert!(explore_at(&state, "123-04").is_ok_and(|(d, n)| d.ends_with("123") && n == "04"));
+        for bad in ["", "04", "../x-1", "1-../../x", "/etc-1", "1-1/.."] {
+            assert!(explore_at(&state, bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

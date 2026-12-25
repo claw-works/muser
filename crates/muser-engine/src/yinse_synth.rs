@@ -103,6 +103,9 @@ pub struct Osc {
     pub ring: f64,
     /// 另一个振荡器每转完一圈，把这个振荡器拉回起点（振荡器同步）：音高跟着那一个走，这一个的音高只管音色。
     pub sync: bool,
+    /// 和另一个振荡器用别的算法合成一个（见 [`Join`]）。
+    #[serde(skip_serializing_if = "Join::is_off")]
+    pub join: Join,
     /// 不读波表，放一段录音（一声人声、一下撞击、一段噪音）：按下键从头放，按音高变速，照样过滤波器、包络、调制。
     /// 写了它，`table`、`position`、扭曲、调频、同步就不管这个振荡器了。录音留在自己机器上（音色的文件夹里），不进音色库。
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -119,6 +122,77 @@ pub struct Osc {
 #[allow(clippy::trivially_copy_pass_by_ref)]
 fn by_default(by: &usize) -> bool {
     *by == 0
+}
+
+/// 合并：这个振荡器和另一个（`by`）逐个样本地算成一个波形。不是相加（那只是混音）——会长出两边都没有的泛音。
+/// 另一个的 `level` 可以是 0，只当材料。`amount` 0 是原样，0.12 以后全是算出来的，再往上算法越走越深。
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Join {
+    /// 见 [`JOINS`]。
+    pub mode: String,
+    pub amount: f64,
+}
+
+/// `shift` 减去错开的自己（锯齿变成脉冲，错开多少就是多宽；用不到另一个）；`fold` 加起来、太大了折回来；`compare` 每一刻听大的那个；
+/// `xor` 当成二进制数逐位比；`switch` 另一个高的时候放这个，低的时候放那个。
+pub const JOINS: &[&str] = &["none", "shift", "fold", "compare", "xor", "switch"];
+
+impl Default for Join {
+    fn default() -> Self {
+        Self { mode: "none".into(), amount: 0.0 }
+    }
+}
+
+impl Join {
+    fn is_off(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// 两个样本合成一个（表的均方根是 0.5，先放大到差不多满幅再算）。
+fn join(mode: usize, a: f64, b: f64, m: f64) -> f64 {
+    const FULL: f64 = 1.35;
+    let (x, y) = (a * FULL, b * FULL);
+    let out = match mode {
+        2 => (PI / 2.0 * (x + y) * (0.5 + 4.5 * m)).sin(),
+        3 => {
+            // 大的 → 离零远的 → 谁大就用谁的正负
+            let (big, far, sign) = (x.max(y), if x.abs() > y.abs() { x } else { y }, if x > y { x.abs() } else { -y.abs() });
+            let u = 2.0 * m;
+            if u < 1.0 {
+                big + (far - big) * u
+            } else {
+                far + (sign - far) * (u - 1.0)
+            }
+        }
+        4 => {
+            let bits = |v: f64| ((v.clamp(-0.999, 0.999) + 1.0) * 1024.0) as i32;
+            0.6 * (x + y) * (1.0 - m) + m * (f64::from((bits(x) ^ bits(y)) & 2047) / 1024.0 - 1.0)
+        }
+        5 => {
+            if y > 1.9 * m - 0.95 {
+                x
+            } else {
+                -0.8 * y
+            }
+        }
+        _ => x,
+    };
+    out / FULL
+}
+
+/// 左、右、给别的振荡器听的那一路，各和另一个合一次。折角很硬：两个样本之间补三个点一起算、取平均，混叠小得多；
+/// 比大小会带出直流，顺手去掉（不然起音、收尾"噗"一下）。
+fn joined(st: &mut OscState, mode: usize, x: [f64; 3], b: f64) -> [f64; 3] {
+    let b0 = std::mem::replace(&mut st.join_b, b);
+    let from = std::mem::replace(&mut st.join_a, x);
+    std::array::from_fn(|c| {
+        let y = (1..=4).map(|k| f64::from(k) / 4.0).map(|k| join(mode, from[c] + (x[c] - from[c]) * k, b0 + (b - b0) * k, st.join)).sum::<f64>() / 4.0;
+        let out = y - st.join_dc[c].0 + 0.9995 * st.join_dc[c].1;
+        st.join_dc[c] = (y, out);
+        x[c] + (out - x[c]) * (8.0 * st.join).min(1.0)
+    })
 }
 
 /// 一件音色里最多几个振荡器。
@@ -198,6 +272,7 @@ impl Default for Osc {
             am: 0.0,
             ring: 0.0,
             sync: false,
+            join: Join::default(),
             sample: None,
             blend: None,
             by: 0,
@@ -789,6 +864,9 @@ fn build(doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>) -> Result<Lo
     let mut samples = Vec::new();
     let mut blends = Vec::new();
     for (i, o) in patch.osc.iter().enumerate() {
+        if !JOINS.contains(&o.join.mode.as_str()) || !(0.0..=1.0).contains(&o.join.amount) {
+            return Err(format!("'{origin}': osc[{i}].join: mode is one of {}; amount 0 … 1", JOINS.join(", ")));
+        }
         let mixed = o.blend.as_ref().filter(|b| b.play);
         blends.push(match mixed {
             None => None,
@@ -918,8 +996,8 @@ fn build(doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>) -> Result<Lo
     // 谁被别的振荡器拿去用了（调频、调幅、环形调制、同步，或者调制矩阵里往这些量上加东西）
     let mut needed = vec![false; n_osc];
     for (j, o) in patch.osc.iter().enumerate() {
-        let moved = mods.iter().any(|(_, t, _)| matches!(t, Target::Fm(k) | Target::Ring(k) if *k == j));
-        if let Some(i) = from[j].filter(|_| o.fm > 0.0 || o.am > 0.0 || o.ring > 0.0 || o.sync || moved) {
+        let moved = mods.iter().any(|(_, t, _)| matches!(t, Target::Fm(k) | Target::Ring(k) | Target::Join(k) if *k == j));
+        if let Some(i) = from[j].filter(|_| o.fm > 0.0 || o.am > 0.0 || o.ring > 0.0 || o.sync || o.join.amount > 0.0 || moved) {
             needed[i] = true;
         }
     }
@@ -929,7 +1007,7 @@ fn build(doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>) -> Result<Lo
 pub const WARPS: &[&str] = &["", "sync", "bend", "squeeze", "mirror", "quantize", "asym"];
 pub const FILTERS: &[&str] = &["off", "lp12", "lp24", "hp12", "hp24", "bp12", "notch"];
 const SOURCES: &str = "env2, env3, lfo1 … lfo4, velocity, key, wheel, random, macro1 … macro4 (or a macro's name)";
-const TARGETS: &str = "osc1.position, osc1.warp, osc1.level, osc1.pitch, osc1.pan, osc1.detune, osc1.fm, osc1.ring, osc1.mix (a blend: 0 all a, 1 all b) (and osc2.… to osc4.…), pitch, filter.cutoff, filter.resonance, sub.level, noise.level, level; \
+const TARGETS: &str = "osc1.position, osc1.warp, osc1.level, osc1.pitch, osc1.pan, osc1.detune, osc1.fm, osc1.ring, osc1.join, osc1.mix (a blend: 0 all a, 1 all b) (and osc2.… to osc4.…), pitch, filter.cutoff, filter.resonance, sub.level, noise.level, level; \
     an effect's parameter: effects1.mix (this layer's first effect), common1.…, aux1.… (from a macro, an LFO or the wheel)";
 
 /// 一张波表怎么来：库里的一张（`"yinse:wavetable/<作者>/<名字>"`）、一个 wav（`{ "wav": … }`），或者一份文字的描述
@@ -1007,7 +1085,7 @@ impl Source {
     }
 }
 
-/// 调制加出来的量放在哪一格：每个振荡器的九样各占 [`MAX_OSC`] 格，总的几样在后面。
+/// 调制加出来的量放在哪一格：每个振荡器的十样各占 [`MAX_OSC`] 格，总的几样在后面。
 const A_POS: usize = 0;
 const A_WARP: usize = MAX_OSC;
 const A_LEVEL: usize = 2 * MAX_OSC;
@@ -1017,7 +1095,8 @@ const A_DETUNE: usize = 5 * MAX_OSC;
 const A_FM: usize = 6 * MAX_OSC;
 const A_RING: usize = 7 * MAX_OSC;
 const A_MIX: usize = 8 * MAX_OSC;
-const A_ALL: usize = 9 * MAX_OSC;
+const A_JOIN: usize = 9 * MAX_OSC;
+const A_ALL: usize = 10 * MAX_OSC;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Target {
@@ -1030,6 +1109,7 @@ enum Target {
     Fm(usize),
     Ring(usize),
     Mix(usize),
+    Join(usize),
     Pitch,
     Cutoff,
     Resonance,
@@ -1052,6 +1132,7 @@ impl Target {
                 (Some(i), _, "fm") => Self::Fm(i),
                 (Some(i), _, "ring") => Self::Ring(i),
                 (Some(i), _, "mix") => Self::Mix(i),
+                (Some(i), _, "join") => Self::Join(i),
                 (None, "filter", "cutoff") => Self::Cutoff,
                 (None, "filter", "resonance") => Self::Resonance,
                 (None, "sub", "level") => Self::SubLevel,
@@ -1316,6 +1397,11 @@ struct OscState {
     /// 放混合的时候：现在的周期、噪声，和弹的音（Hz）。
     blend: Option<Box<BlendState>>,
     hz: f64,
+    /// 合并走到多深；上一个样本的自己（左、右、单声道）和另一个；去直流的滤波器。
+    join: f64,
+    join_a: [f64; 3],
+    join_b: f64,
+    join_dc: [(f64, f64); 3],
 }
 
 /// 接起来的几段（[`Splice`]）之间的淡入淡出：一个声部一份，等功率。
@@ -1555,6 +1641,10 @@ impl YinseSynth {
                 grng: 0x9e37_79b9,
                 blend: o.blend.as_ref().filter(|b| b.play).map(|_| Box::default()),
                 hz: 440.0,
+                join: 0.0,
+                join_a: [0.0; 3],
+                join_b: 0.0,
+                join_dc: [(0.0, 0.0); 3],
             })
             .collect();
         Voice {
@@ -1664,6 +1754,7 @@ impl YinseSynth {
                 Target::Fm(i) => A_FM + i,
                 Target::Ring(i) => A_RING + i,
                 Target::Mix(i) => A_MIX + i,
+                Target::Join(i) => A_JOIN + i,
                 Target::Pitch => A_ALL,
                 Target::Cutoff => A_ALL + 1,
                 Target::Resonance => A_ALL + 2,
@@ -1730,6 +1821,7 @@ impl YinseSynth {
             let room = if o.ring > 0.0 || o.am > 0.0 || add[A_RING + i] > 0.0 { 1.0 / (1.0 - 4.0 * top * ratio).max(0.2) } else { 1.0 };
             st.level_idx = table.level_for(2.0 * top * faster * synced * room * (1.0 + TAU * fm * ratio));
             st.ring = (o.ring + add[A_RING + i]).clamp(0.0, 1.0);
+            st.join = (o.join.amount + add[A_JOIN + i]).clamp(0.0, 1.0);
             st.level = (o.level + add[A_LEVEL + i]).max(0.0);
             let pan = (o.pan + add[A_PAN + i]).clamp(-1.0, 1.0);
             st.pan = (((1.0 - pan) * PI / 4.0).sin() * std::f64::consts::SQRT_2, ((1.0 + pan) * PI / 4.0).sin() * std::f64::consts::SQRT_2);
@@ -1770,6 +1862,10 @@ impl YinseSynth {
         };
         let pink = p.noise.color == "pink";
         let modes = self.warp_mode.clone();
+        let mut joins = [0usize; MAX_OSC];
+        for (j, o) in joins.iter_mut().zip(&p.osc) {
+            *j = JOINS.iter().position(|m| *m == o.join.mode).unwrap_or(0);
+        }
         let swapped = self.params.tables;
         // 过采样以后每秒多少个样本（粒子的长短、在录音里走多快要用）
         let rate2 = self.sr * 2.0;
@@ -1814,7 +1910,11 @@ impl YinseSynth {
                         st.phase[u] = next.fract();
                     }
                     let rest = state.rest(b, parts, st.hz, rate2);
-                    v.last[i] = mono / (o.unison.voices as f64).sqrt();
+                    let mut mono = mono / (o.unison.voices as f64).sqrt();
+                    if joins[i] > 1 {
+                        [sl, sr, mono] = joined(st, joins[i], [sl, sr, mono], other);
+                    }
+                    v.last[i] = mono;
                     let am = if o.am > 0.0 { 1.0 - o.am + o.am * (0.5 + 0.5 * other) } else { 1.0 } * (1.0 - st.ring + st.ring * other * 1.6);
                     l += (sl + rest[0]) * st.level * st.pan.0 * am;
                     r += (sr + rest[1]) * st.level * st.pan.1 * am;
@@ -1935,7 +2035,11 @@ impl YinseSynth {
                         sr += s[1] * st.gain[u].1;
                         mono += (s[0] + s[1]) * 0.5;
                     }
-                    v.last[i] = mono / (o.unison.voices as f64).sqrt();
+                    let mut mono = mono / (o.unison.voices as f64).sqrt();
+                    if joins[i] > 1 {
+                        [sl, sr, mono] = joined(st, joins[i], [sl, sr, mono], other);
+                    }
+                    v.last[i] = mono;
                     let am = if o.am > 0.0 { 1.0 - o.am + o.am * (0.5 + 0.5 * other) } else { 1.0 } * (1.0 - st.ring + st.ring * other * 1.6);
                     l += sl * st.level * st.pan.0 * am;
                     r += sr * st.level * st.pan.1 * am;
@@ -1944,7 +2048,10 @@ impl YinseSynth {
                 for u in 0..o.unison.voices {
                     let ph = st.phase[u];
                     let (q, gain) = warp_phase(modes[i], st.warp, ph);
-                    let s = table.read(st.level_idx, st.position, q + pm) * gain;
+                    let mut s = table.read(st.level_idx, st.position, q + pm) * gain;
+                    if joins[i] == 1 && st.join > 0.0 {
+                        s -= table.read(st.level_idx, st.position, q + pm + 0.5 * st.join) * gain * (8.0 * st.join).min(1.0);
+                    }
                     sl += s * st.gain[u].0;
                     sr += s * st.gain[u].1;
                     mono += s;
@@ -1954,7 +2061,11 @@ impl YinseSynth {
                     }
                     st.phase[u] = next.fract();
                 }
-                v.last[i] = mono / (o.unison.voices as f64).sqrt();
+                let mut mono = mono / (o.unison.voices as f64).sqrt();
+                if joins[i] > 1 {
+                    [sl, sr, mono] = joined(st, joins[i], [sl, sr, mono], other);
+                }
+                v.last[i] = mono;
                 let am = if o.am > 0.0 { 1.0 - o.am + o.am * (0.5 + 0.5 * other) } else { 1.0 } * (1.0 - st.ring + st.ring * other * 1.6);
                 l += sl * st.level * st.pan.0 * am;
                 r += sr * st.level * st.pan.1 * am;
@@ -3681,6 +3792,60 @@ mod tests {
         });
         assert!(patch("hiss", "", "").err().unwrap_or_default().contains("no steady pitch"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 合并：深度 0 和没写一样；往上走长出原来没有的泛音，音高不变、没有直流、混叠听不见；深度能被调制。
+    #[test]
+    fn oscillators_join_into_new_waves() {
+        let sound = |join: &str, key: u8, rest: &str| {
+            let text = format!(
+                r#"{{ "format": "muser-yinse-synth", "name": "j", "tables": {{ "a": "saw", "b": "sine" }},
+                     "osc": [ {{ "table": "a", "level": 0.8, "random_phase": 0{join} }}, {{ "table": "b", "level": 0, "random_phase": 0 }} ],
+                     "env": {{ "amp": {{ "attack": 0.002, "decay": 0.1, "sustain": 1, "release": 0.05 }} }}{rest} }}"#
+            );
+            perform(parse(&text, Path::new("/tmp/j.yinse.json")).unwrap(), &[(0, key, true)], 100)
+        };
+        // 每个泛音多大（基音是第 0 个）；和不在泛音上的能量占多少
+        let bins = |y: &[f32], key: u8| -> (Vec<f64>, f64) {
+            let part = &y[14_400..14_400 + 32_768];
+            let (mut re, mut im): (Vec<f64>, Vec<f64>) =
+                (part.iter().enumerate().map(|(i, v)| f64::from(*v) * (0.5 - 0.5 * (TAU * i as f64 / 32_768.0).cos())).collect(), vec![0.0; 32_768]);
+            crate::yssinger::fft(&mut re, &mut im, false);
+            let f0 = 440.0 * 2f64.powf((f64::from(key) - 69.0) / 12.0) * 32_768.0 / 48_000.0;
+            let (mut h, mut off, mut all) = (vec![0.0; 12], 0.0, 0.0);
+            for k in 8..13_000 {
+                let e = re[k] * re[k] + im[k] * im[k];
+                let n = (k as f64 / f0).round();
+                all += e;
+                if (k as f64 - n * f0).abs() > 4.0 || n < 1.0 {
+                    off += e;
+                } else if n <= 12.0 {
+                    h[n as usize - 1] += e;
+                }
+            }
+            (h.iter().map(|e| (e / all).sqrt()).collect(), off / all)
+        };
+        let plain = sound("", 57, "");
+        for mode in &JOINS[1..] {
+            let with = |m: f64, key: u8| sound(&format!(r#", "join": {{ "mode": "{mode}", "amount": {m} }}"#), key, "");
+            assert!(with(0.0, 57).iter().zip(&plain).all(|(a, b)| (a - b).abs() < 2e-3), "{mode} 0 is the plain oscillator");
+            for m in [0.3, 0.7] {
+                let y = with(m, 57);
+                let ((h, off), (h0, _)) = (bins(&y, 57), bins(&plain, 57));
+                let new = h.iter().zip(&h0).map(|(a, b)| (a - b).abs()).sum::<f64>();
+                assert!(new > 0.15 && off < 1e-3, "{mode} {m}: colour changed {new}, off the harmonics {off}");
+                assert!(y.iter().all(|v| v.abs() < 1.0) && (y[14_400..].iter().sum::<f32>() / 33_600.0).abs() < 2e-3, "{mode} {m}");
+                let high = bins(&with(m, 84), 84).1;
+                assert!(high < 0.01, "{mode} {m} on a high key: aliasing {high}");
+            }
+        }
+        let moved = sound(r#", "join": { "mode": "fold" }"#, 57, r#", "mod": [ { "source": "velocity", "target": "osc1.join", "amount": 0.8 } ]"#);
+        assert!(bins(&moved, 57).0.iter().zip(&bins(&plain, 57).0).map(|(a, b)| (a - b).abs()).sum::<f64>() > 0.15);
+        let bad = parse(
+            r#"{ "format": "muser-yinse-synth", "name": "j", "tables": { "a": "saw" }, "osc": [ { "table": "a", "join": { "mode": "glue" } } ] }"#,
+            Path::new("/tmp/j.yinse.json"),
+        );
+        assert!(bad.err().unwrap_or_default().contains("osc[0].join"));
     }
 
     /// 环形调制和振荡器同步：出来的是另一种声音，而且同步以后音高跟着另一个振荡器。
