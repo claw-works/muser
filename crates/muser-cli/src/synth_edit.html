@@ -41,7 +41,7 @@
   #report { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); color: var(--dim); margin: 6px 0 0; }
   #msg { margin-left: auto; color: var(--warn); font-size: 12px; overflow-wrap: anywhere; } #msg.err { color: var(--err); } #msg.ok { color: var(--ok); }
   table.mod { width: 100%; border-collapse: collapse; } table.mod td { padding: 2px 3px; } table.mod select { width: 100%; }
-  .ro .card.edit { pointer-events: none; }
+  .ro .card.edit, .ro .unit.edit { pointer-events: none; }
   .note { padding: 9px 14px; border-radius: 8px; color: var(--dim); border: 1px solid var(--line); background: var(--panel-2); margin-bottom: 12px; }
   /* 机架 */
   .rack { border-radius: var(--radius); padding: 10px 26px; margin-bottom: 14px; background: linear-gradient(90deg, #05060a 0, #05060a 18px, transparent 18px, transparent calc(100% - 18px), #05060a calc(100% - 18px)), var(--panel-2); border: 1px solid var(--line); position: relative; }
@@ -132,6 +132,17 @@ const I18N = {
     lfo: "LFO", add: "+ 加一个", remove: "去掉", shape: "形状", drawn: "自己画的", draw: "自己画", rate: "速度 Hz", beats: "几拍", inBeats: "按拍子（跟着速度）", retrigger: "每个音从头来", once: "只走一遍", bipolar: "上下都摆", delay: "等 秒", rise: "渐入 秒", lfoHint: "点一下加一个点，拖动，双击去掉",
     mod: "调制", source: "谁", target: "管什么", macros: "宏", macroName: "名字", unsaved: "有没保存的改动。不要了吗？", dirty: "改过" },
 };
+// 混合（两段录音混成一个声音）和接起来（几层一层接一层）
+Object.assign(I18N.en, { srcBlend: "Blend of two", blendHint: "Two recordings are taken apart into harmonics, pitch, loudness and noise, mixed, and made into one new sound - one instrument, not two playing together. Give each side one held (or plucked) note.",
+  bEmpty: "choose a recording or an instrument", bFile: "Sound file…", bLib: "From an instrument…", bCat: "group", bInst: "instrument", bNote: "key", bRecord: "Record this note", bRecording: "recording the note…", bWorking: "taking it apart…", bDies: "dies away by itself", bHolds: "steady",
+  bMix: "How much B", bHow: ["Fixed", "Over time", "By velocity", "By key"], bFrom: "at the start", bTo: "in the end", bSoft: "played softly", bLoud: "played hard", bTime: "seconds to get there", bAtC: "at middle C", bPerOct: "each octave up adds", bOther: "also moved by", mixK: "mix",
+  bKeep: "Harmonics", bBoth: "what both have (one new instrument)", bEither: "what either has (when one is nearly a sine)", bPitch: "Pitch curve from", bLevel: "Loudness from", bByMix: "both, as mixed", bMore: "Details", bRoot: "recorded key", bAuto: "measured", bHold: "while the key is held", bHoldAuto: "decide by itself", bHoldOn: "keep sounding", bHoldOff: "play to the end", bHoldA: "stays from", bHoldB: "stays to", bFormant: "keep the vowel (voices)", bAttack: "real attack s", bCycles: "detail", bSmooth: "smooth", bGrowl: "keep the growl",
+  spOff: "All layers sound together.", spOn: "Play them one after another", spTitle: "One after another", spHint: "Drag a border to change how long a step lasts; the sloped part is the cross-fade.", spTogether: "All together again", spStep: "+ step", spLoop: "go round", spFade: "fade", spEnd: "until the key is up", spLen: "lasts", spSec: "s", spBeats: "beats", spUnder: "underneath all the time" });
+Object.assign(I18N.zh, { srcBlend: "两个混成一个", blendHint: "把两段录音拆成泛音、音高、音量和噪声，按比例混，再生成一个新的声音——是一件乐器，不是两件一起响。每边给一个长音（或者拨、敲的一下）。",
+  bEmpty: "选一段录音，或者一件乐器", bFile: "声音文件…", bLib: "从乐器里取…", bCat: "哪一类", bInst: "乐器", bNote: "哪个键", bRecord: "录下这个音", bRecording: "正在录…", bWorking: "正在拆…", bDies: "自己会落下去", bHolds: "平稳",
+  bMix: "B 占多少", bHow: ["固定", "随时间", "随力度", "随音高"], bFrom: "开头", bTo: "最后", bSoft: "轻轻弹", bLoud: "用力弹", bTime: "几秒走到", bAtC: "在中央 C", bPerOct: "每高一个八度加", bOther: "还有这些在动它", mixK: "混合",
+  bKeep: "泛音怎么混", bBoth: "两边都有的才留（最像一件新乐器）", bEither: "哪边有就有（一边几乎是正弦时用）", bPitch: "音高曲线照谁", bLevel: "音量曲线照谁", bByMix: "两边按比例", bMore: "细节", bRoot: "录的是哪个键", bAuto: "自己量", bHold: "键按着的时候", bHoldAuto: "自己看着办", bHoldOn: "一直响", bHoldOff: "放到头", bHoldA: "停留 从", bHoldB: "停留 到", bFormant: "口型不变（人声）", bAttack: "真的起音 秒", bCycles: "细节", bSmooth: "平稳", bGrowl: "留住低吼、沙哑",
+  spOff: "几层一起响。", spOn: "改成一层接一层", spTitle: "一层接一层", spHint: "拖边界改每段多长；斜的那一截是交叉过渡。", spTogether: "改回一起响", spStep: "+ 加一段", spLoop: "循环", spFade: "过渡", spEnd: "响到松手", spLen: "多长", spSec: "秒", spBeats: "拍", spUnder: "一直垫在下面" });
 let lang = "en";
 try { lang = localStorage.getItem("muser-synth-language") || ((navigator.language || "").startsWith("zh") ? "zh" : "en"); } catch (_) {}
 if (window.parent !== window) {
@@ -143,7 +154,7 @@ const color = (name, a) => (window.muserColor ? window.muserColor(name, a) : get
 const MAX_OSC = 4, OSC_T = ["position", "warp", "level", "pitch", "pan", "detune", "fm", "ring"];
 // 调制能去的地方：有几个振荡器就列几个的
 const TARGETS_ALL = ["pitch", "filter.cutoff", "filter.resonance", "sub.level", "noise.level", "level"];
-const targetsNow = () => [...(P ? P.osc : [0]).flatMap((_, n) => OSC_T.map((k) => `osc${n + 1}.${k}`)), ...TARGETS_ALL];
+const targetsNow = () => [...(P ? P.osc : [{}]).flatMap((o, n) => [...OSC_T, ...(o.blend ? ["mix"] : [])].map((k) => `osc${n + 1}.${k}`)), ...TARGETS_ALL];
 // 调频、调幅、环形调制、同步里的"另一个"是第几个（1 起）：写了 by 就是它；不写是下一个（最后一个的是第一个）
 const otherOf = (i) => { const o = P.osc[i], n = P.osc.length; return o.by ? o.by : n > 1 ? ((i + 1) % n) + 1 : 1; };
 // 去掉第 i 个振荡器（0 起）：它上面的调制去掉，后面几个的号往前挪，指着它的"另一个"回到不写
@@ -152,7 +163,7 @@ function dropOsc(i) {
   P.mod = P.mod.filter((m) => !m.target.startsWith(`osc${i + 1}.`)).map((m) => { const k = /^osc(\d)\.(.*)$/.exec(m.target); return k && Number(k[1]) > i + 1 ? { ...m, target: `osc${Number(k[1]) - 1}.${k[2]}` } : m; });
   P.osc.forEach((o) => { if (o.by === i + 1) delete o.by; else if (o.by > i + 1) o.by -= 1; if (o.by > P.osc.length) delete o.by; });
   if (P.osc.length === 1) { Object.assign(P.osc[0], { am: 0, ring: 0, sync: false }); if (!P.osc[0].by) P.osc[0].fm = 0; }
-  if (cur.zoom) cur.zoom = {};
+  cur.zoom = {}; cur.blending = {};
   drawer = null; touched(); paintEditor();
 }
 const SHAPES = ["sine", "triangle", "saw_up", "saw_down", "square"];
@@ -172,7 +183,7 @@ let LA = 0;
 const stacked = () => !!(cur && cur.stack && (cur.stack.length > 1 || (cur.common || []).length || (cur.aux || []).length));
 // 去掉了第 n 层：接起来的几段（splice）里用它的那几段也去掉，后面的层号往前挪（和 synth_edit.rs 的 splice_without 一个规矩）
 function spliceWithout(n) { if (!cur.splice) return; const steps = cur.splice.steps.filter((s) => s.layer !== n + 1).map((s) => ({ ...s, layer: s.layer > n + 1 ? s.layer - 1 : s.layer })); cur.splice = steps.length < 2 ? null : { ...cur.splice, steps }; }
-function setLayer(n) { LA = Math.min(Math.max(0, n), cur.stack.length - 1); const l = cur.stack[LA]; P = l.patch; if (!P.effects) P.effects = []; if (!P.play) P.play = {}; cur.shapes = l.shapes; cur.zoom = {}; cur.prevTable = {}; cur.lastMine = {}; lfoTab = 0; envTab = "amp"; drawer = null; pick1 = null; selCable = -1; }
+function setLayer(n) { LA = Math.min(Math.max(0, n), cur.stack.length - 1); const l = cur.stack[LA]; P = l.patch; if (!P.effects) P.effects = []; if (!P.play) P.play = {}; cur.shapes = l.shapes; cur.zoom = {}; cur.blending = {}; cur.prevTable = {}; cur.lastMine = {}; lfoTab = 0; envTab = "amp"; drawer = null; pick1 = null; selCable = -1; }
 const stackBody = () => ({ stack: cur.stack.map((l) => ({ patch: clean(l.patch), base: l.base || null, gain_db: l.gain_db, transpose: l.transpose, keys: l.keys, velocities: l.velocities, send: l.send || 0, send_pre: !!l.send_pre })), effects: cur.common || [], aux: cur.aux || [], splice: cur.splice || null, range: cur.range || null, level_db: cur.level_db || 0, kind: cur.kind || "", arp: cur.arp || cur.stack[0].patch.arp || null });
 const withSound = (b) => { if (ro()) b.spec = cur.spec; else if (isDrum()) b.drum = D; else if (isRack()) b.rack = R; else if (stacked()) Object.assign(b, stackBody()); else b.patch = clean(); return b; };
 function touched(redraw = true) { if (ro()) return; dirty = true; paintHead(); if (redraw) { drawAll(); rots.forEach((f) => f()); } bankSoon(); }
@@ -284,7 +295,7 @@ async function loadTableWav(i) {
 }
 // 这个振荡器现在是哪一种：builtin（内置波表）/ harm（我的声音拆成谐波的波表）/ audio（我的声音照音频放）
 const harmKey = (i) => "h" + (i + 1);
-function srcMode(i) { const o = P.osc[i], sm = o.sample; if (!sm || !sm.wav) return "builtin"; if (sm.play !== false) return "audio"; return o.table === harmKey(i) ? "harm" : "builtin"; }
+function srcMode(i) { const o = P.osc[i], sm = o.sample; if (blendOn(i)) return "blend"; if (!sm || !sm.wav) return "builtin"; if (sm.play !== false) return "audio"; return o.table === harmKey(i) ? "harm" : "builtin"; }
 async function loadSample(i) {
   const v = await uploadWav(); if (!v) return false;
   const o = P.osc[i]; o.sample = { root: 60, loop: false, ...(o.sample || {}), start: 0, end: 1, loop_start: 0, loop_end: 1, wav: v.path, play: true }; (cur.zoom = cur.zoom || {})[i] = false;
@@ -292,7 +303,14 @@ async function loadSample(i) {
 }
 // 换声源 / 换合成的办法。文件载入过就一直记着（sample.wav），来回换不用再载入
 async function setSource(i, mode) {
-  const o = P.osc[i], now = srcMode(i); if (mode === now) return;
+  const o = P.osc[i]; if (mode === srcMode(i)) return;
+  if (mode === "blend") { o.blend = o.blend || newBlend(); o.blend.play = blendReady(o.blend); cur.blending[i] = true; touched(); paintEditor(); return; }
+  if (blendOn(i)) {
+    // 离开混合：两段录音还记着，回来不用再选；一段都没选过就不留
+    cur.blending[i] = false; if (o.blend.a.wav || o.blend.b.wav) o.blend.play = false; else delete o.blend;
+    if (srcMode(i) === mode || (mode === "mine" && srcMode(i) !== "builtin")) { touched(); await reshape(i); return; }
+  }
+  const now = srcMode(i);
   cur.prevTable = cur.prevTable || {}; cur.lastMine = cur.lastMine || {};
   if (now === "builtin") cur.prevTable[i] = o.table; else cur.lastMine[i] = now;
   if (mode === "mine") { if (!o.sample || !o.sample.wav) { await loadSample(i); return; } mode = cur.lastMine[i] === "harm" && P.tables[harmKey(i)] ? "harm" : "audio"; }
@@ -309,8 +327,8 @@ async function waveOf(path, a, b) {
 }
 const NOTE = (k) => ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][((k % 12) + 12) % 12] + (Math.floor(k / 12) - 1);
 // 录音的波形，两层：整段（两条线框出要用的那一段）；放大到那一段（两条线是绕的范围）。zoomable = false：只有整段那一层
-function recWave(i, zoomable) {
-  const sm = P.osc[i].sample; cur.zoom = cur.zoom || {}; if (sm.end === undefined) sm.end = 1;
+function recWave(i, zoomable, sm = P.osc[i].sample, up = paintDrawer) {
+  cur.zoom = cur.zoom || {}; if (sm.end === undefined) sm.end = 1;
   const zoom = zoomable && !!cur.zoom[i], key = zoom ? waveKey(sm.wav, sm.start, sm.end) : sm.wav, w = (cur.waves || {})[key], whole = (cur.waves || {})[sm.wav];
   if (w === undefined) zoom ? waveOf(sm.wav, sm.start, sm.end) : waveOf(sm.wav);
   // 这一层里拖的两样
@@ -327,13 +345,13 @@ function recWave(i, zoomable) {
     const which = Math.abs(at(px) - sm[ka]) <= Math.abs(at(px) - sm[kb]) ? ka : kb;
     const set = (p) => { const v = Math.round(at(p) * 1000) / 1000; sm[which] = which === ka ? Math.min(v, sm[kb] - 0.002) : Math.max(v, sm[ka] + 0.002); };
     set(px); return (x2) => set(x2);
-  }, up: paintDrawer });
+  }, up });
   const secs = whole && whole.seconds ? `${(sm.start * whole.seconds).toFixed(2)} – ${(sm.end * whole.seconds).toFixed(2)} s` : "";
   return [cv, el("div", { class: "row" }, el("span", { class: "muted small", style: "flex:1" }, `${t(zoom ? (sm.loop ? "segLoop" : "segZoom") : "segWhole")} ${secs}`),
     zoomable ? el("button", { class: zoom ? "small" : "small primary", onclick: () => { cur.zoom[i] = !zoom; paintDrawer(); } }, t(zoom ? "reselect" : "useSeg")) : null)];
 }
 function sampleCard(i) {
-  const o = P.osc[i], sm = o.sample, other = otherOf(i);
+  const o = P.osc[i], sm = o.sample;
   return [...recWave(i, true), el("div", { class: "muted small" }, t("sampleHint")),
     knob(sm, "root", `${t("rootKey")} (${NOTE(Math.round(sm.root ?? 60))})`, 0, 127, 1, { int: true, after: paintDrawer }),
     el("div", { class: "row" }, el("button", { class: "small", onclick: () => { Object.assign(sm, { mode: "grain", loop: true, loop_start: 0.1, loop_end: 0.9, speed: 0.25, spray: 0.3, grain_ms: 120 }); Object.assign(P.env.amp, { attack: 0.15, decay: 0.3, sustain: 1, release: 0.6 }); touched(); paintEditor(); } }, t("toPad")),
@@ -343,9 +361,98 @@ function sampleCard(i) {
     sm.loop && (sm.mode || "play") === "play" ? kn(sm, "loop_fade", t("loopFade"), 0, 0.5, 0.005, 0.05) : null,
     sm.loop && sm.wav ? el("div", { class: "row" }, el("button", { class: "small", onclick: async () => { try { const d = sm.end - sm.start, e = (await api("/api/loop-find", { path: sm.wav, start: sm.start + sm.loop_start * d, end: sm.start + sm.loop_end * d })).end; sm.loop_end = Math.round(Math.min(1, Math.max(sm.loop_start + 0.002, (e - sm.start) / d)) * 100000) / 100000; touched(); paintEditor(); } catch (e) { say(e.message, "err"); } } }, t("findLoop"))) : null,
     sm.mode === "grain" ? kn(sm, "grain_ms", t("grainMs"), 5, 500, 1, 90) : null, sm.mode === "grain" ? kn(sm, "speed", t("gSpeed"), -2, 2, 0.01, 1) : null, sm.mode === "grain" ? kn(sm, "spray", t("gSpray"), 0, 1, 0.01, 0.2) : null,
-    knob(o, "level", t("level"), 0, 1, 0.01), knob(o, "octave", t("octave"), -3, 3, 1), knob(o, "semi", t("semi"), -12, 24, 1), knob(o, "fine", t("fine"), -50, 50, 1), knob(o, "pan", t("pan"), -1, 1, 0.01),
+    ...recKnobs(i)];
+}
+// 放录音、放混合的振荡器共有的几样
+function recKnobs(i) {
+  const o = P.osc[i], other = otherOf(i);
+  return [knob(o, "level", t("level"), 0, 1, 0.01), knob(o, "octave", t("octave"), -3, 3, 1), knob(o, "semi", t("semi"), -12, 24, 1), knob(o, "fine", t("fine"), -50, 50, 1), knob(o, "pan", t("pan"), -1, 1, 0.01),
     knob(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), knob(o.unison, "detune", t("detune"), 0, 1, 0.005), knob(o.unison, "blend", t("blend"), 0, 1, 0.01), knob(o.unison, "spread", t("spread"), 0, 1, 0.01),
     P.osc.length > 1 ? knob(o, "am", `${t("am")} (${other})`, 0, 1, 0.01) : null, P.osc.length > 1 ? knob(o, "ring", `${t("ring")} (${other})`, 0, 1, 0.01) : null];
+}
+
+// —— 混合：两段录音混成一个声音 ——
+const newSide = () => ({ wav: "", start: 0, end: 1, hold_start: 0.3, hold_end: 0.8, formant: false, cycles: 4, attack: 0 });
+const newBlend = () => ({ a: newSide(), b: newSide(), mix: 0.5, keep: "both", pitch: "mix", level: "mix", play: false });
+const blendReady = (b) => !!(b.a.wav && b.b.wav);
+const blendOn = (i) => { const b = P.osc[i].blend; return !!b && ((cur.blending || {})[i] || b.play !== false); };
+const wavName = (w) => (w || "").split("/").pop();
+// 一边量到的样子（音高、会不会自己落下去）：换了录音、换了范围再问一次
+const sideKey = (s) => JSON.stringify([s.wav, s.root, s.start, s.end, s.cycles]);
+function sideInfo(s) {
+  cur.sides = cur.sides || {}; const k = sideKey(s); if (cur.sides[k]) return cur.sides[k];
+  cur.sides[k] = { wait: true };
+  api("/api/blend-side", s).then((v) => { cur.sides[k] = v; }, (e) => { cur.sides[k] = { error: e.message }; }).then(() => paintDrawer());
+  return cur.sides[k];
+}
+function setSide(i, side, wav, more = {}) {
+  const b = P.osc[i].blend, s = Object.assign(newSide(), more, { wav: wav.path }); cur.waves = cur.waves || {}; cur.waves[wav.path] = wav;
+  if (cur.sides) cur.sides = Object.fromEntries(Object.entries(cur.sides).filter(([k]) => JSON.parse(k)[0] !== wav.path));
+  b[side] = s; b.play = blendReady(b); cur.taking = null; touched(); paintEditor();
+}
+let CATS = null; const PAGES = {};
+// 从一件乐器里取一个音：选哪一类、哪一件、哪个键，录成一段
+function takeFrom(i, side) {
+  const T = cur.taking;
+  if (!CATS) { api("/api/cats").then((v) => { CATS = v.cats.filter((c) => !["drum", "kit", "slice"].includes(c)); paintDrawer(); }, (e) => say(e.message, "err")); return null; }
+  const page = PAGES[T.cat];
+  if (!page) { PAGES[T.cat] = []; api(`/api/browse?cat=${encodeURIComponent(T.cat)}&limit=200`).then((v) => { PAGES[T.cat] = v.items; paintDrawer(); }, (e) => say(e.message, "err")); }
+  const items = (page || []).filter((x) => x.spec !== cur.spec); if (!items.some((x) => x.spec === T.from)) T.from = items.length ? items[0].spec : "";
+  const choose = (key, label, list) => { const s = el("select", { "aria-label": label, style: "flex:1;min-width:0" }, list.map(([v, n]) => el("option", { value: v, selected: v === T[key] }, n))); s.onchange = () => { T[key] = s.value; paintDrawer(); }; return el("div", { class: "k2" }, el("label", {}, label), s); };
+  const go = el("button", { class: "small primary", disabled: !T.from || T.busy, onclick: async () => {
+    T.busy = true; say(t("bRecording")); paintDrawer();
+    try { const v = await api("/api/bounce", { spec: cur.spec, from: T.from, note: T.note }); say(""); setSide(i, side, v, { root: T.note }); } catch (e) { T.busy = false; say(e.message, "err"); paintDrawer(); }
+  } }, t("bRecord"));
+  const note = el("input", { type: "range", min: 24, max: 96, step: 1, value: T.note, "aria-label": t("bNote") }), shown = el("span", {}, NOTE(T.note)); note.oninput = () => { T.note = Number(note.value); shown.textContent = NOTE(T.note); };
+  return el("div", { class: "sub" }, choose("cat", t("bCat"), CATS.map((c) => [c, c])), choose("from", t("bInst"), items.map((x) => [x.spec, (lang === "zh" && x.zh ? x.zh + " · " : "") + x.name])),
+    el("div", { class: "k" }, el("label", {}, t("bNote")), note, shown), el("div", { class: "row" }, go));
+}
+function sideCard(i, side) {
+  const b = P.osc[i].blend, s = b[side], ed = !ro(), T = cur.taking, taking = T && T.osc === i && T.side === side, q = s.wav ? sideInfo(s) : null;
+  const off = q && q.note ? Math.round((q.note - Math.round(q.note)) * 100) : 0;
+  const info = !q ? t("bEmpty") : q.wait ? t("bWorking") : q.error ? "" : `${NOTE(Math.round(q.note))}${off ? ` ${off > 0 ? "+" : "−"}${Math.abs(off)}` : ""} · ${q.seconds.toFixed(1)} s · ${t(q.decays ? "bDies" : "bHolds")}`;
+  const holds = s.hold == null ? !(q && q.decays) : s.hold;
+  const hold = el("select", { "aria-label": t("bHold") }, [["", "bHoldAuto"], ["1", "bHoldOn"], ["0", "bHoldOff"]].map(([v, n]) => el("option", { value: v, selected: v === (s.hold == null ? "" : s.hold ? "1" : "0") }, t(n))));
+  hold.onchange = () => { if (hold.value === "") delete s.hold; else s.hold = hold.value === "1"; touched(); paintDrawer(); };
+  const auto = el("input", { type: "checkbox", checked: s.root == null }); auto.onchange = () => { if (auto.checked) delete s.root; else s.root = Math.round(q && q.note ? q.note : 60); touched(); paintDrawer(); };
+  const fold = el("details", { open: !!(cur.sideOpen || {})[side] }, el("summary", { class: "muted small" }, t("bMore")),
+    s.root != null ? knob(s, "root", `${t("bRoot")} (${NOTE(Math.round(s.root))})`, 12, 108, 0.1, { after: paintDrawer }) : null, el("label", { class: "muted" }, auto, " ", `${t("bRoot")}: ${t("bAuto")}`),
+    el("div", { class: "k2" }, el("label", {}, t("bHold")), hold), holds ? knob(s, "hold_start", t("bHoldA"), 0, 0.98, 0.01, { after: () => { if (s.hold_end < s.hold_start + 0.02) { s.hold_end = Math.min(1, s.hold_start + 0.02); touched(); } paintDrawer(); } }) : null,
+    holds ? knob(s, "hold_end", t("bHoldB"), 0.02, 1, 0.01, { after: () => { if (s.hold_start > s.hold_end - 0.02) { s.hold_start = Math.max(0, s.hold_end - 0.02); touched(); } paintDrawer(); } }) : null,
+    knob(s, "attack", t("bAttack"), 0, 0.3, 0.005), pick(s, "cycles", t("bCycles"), [[4, t("bSmooth")], [2, t("bGrowl")], ...([2, 4].includes(s.cycles) ? [] : [[s.cycles, String(s.cycles)]])], { num: true, after: paintDrawer }), el("div", { class: "row" }, tick(s, "formant", t("bFormant"))));
+  fold.ontoggle = () => { (cur.sideOpen = cur.sideOpen || {})[side] = fold.open; };
+  return el("div", { class: "sub" }, el("div", { class: "row" }, el("b", {}, side.toUpperCase()), el("span", { style: "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap", title: s.wav }, wavName(s.wav)), el("span", { class: "muted small" }, info)),
+    q && q.error ? el("div", { class: "small", style: "color:var(--err)" }, q.error) : null,
+    ed ? el("div", { class: "row" }, el("button", { class: "small", onclick: async () => { const v = await uploadWav(); if (v) setSide(i, side, v); } }, t("bFile")),
+      el("button", { class: taking ? "small on" : "small", onclick: () => { cur.taking = taking ? null : { osc: i, side, cat: "mine", from: "", note: 57 }; paintDrawer(); } }, t("bLib"))) : null,
+    taking ? takeFrom(i, side) : null, s.wav ? recWave(i, false, s, paintDrawer) : null, s.wav ? fold : null);
+}
+// 比例怎么动：就是调制表里那几条 `… → oscN.mix`。这里认得的四种各一个按钮，别的（LFO、宏、调制轮）在调制里加
+const BLEND_BY = [[], ["env2", "env3"], ["velocity"], ["key"]];
+function mixCard(i) {
+  const b = P.osc[i].blend, target = `osc${i + 1}.mix`, all = P.mod.filter((m) => m.target === target), m = all.find((x) => BLEND_BY.some((l) => l.includes(x.source))), how = m ? BLEND_BY.findIndex((l) => l.includes(m.source)) : 0;
+  const set = (n) => {
+    if (n === how) return; P.mod = P.mod.filter((x) => x !== m);
+    if (n === 1) { const used = (k) => P.mod.some((x) => x.source === k), env = !used("env3") ? "env3" : "env2"; if (!used(env)) Object.assign(P.env[env], { attack: 1, sustain: 1 }); P.mod.push({ source: env, target, amount: 1 }); b.mix = 0; }
+    if (n === 2) { P.mod.push({ source: "velocity", target, amount: 1 }); b.mix = 0; }
+    if (n === 3) { P.mod.push({ source: "key", target, amount: 0.5 }); b.mix = 0.5; }
+    if (n === 0) b.mix = 0.5;
+    touched(); paintEditor();
+  };
+  // 两头各是多少；存的是起点和差多少
+  const ends = { get from() { return b.mix; }, set from(v) { const to = b.mix + m.amount; b.mix = v; m.amount = Math.round((to - v) * 1000) / 1000; }, get to() { return b.mix + m.amount; }, set to(v) { m.amount = Math.round((v - b.mix) * 1000) / 1000; } };
+  const rest = all.filter((x) => x !== m);
+  return el("div", {}, el("div", { class: "row" }, el("b", {}, t("bMix")), el("span", { class: "tabs" }, t("bHow").map((n, k) => el("button", { class: k === how ? "on" : "", onclick: () => set(k) }, n)))),
+    how === 0 ? knob(b, "mix", "A ↔ B", 0, 1, 0.01) : null,
+    how === 1 || how === 2 ? [knob(ends, "from", t(how === 1 ? "bFrom" : "bSoft"), 0, 1, 0.01), knob(ends, "to", t(how === 1 ? "bTo" : "bLoud"), 0, 1, 0.01)] : null,
+    how === 1 ? knob(P.env[m.source], "attack", `${t("bTime")} (${m.source})`, 0.01, 8, 0.01, { log: true }) : null,
+    how === 3 ? [knob(b, "mix", t("bAtC"), 0, 1, 0.01), knob(m, "amount", t("bPerOct"), -1, 1, 0.01)] : null,
+    rest.length ? el("div", { class: "muted small" }, `${t("bOther")}: ${rest.map((x) => `${x.source} × ${x.amount}`).join(", ")}`) : null);
+}
+function blendCard(i) {
+  const b = P.osc[i].blend, who = [["mix", t("bByMix")], ["a", "A"], ["b", "B"]];
+  return [el("div", { class: "muted small" }, t("blendHint")), sideCard(i, "a"), sideCard(i, "b"),
+    ...(blendReady(b) ? [mixCard(i), pick(b, "keep", t("bKeep"), [["both", t("bBoth")], ["either", t("bEither")]]), pick(b, "pitch", t("bPitch"), who), pick(b, "level", t("bLevel"), who), ...recKnobs(i)] : [])];
 }
 // 谐波重建的那一截：录音的波形和取的范围、重建的两个按钮
 function harmHead(i) {
@@ -462,19 +569,56 @@ function layerBar() {
       rot(l.velocities, 0, t("lVelLo"), 0, 1, 0, { colour: "var(--dim)" }), rot(l.velocities, 1, t("lVelHi"), 0, 1, 1, { colour: "var(--dim)" }),
       rot(l, "send", t("lSend"), 0, 1, 0, { colour: "var(--warn)" }))),
     ed ? el("div", { class: "row" }, el("button", { class: "small", onclick: () => { l.send_pre = !l.send_pre; touched(); paintEditor(); } }, t(l.send_pre ? "sendPre" : "sendPost"))) : null));
-  return el("div", {}, row, el("div", { class: "rack" }, strip));
+  return el("div", {}, row, el("div", { class: "rack" }, strip, spliceUnit()));
+}
+// 几层一层接一层（splice）：一条时间线，拖边界改长短；下面一段一行
+function spliceUnit() {
+  const st = cur.stack, ed = !ro(), S = cur.splice, done = () => { touched(); paintEditor(); };
+  const head = (...kids) => el("div", { class: "top" }, el("div", { class: "title" }, el("span", { class: "name" }, t("spTitle")), el("span", { class: "badge lfo" }, "SPLICE")), ...kids);
+  if (!S) return el("div", { class: "unit u", "data-id": "@splice" }, head(el("span", { class: "muted small", style: "flex:1" }, t("spOff")), ed ? el("button", { class: "small", onclick: () => {
+    cur.splice = { steps: st.map((_, n) => (n < st.length - 1 ? { layer: n + 1, seconds: 0.5, fade: 0.2 } : { layer: n + 1 })) }; done(); } }, t("spOn")) : null));
+  const steps = S.steps, beat = () => 60 / (Number($("tempo").value) || 120), round = (v) => Math.round(v * 1000) / 1000;
+  const unitOf = (s) => (s.beats != null ? "beats" : s.seconds != null ? "seconds" : ""), len = (s) => (s.beats != null ? s.beats * beat() : s.seconds), fadeOf = (s) => (s.fade || 0) * (s.beats != null ? beat() : 1);
+  // 最后没写长度的那一段（响到松手）：画成其余的三分之一那么宽
+  const spans = () => { const known = steps.reduce((a, s) => a + (len(s) || 0), 0); let at = 0; return steps.map((s) => { const d = len(s) || Math.max(0.3, known / 3), v = [at, at + d]; at += d; return v; }); };
+  const TINT = ["--accent", "--accent-2", "--warn", "--ok"];
+  let scale = 1;
+  const line = canvas(64, (g, W, H) => {
+    const sp = spans(), all = sp[sp.length - 1][1]; scale = (W - 16) / all; const x = (v) => 8 + v * scale;
+    steps.forEach((s, n) => { const [a, b] = sp[n], f = len(s) ? Math.min(fadeOf(s), (sp[n + 1] || [0, all])[1] - b) : 0, before = n ? Math.min(fadeOf(steps[n - 1]), b - a) : 0, tint = TINT[(s.layer - 1) % 4];
+      g.fillStyle = color(tint, 0.32); g.beginPath(); g.moveTo(x(a), H - 8); g.lineTo(x(a + before), 10); g.lineTo(x(b), 10); g.lineTo(x(b + Math.max(0, f)), H - 8); g.closePath(); g.fill(); g.strokeStyle = color(tint); g.lineWidth = 1.5; g.stroke();
+      g.fillStyle = color("--text"); g.font = "12px sans-serif"; if (x(b) - x(a) > 14) g.fillText("ABCD"[s.layer - 1] || "?", x((a + b) / 2) - 4, H / 2 + 5); });
+  }, { down: (px) => {
+    const sp = spans(); let n = -1, best = 12; steps.forEach((s, k) => { const d = Math.abs(8 + sp[k][1] * scale - px); if (len(s) && d < best) { best = d; n = k; } }); if (n < 0) return null;
+    // 拖的时候刻度不跟着变（松手才重新摆满）
+    const s = steps[n], u = unitOf(s), per = u === "beats" ? beat() : 1, k0 = scale, was = s[u];
+    return (x2) => { const v = Math.max(0.02, was + (x2 - px) / k0 / per); s[u] = u === "beats" ? Math.max(0.0625, Math.round(v * 16) / 16) : round(v); if (s.fade > s[u]) s.fade = s[u]; };
+  }, up: paintEditor });
+  const number = (s, key, label, min) => { const e = el("input", { type: "number", "aria-label": label, min, step: 0.05, value: s[key] ?? 0 }); e.onchange = () => { s[key] = Math.max(min, Number(e.value) || 0); if (s.fade > s[unitOf(s)]) s.fade = s[unitOf(s)]; done(); }; return e; };
+  const rows = steps.map((s, n) => { const last = n === steps.length - 1, u = unitOf(s);
+    const layer = el("select", { "aria-label": t("layer") }, st.map((_, k) => el("option", { value: k + 1, selected: s.layer === k + 1 }, "ABCD"[k]))); layer.onchange = () => { s.layer = Number(layer.value); done(); };
+    const kind = el("select", { "aria-label": t("spLen") }, [["seconds", t("spSec")], ["beats", t("spBeats")], ...(last && !S.loop ? [["", t("spEnd")]] : [])].map(([v, name]) => el("option", { value: v, selected: v === u }, name)));
+    kind.onchange = () => { const v = kind.value, d = len(s) || 0.5, f = fadeOf(s); delete s.seconds; delete s.beats; delete s.fade; if (v) { const per = v === "beats" ? beat() : 1; s[v] = Math.max(0.01, round(d / per)); if (f) s.fade = Math.min(s[v], round(f / per)); } done(); };
+    return el("div", { class: "row", style: "margin:3px 0" }, el("span", { class: "muted small" }, `${n + 1}`), layer, u ? number(s, u, t("spLen"), 0.01) : null, kind, u && (!last || S.loop) ? [el("span", { class: "muted small" }, t("spFade")), number(s, "fade", t("spFade"), 0)] : null,
+      ed && steps.length > 2 ? el("button", { class: "small", "aria-label": t("remove"), onclick: () => { steps.splice(n, 1); done(); } }, "✕") : null); });
+  const loop = el("input", { type: "checkbox", checked: !!S.loop }); loop.onchange = () => { const s = steps[steps.length - 1]; if (loop.checked) { S.loop = true; if (!unitOf(s)) s.seconds = 0.5; } else delete S.loop; done(); };
+  const under = st.map((_, k) => k).filter((k) => !steps.some((s) => s.layer === k + 1)).map((k) => "ABCD"[k]);
+  return el("div", { class: "unit u edit", "data-id": "@splice" }, head(el("span", { class: "muted small", style: "flex:1" }, t("spHint")), ed ? el("button", { class: "small", onclick: () => { cur.splice = null; done(); } }, t("spTogether")) : null),
+    line, rows, el("div", { class: "row" }, ed && steps.length < 64 ? el("button", { class: "small", onclick: () => { const s = steps[steps.length - 1]; if (!unitOf(s)) s.seconds = 0.5; steps.push({ layer: (s.layer % st.length) + 1, ...(S.loop ? { seconds: 0.5 } : {}) }); done(); } }, t("spStep")) : null,
+      el("label", { class: "muted" }, loop, " ", t("spLoop")), under.length ? el("span", { class: "muted small" }, `${under.join(" ")}: ${t("spUnder")}`) : null));
 }
 function sourceTabs(i) {
   const m = srcMode(i), sm = P.osc[i].sample, has = sm && sm.wav, w = has ? (cur.waves || {})[sm.wav] : null;
   const tab = (on, label, go) => el("button", { class: on ? "on" : "", onclick: go }, label);
-  return [el("div", { class: "row" }, el("span", { class: "tabs" }, tab(m === "builtin", t("srcBuiltin"), () => setSource(i, "builtin")), tab(m !== "builtin", t("srcMine"), () => setSource(i, "mine")))),
-    m !== "builtin" ? el("div", { class: "row" }, el("span", { class: "muted", style: "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap", title: sm.wav }, `${sm.wav.split("/").pop()}${w && w.seconds ? ` · ${w.seconds} s` : ""}`),
+  return [el("div", { class: "row" }, el("span", { class: "tabs" }, tab(m === "builtin", t("srcBuiltin"), () => setSource(i, "builtin")), tab(m === "audio" || m === "harm", t("srcMine"), () => setSource(i, "mine")), tab(m === "blend", t("srcBlend"), () => setSource(i, "blend")))),
+    m === "audio" || m === "harm" ? el("div", { class: "row" }, el("span", { class: "muted", style: "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap", title: sm.wav }, `${sm.wav.split("/").pop()}${w && w.seconds ? ` · ${w.seconds} s` : ""}`),
       el("button", { class: "small", onclick: () => loadSample(i) }, t("changeWav"))) : null,
-    m !== "builtin" ? el("div", { class: "row" }, el("span", { class: "tabs" }, tab(m === "harm", t("mHarm"), () => setSource(i, "harm")), tab(m === "audio", t("mAudio"), () => setSource(i, "audio")))) : null];
+    m === "audio" || m === "harm" ? el("div", { class: "row" }, el("span", { class: "tabs" }, tab(m === "harm", t("mHarm"), () => setSource(i, "harm")), tab(m === "audio", t("mAudio"), () => setSource(i, "audio")))) : null];
 }
 async function reshape(i, again) { const o = P.osc[i], v = P.tables[o.table]; if (v !== undefined && (again || !cur.shapes[o.table])) { try { cur.shapes[o.table] = (await api("/api/shape", { table: v })).shape; } catch (e) { say(e.message, "err"); } } paintEditor(); }
 function oscCard(i) {
   const m = srcMode(i);
+  if (m === "blend") return el("div", { class: "card edit" }, el("h2", {}, `${t("osc")} ${i + 1}`), sourceTabs(i), blendCard(i));
   if (m === "audio") return el("div", { class: "card edit" }, el("h2", {}, `${t("osc")} ${i + 1}`), sourceTabs(i), sampleCard(i));
   return oscTableCard(i, m === "harm");
 }
@@ -737,9 +881,9 @@ const setFold = (k) => (v) => { folds[k] = v; try { localStorage.setItem("muser-
 function synthRack() {
   const S = (k) => rot(...k), sm = { small: true };
   const osc = (i) => { const o = P.osc[i], v = P.tables[o.table];
-    return unit({ id: "osc" + i, badge: "instrument", badgeText: "OSC", name: el("span", { class: "name" }, `${t("sOsc")} ${i + 1}`), what: srcMode(i) === "audio" ? `${t("mAudio")} · ${o.sample.wav.split("/").pop()}` : srcMode(i) === "harm" ? `${t("mHarm")} · ${o.sample.wav.split("/").pop()}` : typeof v === "string" ? v.replace("yinse:wavetable/", "") : t("inFile"), folded: folds["osc" + i] ?? (i >= 1), setFold: setFold("osc" + i),
-      main: srcMode(i) === "audio" ? [rot(o, "level", t("level"), 0, 1, 0.8), rot(o.sample, "root", t("rootKey"), 0, 127, 60, { int: true })] : [rot(o, "position", t("position"), 0, 1, 0), rot(o, "level", t("level"), 0, 1, 0.8)],
-      more: srcMode(i) === "audio" ? [rot(o, "octave", t("octave"), -3, 3, 0, { int: true }), rot(o, "semi", t("semi"), -12, 24, 0, { int: true }), rot(o, "fine", t("fine"), -50, 50, 0), rot(o, "pan", t("pan"), -1, 1, 0), rot(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), rot(o.unison, "detune", t("detune"), 0, 1, 0.2), rot(o.unison, "spread", t("spread"), 0, 1, 0.6),
+    return unit({ id: "osc" + i, badge: "instrument", badgeText: "OSC", name: el("span", { class: "name" }, `${t("sOsc")} ${i + 1}`), what: srcMode(i) === "blend" ? `${wavName(o.blend.a.wav) || "A"} × ${wavName(o.blend.b.wav) || "B"}` : srcMode(i) === "audio" ? `${t("mAudio")} · ${o.sample.wav.split("/").pop()}` : srcMode(i) === "harm" ? `${t("mHarm")} · ${o.sample.wav.split("/").pop()}` : typeof v === "string" ? v.replace("yinse:wavetable/", "") : t("inFile"), folded: folds["osc" + i] ?? (i >= 1), setFold: setFold("osc" + i),
+      main: srcMode(i) === "blend" ? [rot(o.blend, "mix", t("mixK"), 0, 1, 0.5), rot(o, "level", t("level"), 0, 1, 0.8)] : srcMode(i) === "audio" ? [rot(o, "level", t("level"), 0, 1, 0.8), rot(o.sample, "root", t("rootKey"), 0, 127, 60, { int: true })] : [rot(o, "position", t("position"), 0, 1, 0), rot(o, "level", t("level"), 0, 1, 0.8)],
+      more: srcMode(i) === "audio" || srcMode(i) === "blend" ? [rot(o, "octave", t("octave"), -3, 3, 0, { int: true }), rot(o, "semi", t("semi"), -12, 24, 0, { int: true }), rot(o, "fine", t("fine"), -50, 50, 0), rot(o, "pan", t("pan"), -1, 1, 0), rot(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), rot(o.unison, "detune", t("detune"), 0, 1, 0.2), rot(o.unison, "spread", t("spread"), 0, 1, 0.6),
         rot(o, "am", "AM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "ring", "RING", 0, 1, 0, { colour: "var(--accent-2)" })] : [rot(o, "octave", t("octave"), -3, 3, 0, { int: true }), rot(o, "semi", t("semi"), -12, 24, 0, { int: true }), rot(o, "fine", t("fine"), -50, 50, 0), rot(o, "pan", t("pan"), -1, 1, 0), rot(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), rot(o.unison, "detune", t("detune"), 0, 1, 0.2), rot(o.unison, "spread", t("spread"), 0, 1, 0.6),
         rot(o.warp, "amount", t("warp"), 0, 1, 0), rot(o, "fm", "FM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "am", "AM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "ring", "RING", 0, 1, 0, { colour: "var(--accent-2)" })],
       // 第二个往后的振荡器可以去掉（它上面的调制一起去掉）
@@ -783,13 +927,13 @@ function synthRack() {
       main: cur.aux.flatMap((e) => ((FXI[e.type] || { knobs: [] }).knobs.slice(0, 2)).map((k) => rot(e, k.name, k.name, k.min, k.max, k.default, { unit: k.unit, colour: "var(--warn)" }))), more: [],
       detail: () => openDrawer({ title: t("sAux"), build: () => [fxCard(cur.aux, t("sAux"), t("auxHint"))] }) }) : null].filter(Boolean);
   fxWarm();
-  const flip = el("div", { class: "row rack-toolbar" }, el("b", {}, t("rackTitle")), el("span", { class: "tabs" }, ["front", "back"].map((k) => el("button", { class: side === k ? "on" : "", onclick: () => { side = k; pick1 = null; selCable = -1; paintEditor(); } }, t(k)))), P.osc.length < MAX_OSC && !ro() ? el("button", { class: "small", onclick: () => { const o = JSON.parse(JSON.stringify(P.osc[0])); delete o.by; delete o.sample; Object.assign(o, { level: 0.5, octave: (P.osc[0].octave || 0) + (P.osc.length === 1 ? 1 : 0), fm: 0, am: 0, ring: 0, sync: false }); P.osc.push(o); touched(); paintEditor(); } }, `${t("addOsc")} ${P.osc.length + 1}`) : null,
+  const flip = el("div", { class: "row rack-toolbar" }, el("b", {}, t("rackTitle")), el("span", { class: "tabs" }, ["front", "back"].map((k) => el("button", { class: side === k ? "on" : "", onclick: () => { side = k; pick1 = null; selCable = -1; paintEditor(); } }, t(k)))), P.osc.length < MAX_OSC && !ro() ? el("button", { class: "small", onclick: () => { const o = JSON.parse(JSON.stringify(P.osc[0])); delete o.by; delete o.sample; delete o.blend; Object.assign(o, { level: 0.5, octave: (P.osc[0].octave || 0) + (P.osc.length === 1 ? 1 : 0), fm: 0, am: 0, ring: 0, sync: false }); P.osc.push(o); touched(); paintEditor(); } }, `${t("addOsc")} ${P.osc.length + 1}`) : null,
     side === "back" ? el("span", { class: "muted small" }, t("backHintSynth")) : null);
   if (side !== "back") return el("div", {}, flip, el("div", { class: "rack", id: "rackBox" }, units));
   // 背面：调制就是线。出口在右（包络 2、3，各个 LFO，宏，力度、音高、调制轮、随机），入口在左（每一格里能被管的东西）
   const back = (id, title, badge, ins, outs) => el("div", { class: "unit", "data-id": id }, el("div", { class: "top" }, el("span", { class: "name" }, title), el("span", { class: "badge " + badge[0] }, badge[1])),
     el("div", { class: "jacks" }, el("div", {}, ins.map(([jid, lab]) => jack("in ctl", jid, lab))), el("div", {}, outs.map(([jid, lab]) => jack("out ctl", jid, lab)))));
-  const oscIns = (n) => ["position", "warp", "level", "pitch", "pan", "detune", "fm", "ring"].map((k) => [`osc${n}.${k}`, k]);
+  const oscIns = (n) => [...OSC_T, ...(P.osc[n - 1].blend ? ["mix"] : [])].map((k) => [`osc${n}.${k}`, k]);
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.id = "cables";
   return el("div", {}, flip, el("div", { class: "rack back", id: "rackBox" },
     ...P.osc.map((_, n) => back("osc" + n, `${t("sOsc")} ${n + 1}`, ["instrument", "OSC"], oscIns(n + 1), [])),
@@ -1212,7 +1356,7 @@ function paintAll() {
   if (L) paintList(); paintEditor();
 }
 $("language").onclick = () => { lang = lang === "zh" ? "en" : "zh"; try { localStorage.setItem("muser-synth-language", lang); } catch (_) {} paintAll(); };
-$("tempo").onchange = () => bankSoon(true); $("find").oninput = paintList; $("new").onclick = () => makeOwn(null, "synth"); $("newRack").onclick = () => makeOwn(null, "rack"); $("newDrum").onclick = () => makeOwn(null, "drum");
+$("tempo").onchange = () => { bankSoon(true); drawAll(); }; $("find").oninput = paintList; $("new").onclick = () => makeOwn(null, "synth"); $("newRack").onclick = () => makeOwn(null, "rack"); $("newDrum").onclick = () => makeOwn(null, "drum");
 window.addEventListener("resize", drawAll);
 window.addEventListener("pagehide", () => { if (live) navigator.sendBeacon("/api/live/off", new Blob(["{}"], { type: "application/json" })); });
 window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });

@@ -12,6 +12,10 @@ Write the next version's section here before tagging; the heading must be `## vX
 
 ### Wavetable instruments
 
+- **Blend: two recordings made into one new sound** (`osc[].blend`, version 3). Each is taken apart into harmonics, pitch, loudness and noise; the mix is one instrument, not
+  two at once. How much of each can be fixed or move over time, with velocity, key, an LFO or a macro (modulation target `oscN.mix`); pitch and loudness can follow one side.
+  In the edit page ("Blend of two" in an oscillator; a side can be a sound file or a note of a library instrument) and in `yinse set 'osc1.blend={…}'`.
+- **The edit page has a timeline for `splice`**: drag the borders, set lengths in seconds or beats, cross-fades, loop.
 - **Splice: layers one after another** (`splice` in a layered instrument's file, version 3). A held key plays the layers in turn, each for so many seconds or beats, cross-faded: a recorded attack on a synthetic body, a tone that changes from a voice to glass to strings, or steps looping in time with the song. Every note has its own timeline; layers not in the list sound throughout. Made with `muser yinse set <name> layers+=… 'splice={"steps":[…]}'`; the instrument page keeps it when it saves. New skill page for agents: [sound-design.md](skills/sound-design.md), how to design a sound this way.
 
 ### Fixes

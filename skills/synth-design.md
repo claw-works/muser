@@ -169,6 +169,7 @@ What it keeps is the timbre at each moment, not the sound: breath, attack and vi
 | a hollow, thin, moving key sound | `warp.squeeze` moved by a slow LFO (pulse-width modulation) |
 | metallic, bell, gong | `ring` between two sines a fifth or more apart (see `ring-bell`); or `fm` with the other oscillator at an odd interval |
 | the tearing sweep of oscillator sync | `"sync": true` on oscillator 1, `env2` on `osc1.pitch` (12 – 24 semitones, decay 0.2 – 0.5); see `sync-sweep-bass` |
+| one new instrument out of two sounds (half trombone, half cello; a harp that becomes a voice) | `osc[].blend` (below) |
 | one sound that turns into another, a rhythm inside a held note | `splice` (below); [sound-design.md](sound-design.md) |
 | several instruments under one key | `layers` (below): a pad under a pluck, a sub under a lead |
 | glide between notes | `"voice": { "mono": true, "legato": true, "glide": 0.05 }` and notes that overlap |
@@ -206,7 +207,7 @@ What it keeps is the timbre at each moment, not the sound: breath, attack and vi
 - **filter models**: `off`, `lp12`, `lp24`, `hp12`, `hp24`, `bp12`, `notch`.
 - **LFO shapes**: `sine`, `triangle`, `saw_up`, `saw_down`, `square`, or points `[[x, y], …]` (both 0 … 1). `rate` in Hz, or `beats` per cycle. `once` plays it one time: a drawn envelope.
 - **mod sources**: `env2`, `env3`, `lfo1` … `lfo4`, `velocity`, `key` (octaves from C4), `wheel` (CC1), `random` (per note), a macro by name.
-- **mod targets** (amount in the target's unit): `osc1.position` (0 … 1), `osc1.warp` (0 … 1), `osc1.level`, `osc1.pitch` (semitones), `osc1.pan`, `osc1.detune`, `osc1.fm`, `osc1.ring`
+- **mod targets** (amount in the target's unit): `osc1.position` (0 … 1), `osc1.warp` (0 … 1), `osc1.level`, `osc1.pitch` (semitones), `osc1.pan`, `osc1.detune`, `osc1.fm`, `osc1.mix` (a blend: 0 … 1), `osc1.ring`
   (and `osc2.…`), `pitch` (semitones), `filter.cutoff` (octaves), `filter.resonance`, `sub.level`, `noise.level`, `level`.
 - `level_db`: set it so that a phrase sits near the library's other instruments (`muser yinse check` says when it is far off).
 
@@ -301,6 +302,29 @@ Up to four layers play the same note and are added together. Each layer is a who
 written out in full. A layer may have `gain_db`, `transpose` (semitones), `keys: [lowest, highest]` (it sounds only there) and `velocities: [softest, hardest]`.
 A macro reaches every layer that has one of that name; in a project `"2.cutoff"`, `"2.table1"`, `"2.<macro>"` reach the second layer only
 (`table1` / `table2` without a number are the first layer's). Three layers cost three times the computing.
+
+## Blend: two recordings made into one sound
+
+`osc[].blend` plays, instead of a wavetable, one new sound made from two recordings. Each is taken apart (every 5 ms: up to 200 harmonics, pitch, loudness, noise in 14
+bands), the parts are mixed, and one sound is made again: one set of harmonics, one pitch, one loudness curve. Two layers at once are two instruments; a blend is one.
+
+```json
+"osc": [ { "level": 0.8, "blend": { "a": { "wav": "trombone.wav" }, "b": { "wav": "cello.wav", "root": 50 }, "mix": 0.5 } } ],
+"mod": [ { "source": "env2", "target": "osc1.mix", "amount": 1 } ]
+```
+
+- `a`, `b`: one pitched note each, 0.15-8 s, dry (reverb is analysed as noise), one voice (a chord has no single pitch). `wav`; `start`, `end` (0-1, the part used);
+  `root` (the recorded key: measured when left out; write it when the measure fails or is an octave off). A library instrument has to be recorded first:
+  `muser yinse set <name> 'osc1.blend={"a":{"from":"yinse:synth/cloudbeer/glass-choir","note":57},"b":{"wav":"/path/voice.wav"}}'` does it (4 s of that key, kept beside the instrument).
+- `mix`: 0 is all a, 1 all b. The modulation target `oscN.mix` moves it: `env2` / `env3` over time, `velocity`, `key` (amount = change per octave from middle C, where `mix` applies), an LFO, the wheel, a macro.
+- `keep`: `both` mixes in decibels, a harmonic stays only as far as both have it (the most like a new instrument); `either` in amplitude: use it when one side is nearly a
+  sine (an 808, a flute), which would erase the other's harmonics.
+- `pitch`, `level`: whose vibrato / glide and whose loudness curve: `mix`, `a` or `b`. A growl with an 808's body: `"keep": "either", "pitch": "b", "level": "b"`.
+- Per side: `hold` (true: keeps sounding while the key is down, going back and forth between `hold_start` and `hold_end`; false: plays to its end; left out: a sound that dies
+  away by itself is not held), `formant` (true for voices: the vowel stays where it is when the key changes), `attack` (0-0.3 s of the real noise of the attack: 0.05-0.1 for a pluck),
+  `cycles` (4; 2 keeps a growl).
+- Table, position, warp and fm do nothing here; filter, envelopes, unison, layers, splice and effects work as always. `"play": false` keeps the blend in the file but plays the table.
+- Needs file `"version": 3`.
 
 ## Splice: layers one after another
 

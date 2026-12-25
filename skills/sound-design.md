@@ -41,6 +41,27 @@ Rules that hold nearly always:
 - **Far away** is less treble, more room, softer edges: `layerN.filter.cutoff` down to 1000 - 2000, a longer `decay_seconds` and more `mix`, a slow `fade`.
 - **Loops**: let the beats of all steps add up to 1, 2 or 4, or the figure drifts against the bar. Repeat one layer often and let the others answer it.
 
+## Or make one sound out of two: blend
+
+A splice goes from one sound to another; a **blend** is both at every moment, as one instrument (one pitch, one set of harmonics). Choose it for "half X, half Y",
+for a change without a seam, for a sound that answers the hand (soft X, hard Y) or the register. What each field means: [synth-design.md, Blend](synth-design.md#blend-two-recordings-made-into-one-sound).
+
+```bash
+# strings with the colour of a choir, half and half
+muser yinse new string-choir --kind pad osc2.level=0 \
+  'osc1.blend={"a":{"from":"yinse:synth/cloudbeer/string-machine","note":57},"b":{"from":"yinse:synth/cloudbeer/glass-choir","note":57}}'
+# a pluck that turns into strings: from a to b in one second
+muser yinse new pluck-to-strings --kind pluck env.amp.sustain=1 env.amp.release=0.4 env.env3.attack=1 env.env3.sustain=1 'mod+=env3>osc1.mix*1' \
+  'osc1.blend={"mix":0,"a":{"from":"yinse:synth/cloudbeer/pluck","note":57,"attack":0.08},"b":{"from":"yinse:synth/cloudbeer/string-machine","note":57}}'
+# soft is one, hard is the other
+muser yinse set string-choir osc1.blend.mix=0 'mod+=velocity>osc1.mix*1'
+```
+
+- The two differ in *colour*, not in kind of motion, or one side takes `pitch` and `level` (`osc1.blend.level=a`): two vibratos averaged are none.
+- Record both near the register the part is played in (`note`); more than an octave away the colour is a guess. A voice needs `"formant":true`.
+- Take dry, single-voice sources: chorus, wide unison and long reverb blur the analysis. Add them to the result instead (`effects+=…`).
+- Listen for each side alone first (`osc1.blend.mix=0`, then `1`): if one does not sound like its source, the blend will not either (wrong `root`, or `cycles`: 2).
+
 ## Recipes
 
 Each one was rendered and measured; take one as the start and change what is in it.

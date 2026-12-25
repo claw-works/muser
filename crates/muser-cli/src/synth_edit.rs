@@ -63,8 +63,19 @@ fn needs_v2(v: &Value) -> bool {
     }
 }
 
+/// 哪一层用了混合（0.10.1 没有：写上版本，它才会说"更新 muser"）。
+fn has_blend(v: &Value) -> bool {
+    v["osc"].as_array().is_some_and(|o| o.iter().any(|o| o["blend"].is_object())) || v["layers"].as_array().is_some_and(|l| l.iter().any(has_blend))
+}
+
 fn file_text(doc: &Value) -> String {
     let mut rest = doc.clone();
+    if rest["format"] == ys::FORMAT && has_blend(&rest) {
+        rest["version"] = json!(ys::VERSION);
+        for l in rest.get_mut("layers").and_then(Value::as_array_mut).into_iter().flatten().filter(|l| has_blend(l)) {
+            l["version"] = json!(ys::VERSION);
+        }
+    }
     // 用到了新东西的合成器文件写上版本：老的 muser 读到会说"更新 muser"
     if rest["format"].as_str().is_none_or(|f| f == ys::FORMAT) && rest["version"].as_u64().unwrap_or(0) < 2 && needs_v2(&rest) {
         rest["version"] = json!(2);
@@ -402,7 +413,10 @@ fn info(state: &State, spec: &str) -> Result<Value, String> {
                     let p = &l["patch"];
                     let what = l["base"].as_str().map(|b| b.trim_start_matches("yinse:synth/").to_string()).unwrap_or_else(|| {
                         let o = &p["osc"][0];
-                        if o["sample"].is_object() {
+                        if o["blend"].is_object() && o["blend"]["play"] != false {
+                            let file = |s: &str| o["blend"][s]["wav"].as_str().unwrap_or("").rsplit('/').next().unwrap_or("").to_string();
+                            format!("{} × {}", file("a"), file("b"))
+                        } else if o["sample"].is_object() {
                             o["sample"]["wav"].as_str().unwrap_or("").rsplit('/').next().unwrap_or("").to_string()
                         } else {
                             p["tables"][o["table"].as_str().unwrap_or("")].as_str().map_or("wavetable".to_string(), |t| t.trim_start_matches("yinse:wavetable/").to_string())
@@ -754,6 +768,53 @@ fn upload(state: &State, spec: &str, name: &str, bytes: &[u8]) -> Result<Value, 
     }
 }
 
+/// 把一件乐器的一个长音录成 wav，放进这件音色自己的文件夹：混合的两边只认录音，库里的乐器先这样变成录音。
+/// 名字是 `from-<乐器>-<作者>-<哪一类>-<键>.wav`；同一件乐器同一个键再录就换掉。
+pub(crate) fn bounce(state: &State, spec: &str, from: &str, note: i64) -> Result<Value, String> {
+    let file = modal::resolve(rel_of(spec)?);
+    if !mine(state, &file) {
+        return Err("this instrument is in a library: make your own from it first".into());
+    }
+    let from = from.trim();
+    if from.is_empty() || !(12..=108).contains(&note) {
+        return Err("which instrument, and which key (12 … 108)".into());
+    }
+    // 没有这件的话渲染会拿内置的顶上：不能录成别的声音
+    if muser_engine::instrument::describe(from).is_none() {
+        return Err(format!("'{from}' is not an instrument muser knows"));
+    }
+    const SECONDS: u32 = 4;
+    let song = json!({ "name": "bounce", "tempo": 60, "tracks": [{ "name": "a", "instrument": from,
+        "clips": [{ "start": 0, "length": SECONDS + 1, "notes": [{ "pitch": note, "start": 0, "length": SECONDS, "velocity": 0.8 }] }] }] });
+    let project: muser_core::Project = serde_json::from_value(song).map_err(|e| e.to_string())?;
+    let sr = 48_000u32;
+    let mut audio = muser_engine::render(&project, RenderSettings { sample_rate: sr, tail_seconds: 0.0, ..RenderSettings::default() })
+        .map_err(|e| format!("{from}: {e}"))?;
+    let peak = (0..audio.num_channels()).flat_map(|c| audio.channel(c)).fold(0f32, |m, v| m.max(v.abs()));
+    if peak < 1e-4 {
+        return Err(format!("{from} makes no sound on key {note}"));
+    }
+    for c in 0..audio.num_channels() {
+        audio.channel_mut(c).iter_mut().for_each(|v| *v *= 0.9 / peak);
+    }
+    // 松手以后的不要：只留按着的那一段
+    let mut pcm = crate::poly::pcm16(&audio);
+    pcm.truncate((SECONDS * sr) as usize * 4);
+    let turned = from.trim_start_matches("yinse:").rsplit('/').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-");
+    let clean: String = turned.chars().take(60).map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let to = file.parent().ok_or("no folder")?.join(format!("from-{}-{note}.wav", clean.trim_matches('-')));
+    std::fs::write(&to, crate::voice::wav_bytes(&pcm, sr, 2)).map_err(|e| format!("{}: {e}", to.display()))?;
+    wave_of(&to)
+}
+
+/// 混合的一边：量到的音高、是不是自己会落下去；用不了就说为什么。
+fn blend_side(body: &Value) -> Result<Value, String> {
+    let src: muser_engine::blend::BlendSrc = serde_json::from_value(body.clone()).map_err(|e| e.to_string())?;
+    let path = PathBuf::from(&*muser_engine::plugin::expand_home(&src.wav));
+    let p = muser_engine::blend::of(&path, &src, &ys::stamp(&path))?;
+    Ok(json!({ "note": 69.0 + 12.0 * (p.pitch_hz / 440.0).log2(), "seconds": p.seconds, "decays": p.decays }))
+}
+
 /// 一件（一层）写进文件的样子：有 `base` 就只写和它不一样的（叠回去读出来一样才算），不然整个写。返回（内容，"changes" / "whole"）。
 fn layer_doc(patch: &Value, base: Option<&str>, name: &str, dir: &Path, path: &Path) -> Result<(Value, &'static str), String> {
     let mut want = patch.clone();
@@ -769,15 +830,14 @@ fn layer_doc(patch: &Value, base: Option<&str>, name: &str, dir: &Path, path: &P
                 t["wav"] = json!(w);
             }
         }
-        // 振荡器放的录音也一样
+        // 振荡器放的录音、混合的两段也一样
         for o in v.get_mut("osc").and_then(Value::as_array_mut).into_iter().flatten() {
-            if let Some(w) = o
-                .get("sample")
-                .and_then(|s| s.get("wav"))
-                .and_then(Value::as_str)
-                .and_then(|w| Path::new(w).strip_prefix(dir).ok().map(|p| p.display().to_string()))
-            {
-                o["sample"]["wav"] = json!(w);
+            for at in ["/sample/wav", "/blend/a/wav", "/blend/b/wav"] {
+                if let Some(w) = o.pointer_mut(at) {
+                    if let Some(p) = w.as_str().and_then(|w| Path::new(w).strip_prefix(dir).ok()).map(|p| p.display().to_string()) {
+                        *w = json!(p);
+                    }
+                }
             }
         }
         v
@@ -1416,6 +1476,10 @@ fn handle(mut req: tiny_http::Request, port: u16, state: &State) {
         (Method::Post, "/api/save-preset") => answer(req, save_preset(state, &body)),
         (Method::Post, "/api/save-slices") => answer(req, save_slices(state, &body)),
         (Method::Post, "/api/resynth") => answer(req, resynth(state, &body)),
+        (Method::Post, "/api/bounce") => {
+            answer(req, bounce(state, body["spec"].as_str().unwrap_or(""), body["from"].as_str().unwrap_or(""), body["note"].as_i64().unwrap_or(57)))
+        }
+        (Method::Post, "/api/blend-side") => answer(req, blend_side(&body)),
         (Method::Post, "/api/loop-find") => answer(
             req,
             ys::find_loop(Path::new(body["path"].as_str().unwrap_or("")), body["start"].as_f64().unwrap_or(0.0), body["end"].as_f64().unwrap_or(1.0))
@@ -1523,6 +1587,32 @@ mod tests {
         assert_eq!(s["steps"], json!([{ "layer": 1, "seconds": 0.1 }, { "layer": 2 }]));
         splice_without(&mut s, 0);
         assert!(s.is_null());
+    }
+
+    /// 混合：库里的乐器先录成 wav，放在音色自己的文件夹里，文件里写相对的名字、写上版本；读回来是完整的路径。
+    #[test]
+    fn a_blend_side_can_be_an_instrument() {
+        let home = std::env::temp_dir().join(format!("muser-blend-edit-{}", std::process::id()));
+        let mut state = state_for(None);
+        state.beside = home.clone();
+        let dir = home.join("instruments/synth/local/two");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("two.yinse.json");
+        std::fs::write(&file, file_text(&json!({ "format": ys::FORMAT, "name": "two", "tables": { "a": "saw" }, "osc": [{ "table": "a", "level": 0.8 }] })))
+            .unwrap();
+        let spec = format!("yinse:{}", file.display());
+        let a = bounce(&state, &spec, &spec, 57).unwrap();
+        assert!(blend_side(&json!({ "wav": a["path"] })).unwrap()["note"].as_f64().is_some_and(|n| (n - 57.0).abs() < 0.2));
+        for bad in ["no.such.thing", "yinse:synth/nobody/nothing", "../../x"] {
+            assert!(bounce(&state, &spec, bad, 57).unwrap_err().contains("not an instrument"), "{bad}");
+        }
+        let mut cur = open(&state, &spec).unwrap();
+        cur["stack"][0]["patch"]["osc"][0]["blend"] = json!({ "a": { "wav": a["path"] }, "b": { "wav": a["path"], "root": 57 }, "mix": 0.25 });
+        save(&state, &json!({ "spec": spec, "patch": cur["stack"][0]["patch"] })).unwrap();
+        let doc: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!((doc["osc"][0]["blend"]["b"]["wav"].as_str(), doc["version"].as_u64()), (a["file"].as_str(), Some(u64::from(ys::VERSION))));
+        assert_eq!(open(&state, &spec).unwrap()["stack"][0]["patch"]["osc"][0]["blend"]["a"]["wav"], a["path"]);
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

@@ -307,7 +307,19 @@ pub fn show_text(cur: &Value) -> String {
         }
         for (n, o) in p["osc"].as_array().into_iter().flatten().enumerate() {
             let mut line = format!("  osc{}: ", n + 1);
-            if o["sample"].is_object() && o["sample"]["play"] != false {
+            if o["blend"].is_object() && o["blend"]["play"] != false {
+                let b = &o["blend"];
+                let file = |s: &str| b[s]["wav"].as_str().unwrap_or("").rsplit('/').next().unwrap_or("").to_string();
+                line += &format!(
+                    "blend of a {} and b {}, mix {} (keep {}, pitch {}, level {})",
+                    file("a"),
+                    file("b"),
+                    num(&b["mix"]),
+                    b["keep"].as_str().unwrap_or(""),
+                    b["pitch"].as_str().unwrap_or(""),
+                    b["level"].as_str().unwrap_or("")
+                );
+            } else if o["sample"].is_object() && o["sample"]["play"] != false {
                 let s = &o["sample"];
                 line += &format!(
                     "recording {} (root {}, {}–{}, mode {}{})",
@@ -986,6 +998,8 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
                         let key = format!("t{}", n + 1);
                         p["tables"][&key] = value_of(rhs);
                         *walk(p, &format!("{osc}.table"))? = json!(key);
+                    } else if path.ends_with(".blend") && matches!(rhs, "off" | "none") {
+                        *walk(p, path)? = Value::Null;
                     } else {
                         *walk(p, path)? = value_of(rhs);
                     }
@@ -1020,6 +1034,20 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
             }
         }
         said.push(format!("{lhs} {op} {rhs}"));
+    }
+    // 混合的一边写成一件乐器的（`{"from":"yinse:…","note":57}`）：先把那个音录下来
+    for o in cur["stack"].as_array_mut().into_iter().flatten().filter_map(|l| l["patch"]["osc"].as_array_mut()).flatten() {
+        for side in ["/blend/a", "/blend/b"] {
+            let Some(s) = o.pointer_mut(side).and_then(Value::as_object_mut) else { continue };
+            let Some(from) = s.remove("from") else { continue };
+            let note = s.remove("note").and_then(|n| n.as_i64()).unwrap_or(57);
+            let from = from.as_str().unwrap_or("");
+            // 内置的乐器（`epiano.dx` 这样的）名字照写
+            let from = if muser_engine::instrument::describe(from).is_some() { from.to_string() } else { spec_of(from) };
+            let made = ed::bounce(&state, &spec, &from, note).map_err(|e| anyhow!("{e}"))?;
+            s.insert("wav".into(), made["path"].clone());
+            s.entry("root").or_insert(json!(note));
+        }
     }
     ed::save(&state, &body_of(&cur)).map_err(|e| anyhow!("not saved: {e}"))?;
     println!("{spec}: {}", said.join("; "));

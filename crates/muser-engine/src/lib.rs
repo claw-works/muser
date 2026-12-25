@@ -9,6 +9,7 @@ pub mod arrange;
 pub mod audio;
 pub mod audition;
 pub mod automate;
+pub mod blend;
 pub mod daw;
 pub mod distortion;
 pub mod drummer;
