@@ -87,12 +87,13 @@
 <body>
 <header class="appbar">
   <a class="brand" href="#workspace" aria-label="MUSER · SYNTH"><img id="brandMark" alt="" width="32" height="32"><b>MUSER</b><span class="brand-dot">·</span><span>SYNTH</span></a>
+  <div id="patchbar"></div>
   <span id="msg" role="status" aria-live="polite"></span>
   <div class="app-tools"><label class="tempo">BPM <input id="tempo" type="number" value="120" min="40" max="240"></label><button id="toFront" type="button" onclick="location.href = '/' + (cur ? '?spec=' + encodeURIComponent(cur.spec) : '')">◂ 乐器</button><button id="language" type="button">中文</button></div>
 </header>
 <div id="drawer"></div>
 <main id="workspace" class="workbench">
-  <aside class="browser">
+  <aside class="browser" hidden>
     <div class="browser-title"><h2 id="browserTitle"></h2><button id="browseToggle" type="button" aria-controls="browserContents"></button></div>
     <div id="browserContents">
       <div class="searchbox"><i aria-hidden="true"></i><input id="find" type="text" autocomplete="off"></div>
@@ -160,6 +161,10 @@ Object.assign(I18N.zh, { join: "和另一个合并", joinAmount: "合并多少",
   exVary: (n) => n > 1 ? `用勾上的 ${n} 个变一代` : "用勾上的变一代", exAround: (n) => `在「${n}」附近变`, exLike: "喜欢", exKeep: "留下", exKinds: { bass: "低音", pluck: "拨弦", pad: "铺底", lead: "主音", strange: "奇怪的" },
   exTags: { "in tune": "在调上", "bell-like": "像钟", unpitched: "没有音高", harsh: "刺耳", bright: "亮", dark: "暗", warm: "暖", restless: "躁动", moving: "会动", steady: "平稳" } });
 // 混合（两段录音混成一个声音）和接起来（几层一层接一层）
+Object.assign(I18N.en, { tabs: { sound: "Sound", mod: "Modulation", fx: "Effects", arp: "Arpeggiator", layers: "Layers" }, prev: "previous", next: "next", pgTone: "Tone", pgBend: "Bend", pgVoice: "Voice", bendMore: "more ways…", voicesK: "voices", stereoK: "L/R phase", envCurve: "curve", velocityK: "velocity",
+  byBeat: "in beats", addLfo: "add an LFO", noLfo: "No LFO yet. + adds one.", noWires: "Nothing moves by itself yet.", asTable: "Table", asCables: "Cables", checkShort: "Check" });
+Object.assign(I18N.zh, { tabs: { sound: "声音", mod: "调制", fx: "效果", arp: "琶音", layers: "层" }, prev: "上一个", next: "下一个", pgTone: "音色", pgBend: "变形", pgVoice: "声部", bendMore: "更多办法…", voicesK: "齐奏", stereoK: "左右相位", envCurve: "弯度", velocityK: "力度",
+  byBeat: "按拍子", addLfo: "加一个 LFO", noLfo: "还没有 LFO，点 + 加一个。", noWires: "还没有东西自己会动。", asTable: "表格", asCables: "连线", checkShort: "体检" });
 Object.assign(I18N.en, { srcBlend: "Blend of two", blendHint: "Two recordings are taken apart into harmonics, pitch, loudness and noise, mixed, and made into one new sound - one instrument, not two playing together. Give each side one held (or plucked) note.",
   bEmpty: "choose a recording or an instrument", bFile: "Sound file…", bLib: "From an instrument…", bCat: "group", bInst: "instrument", bNote: "key", bRecord: "Record this note", bRecording: "recording the note…", bWorking: "taking it apart…", bDies: "dies away by itself", bHolds: "steady",
   bMix: "How much B", bHow: ["Fixed", "Over time", "By velocity", "By key"], bFrom: "at the start", bTo: "in the end", bSoft: "played softly", bLoud: "played hard", bTime: "seconds to get there", bAtC: "at middle C", bPerOct: "each octave up adds", bOther: "also moved by", mixK: "mix",
@@ -216,16 +221,14 @@ const withSound = (b) => { if (ro()) b.spec = cur.spec; else if (isDrum()) b.dru
 function touched(redraw = true) { if (ro()) return; dirty = true; paintHead(); if (redraw) { drawAll(); rots.forEach((f) => f()); } bankSoon(); }
 
 // —— 左边的清单 ——
-const browserMedia = matchMedia("(max-width: 720px)");
 let browserOpen = false;
 function showBrowser(open) {
-  browserOpen = open;
-  $("browserContents").hidden = browserMedia.matches && !open;
-  $("browseToggle").setAttribute("aria-expanded", String(!$("browserContents").hidden));
-  $("browseToggle").textContent = t(open ? "hide" : "browse");
+  browserOpen = open; document.querySelector(".browser").hidden = !open; $("browseToggle").textContent = t("hide");
+  const b = $("patchName"); if (b) b.setAttribute("aria-expanded", String(open)); if (open) { const x = document.querySelector("#list .sel"); if (x) x.scrollIntoView({ block: "center" }); $("find").focus(); }
 }
-$("browseToggle").onclick = () => showBrowser(!browserOpen);
-browserMedia.addEventListener("change", () => showBrowser(false));
+$("browseToggle").onclick = () => showBrowser(false);
+document.addEventListener("pointerdown", (e) => { if (browserOpen && cur && !e.target.closest(".browser, #patchbar, #drawer")) showBrowser(false); });
+document.addEventListener("keydown", (e) => { if (e.key !== "Escape") return; if (browserOpen && cur) showBrowser(false); else if (drawer) openDrawer(null); });
 function displayName(spec, zh) {
   if (lang === "zh" && zh) return zh;
   return spec.split("/").pop().split(/[-_]/).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
@@ -287,11 +290,11 @@ function tick(obj, key, label, o = {}) {
   return el("label", { class: "muted", style: "margin-right:12px;white-space:nowrap" }, c, " ", label);
 }
 function canvas(h, draw, handlers = {}) {
-  const c = el("canvas", { height: h * 2 }); c.style.height = h + "px"; c._draw = () => { c.width = Math.max(200, c.clientWidth * 2); const g = c.getContext("2d"); g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, c.width, c.height); draw(g, c.width / 2, h); };
+  const c = el("canvas", { height: h * 2 }); c.style.height = h + "px"; c._draw = () => { const w = Math.max(200, c.clientWidth * 2); if (c.width !== w) c.width = w; const g = c.getContext("2d"); g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, c.width, c.height); draw(g, c.width / 2, h); };
   const at = (e) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top, r.width, r.height]; };
   if (handlers.down) c.onpointerdown = (e) => { if (ro()) return; const drag = handlers.down(...at(e), e); if (!drag) return; c.setPointerCapture(e.pointerId); c.onpointermove = (m) => { drag(...at(m)); touched(false); c._draw(); }; c.onpointerup = () => { c.onpointermove = null; c.onpointerup = null; touched(); handlers.up && handlers.up(); }; };
   if (handlers.dbl) c.ondblclick = (e) => { if (ro()) return; handlers.dbl(...at(e)); touched(); };
-  c.className = "draw"; return c;
+  c.className = handlers.live ? "draw live" : "draw"; return c;
 }
 const drawAll = () => document.querySelectorAll("canvas.draw").forEach((c) => c._draw());
 
@@ -351,7 +354,7 @@ async function setSource(i, mode) {
 const waveKey = (path, a, b) => (a === undefined ? path : `${path}|${a}|${b}`);
 async function waveOf(path, a, b) {
   const k = waveKey(path, a, b); cur.waves = cur.waves || {}; if (cur.waves[k] !== undefined) return;
-  cur.waves[k] = null; try { cur.waves[k] = await api("/api/wave?path=" + encodeURIComponent(path) + (a === undefined ? "" : `&from=${a}&to=${b}`)); } catch (e) { cur.waves[k] = { peaks: [], error: e.message }; } paintDrawer();
+  cur.waves[k] = null; try { cur.waves[k] = await api("/api/wave?path=" + encodeURIComponent(path) + (a === undefined ? "" : `&from=${a}&to=${b}`)); } catch (e) { cur.waves[k] = { peaks: [], error: e.message }; } paintDrawer(); drawAll();
 }
 const NOTE = (k) => ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][((k % 12) + 12) % 12] + (Math.floor(k / 12) - 1);
 // 录音的波形，两层：整段（两条线框出要用的那一段）；放大到那一段（两条线是绕的范围）。zoomable = false：只有整段那一层
@@ -639,8 +642,9 @@ function vectorUnit() {
     const road = V.path === "circle" ? (p) => [w(p), w(p - 0.25)] : V.path === "eight" ? (p) => [w(p), w(2 * p - 0.25)] : V.path === "step" ? (p) => (n === 3 ? [[0, 0], [1, 0], [1, 1]] : corner)[Math.floor(p * n) % n] : null;
     if (road) { g.beginPath(); for (let i = 0; i <= 160; i++) { const p = at(road(i / 160)); i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p)); } g.strokeStyle = color("--accent-2"); g.lineWidth = 2; g.stroke(); }
     g.fillStyle = color("--accent"); g.beginPath(); g.arc(X([V.x]), n === 2 ? 10 + S / 2 : Y([0, V.y]), 4, 0, 7); g.fill();
+    if (seen && seen.point) { g.fillStyle = color("--text"); g.beginPath(); g.arc(X(seen.point), n === 2 ? 10 + S / 2 : Y(seen.point), 6, 0, 7); g.fill(); }
     g.fillStyle = color("--text"); g.font = "13px sans-serif"; g.textAlign = "center"; corner.forEach((c, i) => g.fillText("ABCD"[i], X(c) + (c[0] === 0 ? -14 : c[0] === 1 ? 14 : 0), n === 2 ? 14 + S / 2 : c[0] === 0.5 ? Y(c) - 6 : Y(c) + (c[1] ? 2 : 8))); g.textAlign = "left";
-  }, ed ? { down: (x, y, W) => { const put = (px, py) => { V.x = Math.round(in01((px - left(W)) / S) * 100) / 100; if (n > 2) V.y = Math.round(in01((py - 10) / S) * 100) / 100; }; put(x, y); return put; }, up: paintEditor } : {});
+  }, ed ? { live: true, down: (x, y, W) => { const put = (px, py) => { V.x = Math.round(in01((px - left(W)) / S) * 100) / 100; if (n > 2) V.y = Math.round(in01((py - 10) / S) * 100) / 100; }; put(x, y); return put; }, up: paintEditor } : { live: true });
   const by = el("input", { type: "checkbox", checked: V.beats != null }); by.onchange = () => { if (by.checked) V.beats = 4; else delete V.beats; done(); };
   return el("div", { class: "unit u edit", "data-id": "@vector" }, head(t("vcHint"), el("button", { class: "small", onclick: () => { cur.vector = null; done(); } }, t("vcStop"))), pad,
     pick(V, "path", t("vcPath"), L.paths.map((p) => [p, t("vcPaths")[p] || p]), { after: paintEditor }), V.beats != null ? knob(V, "beats", t("vcBeats"), 0.25, 64, 0.25) : knob(V, "rate", t("vcRate"), 0.01, 20, 0.001, { log: true }),
@@ -725,20 +729,8 @@ function drawCard(i) {
     bars, el("div", { class: "row" }, Object.keys(HSHAPES).map(preset), el("span", { style: "flex:1" }), el("button", { class: "small primary", onclick: () => { cur.drawing = null; paintDrawer(); } }, t("drawDone")))];
 }
 function oscTableCard(i, harm) {
-  const o = P.osc[i], value = tableValue(i), isText = typeof value === "string";
-  const opts = [...L.basic.map((b) => [b, b]), ...L.wavetables.map((w) => [w.spec, `${lang === "zh" && w.zh ? w.zh + " · " : ""}${w.owner}/${w.name}${w.frames ? ` (${w.frames})` : ""}`])];
-  if (!isText || !opts.some((x) => x[0] === value)) opts.unshift([isText ? value : "", isText ? value : t("inFile")]);
-  const sel = el("select", { style: "flex:1;min-width:0" }, opts.map(([v, n]) => el("option", { value: v, selected: isText ? v === value : v === "" }, n)));
-  sel.onchange = () => sel.value && setTable(i, sel.value);
-  const wave = canvas(150, (g, W, H) => {
-    const F = cur.shapes[o.table] || [], n = F.length; if (!n) return;
-    const pos = (o.reverse ? 1 - o.position : o.position) * (n - 1), depth = Math.min(60, n * 9), sx = n > 1 ? depth / (n - 1) : 0;
-    for (let f = n - 1; f >= 0; f--) {
-      const near = Math.abs(f - pos) < 0.5, x0 = 10 + f * sx * 0.9, y0 = H - 40 - f * sx * 0.75, w = W - 20 - depth * 0.9;
-      g.beginPath(); F[f].forEach((v, k) => { const x = x0 + (k / (F[f].length - 1)) * w, y = y0 - v * 32; k ? g.lineTo(x, y) : g.moveTo(x, y); });
-      g.strokeStyle = near ? color("--accent") : color("--dim", n > 12 ? 0.35 : 0.55); g.lineWidth = near ? 2 : 1; g.stroke();
-    }
-  }, { down: (x, y, w, h) => { const y0 = y, p0 = o.position; return (x2, y2) => { o.position = Math.round(Math.min(1, Math.max(0, p0 + (y0 - y2) / (h * 0.7))) * 1000) / 1000; posK.querySelector("input").value = o.position; posK.querySelectorAll("input")[1].value = Math.round(o.position * 1000) / 1000; }; } });
+  const o = P.osc[i], opts = tableOptions(i), sel = tableSelect(i);
+  const wave = tableCanvas(i, 150, () => { posK.querySelectorAll("input").forEach((x) => { x.value = o.position; }); });
   const posK = knob(o, "position", t("position"), 0, 1, 0.001);
   const other = otherOf(i);
   return el("div", { class: "card edit" }, el("h2", {}, `${t("osc")} ${i + 1}`), sourceTabs(i), harm ? harmHead(i) : null, wave,
@@ -754,63 +746,10 @@ function oscTableCard(i, harm) {
     P.osc.length > 1 || o.by ? pick(o, "by", t("oscBy"), [[0, `${t("oscByAuto")} (${P.osc.length > 1 ? ((i + 1) % P.osc.length) + 1 : 1})`], ...P.osc.map((_, n) => [n + 1, n === i ? `${n + 1} · ${t("oscBySelf")}` : String(n + 1)])], { num: true, after: () => { if (!o.by) delete o.by; paintEditor(); if (drawer) paintDrawer(); } }) : null);
 }
 
-// —— 包络 ——
-function envCard() {
-  const e = P.env[envTab], SUS = 0.22;
-  const span = () => Math.max(0.05, e.attack + e.hold + e.decay + e.release) / (1 - SUS);
-  const bow = (x) => (Math.abs(e.curve) < 1e-3 ? x : (1 - Math.exp(-e.curve * x)) / (1 - Math.exp(-e.curve)));
-  const pts = (W, H) => { const s = (W - 20) / span(), top = 12, bot = H - 12, y = (v) => bot - v * (bot - top); const xa = 10 + e.attack * s, xh = xa + e.hold * s, xd = xh + e.decay * s, xs = xd + SUS * span() * s; return { s, y, top, bot, xa, xh, xd, xs, xr: xs + e.release * s }; };
-  let frozen = null;
-  const c = canvas(140, (g, W, H) => {
-    const p = pts(W, H); g.beginPath(); g.moveTo(10, p.bot); g.lineTo(p.xa, p.top); g.lineTo(p.xh, p.top);
-    for (let k = 1; k <= 24; k++) g.lineTo(p.xh + (p.xd - p.xh) * k / 24, p.y(1 + (e.sustain - 1) * bow(k / 24)));
-    g.lineTo(p.xs, p.y(e.sustain));
-    for (let k = 1; k <= 24; k++) g.lineTo(p.xs + (p.xr - p.xs) * k / 24, p.y(e.sustain * (1 - bow(k / 24))));
-    g.strokeStyle = color("--accent"); g.lineWidth = 2; g.stroke();
-    g.fillStyle = color("--accent-2"); for (const [x, y] of [[p.xa, p.top], [p.xd, p.y(e.sustain)], [p.xr, p.bot]]) { g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); }
-  }, { down: (x, y, W, H) => {
-    const p = pts(W, H); frozen = p.s; const d = [[p.xa, p.top], [p.xd, p.y(e.sustain)], [p.xr, p.bot]].map(([px, py]) => Math.hypot(px - x, py - y)); const which = d.indexOf(Math.min(...d));
-    const start = { x, attack: e.attack, decay: e.decay, release: e.release };
-    return (x2, y2) => { const dt = (x2 - start.x) / frozen, r = (v) => Math.round(Math.max(0.001, v) * 1000) / 1000;
-      if (which === 0) e.attack = r(start.attack + dt); else if (which === 1) { e.decay = r(start.decay + dt); e.sustain = Math.round(Math.min(1, Math.max(0, (p.bot - y2) / (p.bot - p.top))) * 100) / 100; } else e.release = r(start.release + dt); };
-  }, up: paintEditor });
-  const tabs = el("span", { class: "tabs" }, ["amp", "env2", "env3"].map((k) => el("button", { class: envTab === k ? "on" : "", onclick: () => { envTab = k; paintEditor(); } }, k === "amp" ? t("amp") : k)));
-  return el("div", { class: "card edit" }, el("h2", {}, t("env"), tabs, el("span", { class: "grow" }), el("span", { class: "small", style: "text-transform:none;letter-spacing:0" }, t("envHint"))), c,
-    knob(e, "attack", t("attack"), 0, 4, 0.001), knob(e, "hold", t("holdT"), 0, 2, 0.001), knob(e, "decay", t("decay"), 0.001, 6, 0.001), knob(e, "sustain", t("sustain"), 0, 1, 0.01), knob(e, "release", t("release"), 0.001, 8, 0.001), knob(e, "curve", t("curve"), 0, 8, 0.1));
-}
-
 // —— LFO ——
 function lfoValue(shape, p) {
   if (Array.isArray(shape)) { for (let i = 1; i < shape.length; i++) if (p <= shape[i][0]) { const [x0, y0] = shape[i - 1], [x1, y1] = shape[i]; return x1 > x0 ? y0 + (y1 - y0) * (p - x0) / (x1 - x0) : y1; } return shape.length ? shape[shape.length - 1][1] : 0; }
   return shape === "triangle" ? 1 - Math.abs(2 * p - 1) : shape === "saw_up" ? p : shape === "saw_down" ? 1 - p : shape === "square" ? (p < 0.5 ? 1 : 0) : 0.5 - 0.5 * Math.cos(2 * Math.PI * p);
-}
-function lfoCard() {
-  const tabs = el("span", { class: "tabs" }, P.lfo.map((_, i) => el("button", { class: lfoTab === i ? "on" : "", onclick: () => { lfoTab = i; paintEditor(); } }, String(i + 1))),
-    P.lfo.length < 4 ? el("button", { onclick: () => { P.lfo.push({ shape: "sine", rate: 2, beats: null, retrigger: true, once: false, delay: 0, rise: 0, bipolar: true, phase: 0 }); lfoTab = P.lfo.length - 1; touched(); paintEditor(); } }, t("add")) : null);
-  const card = el("div", { class: "card edit" }, el("h2", {}, t("lfo"), tabs));
-  const l = P.lfo[lfoTab]; if (!l) return card;
-  const drawn = Array.isArray(l.shape), XY = (W, H) => ({ x: (p) => 10 + p * (W - 20), y: (v) => H - 12 - v * (H - 24) });
-  const c = canvas(130, (g, W, H) => {
-    const m = XY(W, H); g.strokeStyle = color("--line-hi"); g.lineWidth = 1; g.beginPath(); g.moveTo(10, m.y(l.bipolar ? 0.5 : 0)); g.lineTo(W - 10, m.y(l.bipolar ? 0.5 : 0)); g.stroke();
-    g.beginPath(); for (let k = 0; k <= 200; k++) { const x = m.x(k / 200), y = m.y(lfoValue(l.shape, k / 200)); k ? g.lineTo(x, y) : g.moveTo(x, y); } g.strokeStyle = color("--accent"); g.lineWidth = 2; g.stroke();
-    if (drawn) { g.fillStyle = color("--accent-2"); for (const [px, py] of l.shape) { g.beginPath(); g.arc(m.x(px), m.y(py), 5, 0, 7); g.fill(); } }
-  }, drawn ? { down: (x, y, W, H) => {
-    const m = XY(W, H), un = (x2, y2) => [Math.min(1, Math.max(0, (x2 - 10) / (W - 20))), Math.min(1, Math.max(0, (H - 12 - y2) / (H - 24)))];
-    let i = l.shape.findIndex(([px, py]) => Math.hypot(m.x(px) - x, m.y(py) - y) < 10);
-    if (i < 0) { const [px, py] = un(x, y); i = l.shape.findIndex((q) => q[0] > px); if (i < 0) i = l.shape.length; l.shape.splice(i, 0, [px, py]); }
-    return (x2, y2) => { let [px, py] = un(x2, y2); const r = (v) => Math.round(v * 1000) / 1000;
-      if (i === 0) px = 0; else if (i === l.shape.length - 1) px = 1; else px = Math.min(l.shape[i + 1][0], Math.max(l.shape[i - 1][0], px)); l.shape[i] = [r(px), r(py)]; };
-  }, dbl: (x, y, W, H) => { const m = XY(W, H), i = l.shape.findIndex(([px, py]) => Math.hypot(m.x(px) - x, m.y(py) - y) < 10); if (i > 0 && i < l.shape.length - 1) l.shape.splice(i, 1); } } : {});
-  const shape = el("select", {}, [...SHAPES, "drawn"].map((s) => el("option", { value: s, selected: drawn ? s === "drawn" : s === l.shape }, s === "drawn" ? t("drawn") : s)));
-  shape.onchange = () => { l.shape = shape.value === "drawn" ? Array.from({ length: 9 }, (_, k) => [k / 8, Math.round(lfoValue(drawn ? "sine" : l.shape, k / 8) * 100) / 100]) : shape.value; touched(); paintEditor(); };
-  const byBeat = el("input", { type: "checkbox", checked: l.beats != null }); byBeat.onchange = () => { l.beats = byBeat.checked ? 1 : null; touched(); paintEditor(); };
-  card.append(c, drawn ? el("div", { class: "muted small" }, t("lfoHint")) : null, el("div", { class: "k2" }, el("label", {}, t("shape")), shape),
-    el("div", { class: "row" }, el("label", { class: "muted" }, byBeat, " ", t("inBeats"))),
-    l.beats != null ? knob(l, "beats", t("beats"), 0.0625, 32, 0.0625) : knob(l, "rate", t("rate"), 0.01, 40, 0.01),
-    knob(l, "delay", t("delay"), 0, 4, 0.01), knob(l, "rise", t("rise"), 0, 4, 0.01),
-    el("div", { class: "row" }, tick(l, "retrigger", t("retrigger")), tick(l, "once", t("once")), tick(l, "bipolar", t("bipolar")),
-      el("span", { class: "grow" }), el("button", { class: "small", onclick: () => { const n = lfoTab + 1; P.lfo.splice(lfoTab, 1); P.mod = P.mod.filter((m) => m.source !== "lfo" + n && m.via !== "lfo" + n); P.mod.forEach((m) => { for (const f of ["source", "via"]) { const k = /^lfo(\d)$/.exec(m[f]); if (k && Number(k[1]) > n) m[f] = "lfo" + (k[1] - 1); } }); lfoTab = Math.max(0, lfoTab - 1); touched(); paintEditor(); } }, t("remove"))));
-  return card;
 }
 
 // —— 调制、宏 ——
@@ -858,7 +797,7 @@ let live = false, liveTimer = null, midi = null;
 const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive: true });
 const liveBody = () => withSound({ tempo: Number($("tempo").value) || 120 });
 async function liveSet(first) {
-  try { const st = await api(first ? "/api/live/on" : "/api/live/set", liveBody()); live = true;
+  try { const st = await api(first ? "/api/live/on" : "/api/live/set", liveBody()); live = true; watchMotion();
     // 正面上挂的演奏效果器在这一页不要：这里听的是乐器本身
     if (first) post("/api/live/effects", { effects: [] }); say(`${st.device} · ${st.sample_rate} Hz · ${st.buffer_ms} ms`, "ok"); return true; }
   catch (e) { if (first) { live = false; return false; } say(e.message, "err"); return true; }
@@ -924,6 +863,14 @@ document.addEventListener("keyup", (e) => { if (sounding[e.code]) { keyOff(e.cod
 window.addEventListener("blur", () => Object.keys(sounding).forEach((c) => keyOff(c)));
 
 // —— 机架：旋钮 ——
+// 上下拖、双击回到本来的值、方向键：旋钮和小格子一个手感
+function grip(node, k) {
+  node.setAttribute("role", "slider"); node.setAttribute("tabindex", "0"); node.setAttribute("aria-label", k.label); node.setAttribute("aria-valuemin", k.min); node.setAttribute("aria-valuemax", k.max);
+  const set = (v) => { k.set(v); node.setAttribute("aria-valuenow", k.get()); }; node.setAttribute("aria-valuenow", k.get());
+  node.onpointerdown = (e) => { if (ro()) return; node.setPointerCapture(e.pointerId); const y0 = e.clientY, n0 = k.norm(k.get()); node.onpointermove = (m) => { set(k.from(Math.min(1, Math.max(0, n0 + (y0 - m.clientY) / (m.shiftKey ? 600 : 150))))); touched(false); }; node.onpointerup = node.onpointercancel = () => { node.onpointermove = node.onpointerup = node.onpointercancel = null; touched(); }; };
+  node.ondblclick = () => { if (ro() || k.def === undefined) return; set(k.def); touched(); };
+  node.onkeydown = (e) => { const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (!d || ro()) return; e.preventDefault(); set(k.int ? k.get() + d : k.from(Math.min(1, Math.max(0, k.norm(k.get()) + d * (e.shiftKey ? 0.002 : 0.01))))); touched(); };
+}
 function rot(obj, key, label, min, max, def, o = {}) {
   const log = o.log ?? (min > 0 && max / min >= 100), size = o.small ? 34 : 42, r = size / 2 - 5, c = size / 2;
   const get = () => Number(obj[key] ?? def ?? min), norm = (v) => Math.min(1, Math.max(0, log ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min))), from = (n) => (log ? min * Math.pow(max / min, n) : min + n * (max - min));
@@ -937,8 +884,15 @@ function rot(obj, key, label, min, max, def, o = {}) {
   const val = el("div", { class: "val" }), fmt = (v) => (o.int ? String(Math.round(v)) : Math.abs(v) >= 100 ? String(Math.round(v)) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2));
   const show = () => { const n = norm(get()), a = Math.PI * 0.75 + n * Math.PI * 1.5; svg.querySelector(".v").setAttribute("d", n > 0.002 ? arc(n) : ""); const p = svg.querySelector(".p"); p.setAttribute("x2", c + (r - 5) * Math.cos(a)); p.setAttribute("y2", c + (r - 5) * Math.sin(a)); val.textContent = fmt(get()); };
   const set = (v) => { v = Math.min(max, Math.max(min, v)); obj[key] = o.int ? Math.round(v) : Math.round(v * 10000) / 10000; show(); o.after && o.after(); };
-  svg.onpointerdown = (e) => { if (ro()) return; svg.setPointerCapture(e.pointerId); const y0 = e.clientY, n0 = norm(get()); svg.onpointermove = (m) => { set(from(Math.min(1, Math.max(0, n0 + (y0 - m.clientY) / (m.shiftKey ? 600 : 150))))); touched(false); }; svg.onpointerup = () => { svg.onpointermove = null; touched(); }; };
-  svg.ondblclick = () => { if (ro() || def === undefined) return; set(def); touched(); };
+  grip(svg, { label, min, max, def, int: o.int, get, set, norm, from });
+  // 有调制接着的：外面淡淡一圈是能推到哪，亮点是现在推到哪
+  if (o.mod !== undefined) {
+    const R = r + 4.5, spot = (n) => { const a = Math.PI * (0.75 + 1.5 * n); return [c + R * Math.cos(a), c + R * Math.sin(a)]; }, push = o.live || ((v, a) => v + a), ns = "http://www.w3.org/2000/svg";
+    const reach = document.createElementNS(ns, "path"), dot = document.createElementNS(ns, "circle"); reach.setAttribute("class", "reach"); dot.setAttribute("class", "spot"); dot.setAttribute("r", 2.8); svg.append(reach, dot);
+    rots.push(() => { const w = wiresTo(o.mod); reach.style.display = dot.style.display = w.length ? "" : "none"; if (!w.length) return; const [lo, hi] = reachOf(o.mod), a = norm(push(get(), lo)), b = norm(push(get(), hi)), [x0, y0] = spot(a), [x1, y1] = spot(b), tint = `var(${tintOf(w[0].source)})`;
+      reach.setAttribute("d", b - a > 0.005 ? `M ${x0} ${y0} A ${R} ${R} 0 ${b - a > 2 / 3 ? 1 : 0} 1 ${x1} ${y1}` : ""); reach.style.stroke = dot.style.fill = tint; move(); });
+    const move = () => { const m = now(), [x, y] = spot(norm(push(get(), (m && m.mods[o.mod]) || 0))); dot.setAttribute("cx", x); dot.setAttribute("cy", y); dot.style.opacity = m ? 1 : 0; }; lives.push(move);
+  }
   rots.push(show); show();
   return el("div", { class: "rot" + (o.small ? " sm" : ""), title: `${label}${o.unit ? " (" + o.unit + ")" : ""}` }, svg, el("div", { class: "lab" }, label), val);
 }
@@ -958,67 +912,237 @@ function paintDrawer() {
   drawAll();
 }
 
-// —— 一件波表音色，摆成机架：每一部分一格 ——
 let folds = {}; try { folds = JSON.parse(localStorage.getItem("muser-synth-folds") || "{}"); } catch (_) {}
 const setFold = (k) => (v) => { folds[k] = v; try { localStorage.setItem("muser-synth-folds", JSON.stringify(folds)); } catch (_) {} };
-function synthRack() {
-  const S = (k) => rot(...k), sm = { small: true };
-  const osc = (i) => { const o = P.osc[i], v = P.tables[o.table];
-    return unit({ id: "osc" + i, badge: "instrument", badgeText: "OSC", name: el("span", { class: "name" }, `${t("sOsc")} ${i + 1}`), what: srcMode(i) === "blend" ? `${wavName(o.blend.a.wav) || "A"} × ${wavName(o.blend.b.wav) || "B"}` : srcMode(i) === "audio" ? `${t("mAudio")} · ${o.sample.wav.split("/").pop()}` : srcMode(i) === "harm" ? `${t("mHarm")} · ${o.sample.wav.split("/").pop()}` : (typeof v === "string" ? v.replace("yinse:wavetable/", "") : t("inFile")) + (o.drift ? ` · ${t("driftCount", o.drift.tables.length + 1)}` : ""), folded: folds["osc" + i] ?? (i >= 1), setFold: setFold("osc" + i),
-      main: srcMode(i) === "blend" ? [rot(o.blend, "mix", t("mixK"), 0, 1, 0.5), rot(o, "level", t("level"), 0, 1, 0.8)] : srcMode(i) === "audio" ? [rot(o, "level", t("level"), 0, 1, 0.8), rot(o.sample, "root", t("rootKey"), 0, 127, 60, { int: true })] : [rot(o, "position", t("position"), 0, 1, 0), rot(o, "level", t("level"), 0, 1, 0.8)],
-      more: srcMode(i) === "audio" || srcMode(i) === "blend" ? [rot(o, "octave", t("octave"), -3, 3, 0, { int: true }), rot(o, "semi", t("semi"), -12, 24, 0, { int: true }), rot(o, "fine", t("fine"), -50, 50, 0), rot(o, "pan", t("pan"), -1, 1, 0), rot(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), rot(o.unison, "detune", t("detune"), 0, 1, 0.2), rot(o.unison, "spread", t("spread"), 0, 1, 0.6), srcMode(i) === "blend" ? rot(o, "stereo", t("stereo"), -0.5, 0.5, 0) : null,
-        rot(o, "am", "AM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "ring", "RING", 0, 1, 0, { colour: "var(--accent-2)" }), joinRot(o)] : [rot(o, "octave", t("octave"), -3, 3, 0, { int: true }), rot(o, "semi", t("semi"), -12, 24, 0, { int: true }), rot(o, "fine", t("fine"), -50, 50, 0), rot(o, "pan", t("pan"), -1, 1, 0), rot(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), rot(o.unison, "detune", t("detune"), 0, 1, 0.2), rot(o.unison, "spread", t("spread"), 0, 1, 0.6), rot(o, "stereo", t("stereo"), -0.5, 0.5, 0),
-        ...driftRots(o), rot(o.warp, "amount", t("warp"), 0, 1, 0), rot(o, "fm", "FM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "am", "AM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "ring", "RING", 0, 1, 0, { colour: "var(--accent-2)" }), joinRot(o)],
-      // 第二个往后的振荡器可以去掉（它上面的调制一起去掉）
-      buttons: i >= 1 && !ro() ? [el("button", { class: "small", title: `${t("removeOsc")} ${i + 1}`, onclick: () => dropOsc(i) }, "✕")] : null,
-      detail: () => openDrawer({ title: `${t("sOsc")} ${i + 1}`, build: () => [oscCard(i)] }) }); };
-  const E = P.env, F = P.filter;
-  // 六个大旋钮（正面上的那六个；存在音色里是它们的起点）
-  const PLAYK = [["bright", -1, 1], ["attack", -1, 1], ["release", -1, 1], ["motion", -1, 1], ["width", -1, 1], ["space", 0, 1]];
-  const big = unit({ id: "play", badge: "mix", badgeText: "PLAY", name: el("span", { class: "name" }, lang === "zh" ? "六个大旋钮" : "The six knobs"), what: lang === "zh" ? "0 = 本来的样子" : "0 = as designed",
-    main: PLAYK.map(([k, lo, hi]) => rot(P.play, k, lang === "zh" ? { bright: "亮度", attack: "起音", release: "收尾", motion: "动静", width: "宽度", space: "空间" }[k] : k, lo, hi, 0, { colour: "var(--accent)" })), more: [] });
-  const units = [big, ...P.osc.map((_, n) => osc(n)),
-    unit({ id: "filter", badge: "effect", badgeText: "FILTER", name: el("span", { class: "name" }, t("sFilter")), what: F.model, folded: folds.filter ?? false, setFold: setFold("filter"),
-      main: [rot(F, "cutoff", t("cutoff"), 20, 20000, 20000, { log: true }), rot(F, "resonance", t("resonance"), 0, 1, 0)],
-      more: [rot(F, "drive_db", t("drive"), 0, 36, 0), rot(F, "keytrack", t("keytrack"), 0, 1, 0), rot(P.sub, "level", t("subLevel"), 0, 1, 0), rot(P.noise, "level", t("noise"), 0, 1, 0), rot(P.voice, "glide", t("glide"), 0, 2, 0), rot(P, "level_db", t("levelDb"), -36, 18, 0)],
-      detail: () => openDrawer({ title: t("sFilter"), build: () => [restCard()] }) }),
-    unit({ id: "env", badge: "lfo", badgeText: "ENV", name: el("span", { class: "name" }, t("sEnv")), folded: folds.env ?? true, setFold: setFold("env"),
-      main: [rot(E.amp, "attack", t("attack"), 0.001, 4, 0.003, { log: true }), rot(E.amp, "decay", t("decay"), 0.001, 6, 0.2, { log: true }), rot(E.amp, "sustain", t("sustain"), 0, 1, 1), rot(E.amp, "release", t("release"), 0.001, 8, 0.08, { log: true }), rot(P, "velocity", t("velocity"), 0, 1, 0.8, { colour: "var(--accent-2)" })],
-      more: ["env2", "env3"].flatMap((k) => [rot(E[k], "attack", k + " A", 0.001, 4, 0.003, { log: true, colour: "var(--warn)" }), rot(E[k], "decay", k + " D", 0.001, 6, 0.2, { log: true, colour: "var(--warn)" }), rot(E[k], "sustain", k + " S", 0, 1, 1, { colour: "var(--warn)" }), rot(E[k], "release", k + " R", 0.001, 8, 0.08, { log: true, colour: "var(--warn)" })]),
-      detail: () => openDrawer({ title: t("sEnv"), build: () => [envCard()] }) }),
-    unit({ id: "lfo", badge: "lfo", badgeText: "LFO", name: el("span", { class: "name" }, t("sLfo")), what: `×${P.lfo.length}`, folded: folds.lfo ?? true, setFold: setFold("lfo"),
-      main: P.lfo.map((l, i) => (l.beats != null ? rot(l, "beats", `${i + 1} ${t("beats")}`, 0.0625, 32, 1, { log: true, colour: "var(--warn)" }) : rot(l, "rate", `${i + 1} Hz`, 0.01, 40, 2, { log: true, colour: "var(--warn)" }))), more: [],
-      detail: () => openDrawer({ title: t("sLfo"), build: () => [lfoCard()] }) }),
-    unit({ id: "mod", badge: "mix", badgeText: "MOD", name: el("span", { class: "name" }, t("sMod")), what: `${P.mod.length} →`, folded: folds.mod ?? false, setFold: setFold("mod"),
-      main: P.macros.filter((m) => m.name).map((m) => rot(m, "value", m.name, 0, 1, 0, { colour: "var(--accent-2)" })), more: [],
-      wires: [moveRow(), ...P.mod.map((m) => el("span", { class: "chip ctl" }, `${m.source} → ${m.target} ${m.amount}${m.via ? ` · ${t("via")} ${m.via}` : ""}`))].filter(Boolean),
-      detail: () => openDrawer({ title: t("sMod"), build: () => [modCard()] }) }),
-    unit({ id: "fx", badge: "effect", badgeText: "FX", name: el("span", { class: "name" }, t("sFx")), what: P.effects.length ? P.effects.map((e) => e.type).join(" → ") : t("noFx"),
-      // 正面：每个效果器头两个旋钮
-      main: P.effects.flatMap((e) => ((FXI[e.type] || { knobs: [] }).knobs.slice(0, 2)).map((k) => rot(e, k.name, k.name, k.min, k.max, k.default, { unit: k.unit, colour: "var(--accent-2)" }))), more: [],
-      detail: () => openDrawer({ title: t("sFx"), build: () => [fxCard()] }) }),
-    // 琶音器 / 音序：音色自己的（一层的写在这一层里，几层的写在最外面）
-    (() => { const A = arpHome();
-      return unit({ id: "arp", badge: "lfo", badgeText: "ARP", name: el("span", { class: "name" }, lang === "zh" ? "琶音器 · 音序" : "Arpeggiator"), what: A ? `${A.on === false ? "(off) " : ""}${A.mode} · ${A.rate}${(A.steps || []).length ? " · " + A.steps.length + " steps" : ""}` : t("noFx"),
-        main: A ? [rot(A, "rate", lang === "zh" ? "一步 拍" : "step beats", 0.0625, 2, 0.25, { colour: "var(--warn)" }), rot(A, "gate", lang === "zh" ? "长短" : "gate", 0.05, 1, 0.8, { colour: "var(--warn)" }), rot(A, "octaves", lang === "zh" ? "八度" : "octaves", 1, 4, 1, { int: true, colour: "var(--warn)" }), rot(A, "swing", lang === "zh" ? "摇摆" : "swing", 0, 0.5, 0, { colour: "var(--warn)" })] : [], more: [],
-        detail: () => openDrawer({ title: lang === "zh" ? "琶音器 · 音序" : "Arpeggiator", build: () => [arpCard()] }) }); })(),
-    // 几层的：加在一起以后的公共效果器
-    cur.stack.length > 1 || cur.common.length ? unit({ id: "cfx", badge: "mix", badgeText: "ALL", name: el("span", { class: "name" }, t("sCommonFx")), what: cur.common.length ? cur.common.map((e) => e.type).join(" → ") : t("noFx"),
-      main: cur.common.flatMap((e) => ((FXI[e.type] || { knobs: [] }).knobs.slice(0, 2)).map((k) => rot(e, k.name, k.name, k.min, k.max, k.default, { unit: k.unit, colour: "var(--warn)" }))), more: [],
-      detail: () => openDrawer({ title: t("sCommonFx"), build: () => [fxCard(cur.common, t("sCommonFx"), t("commonHint"))] }) }) : null,
-    cur.stack.length > 1 || cur.aux.length ? unit({ id: "aux", badge: "mix", badgeText: "AUX", name: el("span", { class: "name" }, t("sAux")), what: cur.aux.length ? cur.aux.map((e) => e.type).join(" → ") : t("noFx"),
-      main: cur.aux.flatMap((e) => ((FXI[e.type] || { knobs: [] }).knobs.slice(0, 2)).map((k) => rot(e, k.name, k.name, k.min, k.max, k.default, { unit: k.unit, colour: "var(--warn)" }))), more: [],
-      detail: () => openDrawer({ title: t("sAux"), build: () => [fxCard(cur.aux, t("sAux"), t("auxHint"))] }) }) : null].filter(Boolean);
-  fxWarm();
-  const flip = el("div", { class: "row rack-toolbar" }, el("b", {}, t("rackTitle")), el("span", { class: "tabs" }, ["front", "back"].map((k) => el("button", { class: side === k ? "on" : "", onclick: () => { side = k; pick1 = null; selCable = -1; paintEditor(); } }, t(k)))), P.osc.length < MAX_OSC && !ro() ? el("button", { class: "small", onclick: () => { const o = JSON.parse(JSON.stringify(P.osc[0])); delete o.by; delete o.sample; delete o.blend; Object.assign(o, { level: 0.5, octave: (P.osc[0].octave || 0) + (P.osc.length === 1 ? 1 : 0), fm: 0, am: 0, ring: 0, sync: false }); P.osc.push(o); touched(); paintEditor(); } }, `${t("addOsc")} ${P.osc.length + 1}`) : null,
-    side === "back" ? el("span", { class: "muted small" }, t("backHintSynth")) : null);
-  if (side !== "back") return el("div", {}, flip, el("div", { class: "rack", id: "rackBox" }, units));
-  // 背面：调制就是线。出口在右（包络 2、3，各个 LFO，宏，力度、音高、调制轮、随机），入口在左（每一格里能被管的东西）
+// —— 合成器的正面：一屏放下。上排振荡器和滤波器，中排包络、LFO、调制，底下是大旋钮和键盘；图和旋钮跟着正在响的音动 ——
+const TABS = ["sound", "mod", "fx", "arp", "layers"], ENVS = ["amp", "env2", "env3"];
+let tab = "sound", oscPage = {}; try { const k = localStorage.getItem("muser-synth-tab"); if (TABS.includes(k)) tab = k; } catch (_) {}
+function setTab(k) { tab = k; try { localStorage.setItem("muser-synth-tab", k); } catch (_) {} pick1 = null; selCable = -1; paintEditor(); }
+
+// 引擎报来的：正在响的那个音每样东西走到哪了（keys.rs 的 motion）。没在响就是空的
+let seen = null, watching = false, lives = [];
+const now = () => (seen && seen.layers && seen.layers[LA]) || null;
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+function paintMotion() { lives.forEach((f) => f()); document.querySelectorAll("canvas.live").forEach((c) => c._draw()); }
+async function watchMotion() {
+  if (watching) return; watching = true;
+  const rest = (ms) => new Promise((r) => setTimeout(r, ms));
+  while (live) {
+    if (document.hidden || still.matches || !cur || !cur.stack) { if (seen) { seen = null; paintMotion(); } await rest(300); continue; }
+    const was = !!(seen && (seen.point || seen.layers.some(Boolean))), at = performance.now();
+    try { const r = await fetch("/api/live/motion"); seen = r.ok ? await r.json() : null; } catch (_) { seen = null; }
+    const on = !!(seen && (seen.point || seen.layers.some(Boolean)));
+    if (on || was) paintMotion();
+    // 有声的时候一秒三十来回，没声的时候慢一点问
+    await rest(on ? Math.max(4, 32 - (performance.now() - at)) : 90);
+  }
+  watching = false; seen = null; paintMotion();
+}
+// 旋钮外面那一圈：接在它上面的调制能推到哪；推的是 LFO、包络，还是手（宏、力度、轮子……），颜色不一样
+const wiresTo = (target) => (P && target ? P.mod.filter((m) => m.target === target && m.amount) : []);
+function reachOf(target) {
+  let lo = 0, hi = 0;
+  for (const m of wiresTo(target)) { const l = /^lfo(\d)$/.exec(m.source), both = m.source === "key" || (l && P.lfo[l[1] - 1] && P.lfo[l[1] - 1].bipolar); if (both || m.amount < 0) lo -= Math.abs(m.amount); if (both || m.amount > 0) hi += Math.abs(m.amount); }
+  return [lo, hi];
+}
+const tintOf = (source) => (/^lfo\d$/.test(source) ? "--warn" : /^env\d$/.test(source) ? "--ok" : "--text");
+
+// 小格子：名字和数字，上下拖着改（八度、半音这种一格一格的）
+function cell(obj, key, label, min, max, def, o = {}) {
+  const out = el("b"), box = el("div", { class: "cell", title: label }, el("span", {}, label), out), get = () => Number(obj[key] ?? def);
+  const show = () => { const v = get(); out.textContent = o.int ? String(Math.round(v)) : v.toFixed(o.digits ?? 0); box.classList.toggle("set", v !== def); };
+  const set = (v) => { v = Math.min(max, Math.max(min, v)); obj[key] = o.int ? Math.round(v) : Math.round(v * 1000) / 1000; show(); };
+  grip(box, { label, min, max, def, int: o.int, get, set, norm: (v) => (v - min) / (max - min), from: (n) => min + n * (max - min) });
+  rots.push(show); show(); return box;
+}
+const panel = (id, tint, head, ...body) => el("section", { class: "panel edit", "data-id": id, style: `--c: var(${tint})` }, el("header", {}, head.flat()), ...body);
+const knobs = (...list) => el("div", { class: "knobs" }, list);
+const more = (title, build) => el("button", { class: "small quiet", title: t("detail"), "aria-label": `${title} · ${t("detail")}`, onclick: () => openDrawer({ title, build }) }, "⋯");
+const numbered = (names, at, used, go) => el("span", { class: "tabs" }, names.map((n, i) => el("button", { class: (i === at ? "on" : "") + (used(i) ? " used" : ""), "aria-pressed": String(i === at), onclick: () => go(i) }, n)));
+
+function tableOptions(i) {
+  const value = tableValue(i), isText = typeof value === "string";
+  const opts = [...L.basic.map((b) => [b, b]), ...L.wavetables.map((w) => [w.spec, `${lang === "zh" && w.zh ? w.zh + " · " : ""}${w.owner}/${w.name}${w.frames ? ` (${w.frames})` : ""}`])];
+  if (!isText || !opts.some((x) => x[0] === value)) opts.unshift([isText ? value : "", isText ? value : t("inFile")]);
+  return opts;
+}
+function tableSelect(i) {
+  const value = tableValue(i), isText = typeof value === "string";
+  const sel = el("select", { style: "flex:1;min-width:0", disabled: ro(), "aria-label": `${t("table")} ${i + 1}` }, tableOptions(i).map(([v, n]) => el("option", { value: v, selected: isText ? v === value : v === "" }, n)));
+  sel.onchange = () => sel.value && setTable(i, sel.value); return sel;
+}
+// 波表一帧一帧往后排，亮的那条是现在读到的（两帧之间也算）；上下拖换位置
+function tableCanvas(i, height, moved = () => {}) {
+  const o = P.osc[i];
+  return canvas(height, (g, W, H) => {
+    const F = cur.shapes[o.table] || [], n = F.length; if (!n) return;
+    const m = now(), pos = Math.min(1, Math.max(0, m ? m.osc[i] ?? 0 : o.reverse ? 1 - o.position : o.position)) * (n - 1), deep = n > 1 ? Math.min(W * 0.2, n * 9) : 0, up = H * 0.34, amp = H * (n > 1 ? 0.24 : 0.36), w = W - 20 - deep;
+    const line = (f, x0, y0) => { g.beginPath(); f.forEach((v, k) => { const x = x0 + (k / (f.length - 1)) * w, y = y0 - v * amp; k ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); };
+    const place = (f) => { const k = n > 1 ? f / (n - 1) : 0; return [10 + k * deep, n > 1 ? H - 10 - amp - k * up : H / 2]; };
+    g.lineWidth = 1; for (let f = n - 1; f >= 0 && n > 1; f--) { g.strokeStyle = color("--accent", 0.5 - 0.32 * (f / (n - 1))); line(F[f], ...place(f)); }
+    const lo = Math.floor(pos), hi = Math.min(n - 1, lo + 1), k = pos - lo, shape = F[lo].map((v, x) => v + (F[hi][x] - v) * k);
+    g.lineJoin = "round"; g.strokeStyle = color("--accent", 0.3); g.lineWidth = 6; line(shape, ...place(pos)); g.strokeStyle = color("--text"); g.lineWidth = 1.8; line(shape, ...place(pos));
+    // 叠了几张表的：右边一条，飘到第几层
+    if (o.drift) { const y = (v) => H - 10 - v * (H - 20), at = m && m.layer[i] != null ? m.layer[i] : o.drift.layer; g.fillStyle = color("--line-hi"); g.fillRect(W - 7, 10, 2, H - 20); g.fillStyle = color("--accent"); g.fillRect(W - 10, y(at) - 2, 8, 4); }
+  }, { live: true, down: (x, y, w, h) => { const y0 = y, p0 = o.position; return (x2, y2) => { o.position = Math.round(Math.min(1, Math.max(0, p0 + (y0 - y2) / (h * 0.7))) * 1000) / 1000; rots.forEach((f) => f()); moved(); }; } });
+}
+// 放录音的：波形和放到哪了；两段混的：两段叠着，混得多的那边亮
+function recordCanvas(i, height) {
+  const o = P.osc[i], blend = srcMode(i) === "blend", sides = blend ? [o.blend.a.wav, o.blend.b.wav] : [o.sample.wav];
+  sides.filter(Boolean).forEach((w) => { if (!(cur.waves || {})[w]) waveOf(w); });
+  return canvas(height, (g, W, H) => {
+    const m = now(), mix = blend ? Math.min(1, Math.max(0, o.blend.mix + ((m && m.mods[`osc${i + 1}.mix`]) || 0))) : 0, x = (p) => 8 + p * (W - 16);
+    sides.forEach((w, n) => { const pk = (((cur.waves || {})[w] || {}).peaks) || [], mid = blend ? H * (n ? 0.72 : 0.28) : H / 2, tall = blend ? H * 0.24 : H / 2 - 8;
+      g.strokeStyle = color("--accent", blend ? 0.2 + 0.8 * (n ? mix : 1 - mix) : 0.75); g.lineWidth = 1; g.beginPath(); pk.forEach((v, k) => { const px = x(k / Math.max(1, pk.length - 1)); g.moveTo(px, mid - v * tall); g.lineTo(px, mid + v * tall); }); g.stroke();
+      if (blend) { g.fillStyle = color("--dim"); g.font = "11px sans-serif"; g.fillText(`${"AB"[n]} ${wavName(w) || t("bEmpty")}`, 10, n ? H - 5 : 12); } });
+    if (!blend && m) { g.fillStyle = color("--text"); g.fillRect(x(Math.min(1, m.osc[i] || 0)) - 1, 4, 2, H - 8); }
+  }, { live: true });
+}
+// 图多高：窗口高就高一点，矮就矮一点；振荡器多、旋钮要排两行的时候也让一让。都是为了一屏放得下
+const tall = (h) => { const two = (Math.min(innerWidth, 1840) - 32) / (P.osc.length + 1) < 366; return Math.round(Math.max(66, Math.min(230, h + (innerHeight - 850) / 2 - (two ? 38 : 0)))); };
+function oscPanel(i) {
+  const o = P.osc[i], kind = srcMode(i), title = `${t("sOsc")} ${i + 1}`, other = otherOf(i), page = oscPage[i] || 0;
+  const r = (obj, key, label, lo, hi, def, to, extra = {}) => rot(obj, key, label, lo, hi, def, { colour: "var(--c)", mod: to && `osc${i + 1}.${to}`, ...extra });
+  const first = kind === "blend" ? r(o.blend, "mix", t("mixK"), 0, 1, 0.5, "mix") : kind === "audio" ? r(o.sample, "root", t("rootKey"), 0, 127, 60, "", { int: true }) : r(o, "position", t("position"), 0, 1, 0, "position");
+  const plain = kind === "builtin" || kind === "harm", joined = o.join && o.join.mode !== "none";
+  // "变形"那一页上有没有东西在起作用：有就在页签上亮一点，不会藏丢
+  const bent = (plain && ((o.warp.mode && o.warp.amount > 0) || o.fm > 0 || o.sync)) || o.am > 0 || o.ring > 0 || joined || o.drift || (o.stereo || 0) !== 0 || P.mod.some((m) => new RegExp(`^osc${i + 1}\\.(warp|fm|ring|join|stereo|phase|layer|drift)$`).test(m.target));
+  const step = (d) => { const list = tableOptions(i).filter((x) => x[0]), at = list.findIndex((x) => x[0] === tableValue(i)); setTable(i, list[(at + d + list.length) % list.length][0]); };
+  const name = plain && ro() ? tableSelect(i) : plain ? [el("button", { class: "small quiet", "aria-label": t("prev"), onclick: () => step(-1) }, "‹"), tableSelect(i), el("button", { class: "small quiet", "aria-label": t("next"), onclick: () => step(1) }, "›")]
+    : el("span", { class: "source", title: kind === "audio" ? o.sample.wav : "" }, kind === "audio" ? wavName(o.sample.wav) : t("srcBlend"));
+  return panel("osc" + i, "--accent", [el("b", {}, String(i + 1)), name, more(title, () => [oscCard(i)]), i >= 1 && !ro() ? el("button", { class: "small quiet", "aria-label": `${t("removeOsc")} ${i + 1}`, title: t("removeOsc"), onclick: () => dropOsc(i) }, "✕") : null],
+    plain ? tableCanvas(i, tall(112)) : recordCanvas(i, tall(112)),
+    el("div", { class: "cells" }, cell(o, "octave", t("octave"), -3, 3, 0, { int: true }), cell(o, "semi", t("semi"), -12, 24, 0, { int: true }), cell(o, "fine", t("fine"), -50, 50, 0), cell(o.unison, "voices", t("voicesK"), 1, 16, 1, { int: true })),
+    el("div", { class: "pages" }, [t("pgTone"), t("pgBend")].map((n, k) => el("button", { class: (k === page ? "on" : "") + (k && bent ? " used" : ""), "aria-pressed": String(k === page), onclick: () => { oscPage[i] = k; paintEditor(); } }, n))),
+    page === 0 ? knobs(first, r(o, "level", t("level"), 0, 1, 0.8, "level"), r(o, "pan", t("pan"), -1, 1, 0, "pan"), r(o.unison, "detune", t("detune"), 0, 1, 0.2, "detune"), r(o.unison, "spread", t("spread"), 0, 1, 0.6, "spread"), r(o, "stereo", t("stereoK"), -0.5, 0.5, 0, "stereo"))
+      : knobs(plain ? r(o.warp, "amount", o.warp.mode || t("warp"), 0, 1, 0, "warp") : null, plain ? r(o, "fm", `FM ← ${other}`, 0, 1, 0, "fm") : null, r(o, "am", `AM ← ${other}`, 0, 1, 0), r(o, "ring", `RING ← ${other}`, 0, 1, 0, "ring"),
+        joined ? r(o.join, "amount", (t("joins")[o.join.mode] || o.join.mode).split(/[: ：（(]/)[0], 0, 1, 0, "join") : null, o.drift ? [r(o.drift, "layer", t("driftAt"), 0, 1, 0.5, "layer"), r(o.drift, "depth", t("driftDepth"), 0, 1, 1, "drift")] : null,
+        ro() ? null : el("button", { class: "small quiet add", onclick: () => openDrawer({ title, build: () => [oscCard(i)] }) }, t("bendMore"))));
+}
+// 滤波器让多少声音过去（照引擎里那个状态变量滤波器算；k 越小越尖）
+function filterGain(model, k, cutoff, hz) {
+  const w = hz / cutoff, one = (q) => 1 / Math.hypot(1 - w * w, q * w), a = one(k), b = one(Math.max(1, k));
+  return model === "lp12" ? a : model === "lp24" ? a * b : model === "hp12" ? w * w * a : model === "hp24" ? w ** 4 * a * b : model === "bp12" ? w * a * Math.max(0.5, k) : model === "notch" ? Math.abs(1 - w * w) * a : 1;
+}
+function filterCanvas(height) {
+  const F = P.filter, lo = Math.log(20), hi = Math.log(20000), kOf = (r) => 2 * Math.max(0.02, Math.pow(1 - Math.min(0.98, r), 1.6));
+  const draw = (g, W, H, k, cut, line, fill) => { const y = (v) => Math.min(H + 4, Math.max(2, H * 0.36 - 20 * Math.log10(Math.max(1e-6, v)) * H / 66)); g.beginPath(); for (let x = 0; x <= W; x += 2) { const v = y(filterGain(F.model, k, cut, Math.exp(lo + (hi - lo) * x / W))); x ? g.lineTo(x, v) : g.moveTo(x, v); } g.strokeStyle = line; g.stroke(); if (fill) { g.lineTo(W, H); g.lineTo(0, H); g.closePath(); g.fillStyle = fill; g.fill(); } };
+  return canvas(height, (g, W, H) => {
+    g.strokeStyle = color("--line"); g.lineWidth = 1; for (const hz of [100, 1000, 10000]) { const x = W * (Math.log(hz) - lo) / (hi - lo); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+    const m = now(), off = F.model === "off"; g.lineWidth = m && !off ? 1 : 2; draw(g, W, H, kOf(F.resonance), F.cutoff, color("--accent-2", off ? 0.35 : m ? 0.4 : 1), color("--accent-2", 0.1));
+    if (m && !off) { g.lineWidth = 2; draw(g, W, H, m.filter[1], m.filter[0], color("--accent-2"), color("--accent-2", 0.14)); }
+  }, { live: true, down: (x, y, W, H) => { const c0 = Math.log(F.cutoff), r0 = F.resonance; return (x2, y2) => { F.cutoff = Math.round(Math.exp(Math.min(hi, Math.max(lo, c0 + (x2 - x) / W * (hi - lo))))); F.resonance = Math.round(Math.min(1, Math.max(0, r0 + (y - y2) / H)) * 100) / 100; rots.forEach((f) => f()); }; } });
+}
+function filterPanel() {
+  const F = P.filter, r = (obj, key, label, lo, hi, def, mod, extra = {}) => rot(obj, key, label, lo, hi, def, { colour: "var(--c)", mod, ...extra });
+  const model = el("select", { style: "flex:1;min-width:0", "aria-label": t("model"), disabled: ro() }, L.filters.map((m) => el("option", { value: m, selected: m === F.model }, m))); model.onchange = () => { F.model = model.value; touched(); };
+  return panel("filter", "--accent-2", [el("b", {}, t("filter")), model, more(t("sFilter"), () => [restCard()])], filterCanvas(tall(112)),
+    el("div", { class: "cells" }, cell(P.sub, "octave", t("subOct"), -2, 0, -1, { int: true }), cell(F, "drive_db", t("drive"), 0, 36, 0, { digits: 1 })),
+    el("div", { class: "grow" }), knobs(r(F, "cutoff", t("cutoff"), 20, 20000, 20000, "filter.cutoff", { log: true, live: (v, a) => v * Math.pow(2, a) }), r(F, "resonance", t("resonance"), 0, 1, 0, "filter.resonance"), r(F, "keytrack", t("keytrack"), 0, 1, 0), r(P.sub, "level", t("subLevel"), 0, 1, 0, "sub.level"), r(P.noise, "level", t("noise"), 0, 1, 0, "noise.level")));
+}
+// 包络：拖三个点；响着的时候一个亮点沿着线走
+function envCanvas(e, n, height) {
+  const SUS = 0.22, span = () => Math.max(0.05, e.attack + e.hold + e.decay + e.release) / (1 - SUS), bow = (x) => (Math.abs(e.curve) < 1e-3 ? x : (1 - Math.exp(-e.curve * x)) / (1 - Math.exp(-e.curve)));
+  const pts = (W, H) => { const s = (W - 20) / span(), top = 12, bot = H - 12, y = (v) => bot - v * (bot - top), xa = 10 + e.attack * s, xh = xa + e.hold * s, xd = xh + e.decay * s, xs = xd + SUS * span() * s; return { s, y, top, bot, xa, xh, xd, xs, xr: xs + e.release * s }; };
+  return canvas(height, (g, W, H) => {
+    const p = pts(W, H), m = now(), st = m && m.env[n];
+    const road = () => { g.beginPath(); g.moveTo(10, p.bot); g.lineTo(p.xa, p.top); g.lineTo(p.xh, p.top); for (let k = 1; k <= 24; k++) g.lineTo(p.xh + (p.xd - p.xh) * k / 24, p.y(1 + (e.sustain - 1) * bow(k / 24))); g.lineTo(p.xs, p.y(e.sustain)); for (let k = 1; k <= 24; k++) g.lineTo(p.xs + (p.xr - p.xs) * k / 24, p.y(e.sustain * (1 - bow(k / 24)))); };
+    road(); g.fillStyle = color("--ok", 0.1); g.fill(); let x = 0;
+    if (st && st[0] !== "idle") {
+      const k = Math.min(1, st[1]); x = st[0] === "attack" ? 10 + (p.xa - 10) * k : st[0] === "hold" ? p.xa + (p.xh - p.xa) * k : st[0] === "release" ? p.xs + (p.xr - p.xs) * k : st[1] <= 1 ? p.xh + (p.xd - p.xh) * k : p.xs - (p.xs - p.xd) * Math.exp(1 - st[1]);
+      g.save(); g.beginPath(); g.rect(0, 0, x, H); g.clip(); road(); g.fillStyle = color("--ok", 0.22); g.fill(); g.restore();
+    }
+    road(); g.strokeStyle = color("--ok"); g.lineWidth = 2; g.stroke();
+    g.fillStyle = color("--ok"); for (const [px, py] of [[p.xa, p.top], [p.xd, p.y(e.sustain)], [p.xr, p.bot]]) { g.beginPath(); g.arc(px, py, 4, 0, 7); g.fill(); }
+    if (x) { g.strokeStyle = color("--text", 0.35); g.lineWidth = 1; g.beginPath(); g.moveTo(x, 4); g.lineTo(x, H - 4); g.stroke(); g.fillStyle = color("--text"); g.beginPath(); g.arc(x, p.y(st[2]), 4.5, 0, 7); g.fill(); }
+  }, { live: true, down: (x, y, W, H) => {
+    const p = pts(W, H), d = [[p.xa, p.top], [p.xd, p.y(e.sustain)], [p.xr, p.bot]].map(([px, py]) => Math.hypot(px - x, py - y)), which = d.indexOf(Math.min(...d)), start = { attack: e.attack, decay: e.decay, release: e.release };
+    return (x2, y2) => { const dt = (x2 - x) / p.s, r = (v) => Math.round(Math.max(0.001, v) * 1000) / 1000;
+      if (which === 0) e.attack = r(start.attack + dt); else if (which === 1) { e.decay = r(start.decay + dt); e.sustain = Math.round(Math.min(1, Math.max(0, (p.bot - y2) / (p.bot - p.top))) * 100) / 100; } else e.release = r(start.release + dt); rots.forEach((f) => f()); };
+  } });
+}
+function envPanel() {
+  const n = Math.max(0, ENVS.indexOf(envTab)), e = P.env[ENVS[n]], used = (k) => k > 0 && P.mod.some((m) => m.source === ENVS[k] || m.via === ENVS[k]);
+  const r = (key, label, lo, hi, def, log) => rot(e, key, label, lo, hi, def, { colour: "var(--c)", log });
+  return panel("env", "--ok", [el("b", {}, t("env")), numbered([t("amp"), "2", "3"], n, used, (k) => { envTab = ENVS[k]; paintEditor(); }), el("span", { class: "grow" }), n && !used(n) ? el("span", { class: "muted small" }, t("notWired")) : null], envCanvas(e, n, tall(104)),
+    knobs(r("attack", t("attack"), 0.001, 4, 0.003, true), r("hold", t("holdT"), 0, 2, 0, false), r("decay", t("decay"), 0.001, 6, 0.2, true), r("sustain", t("sustain"), 0, 1, 1), r("release", t("release"), 0.001, 8, 0.08, true), r("curve", t("envCurve"), 0, 8, 4, false)));
+}
+function lfoCanvas(l, n, height) {
+  const drawn = Array.isArray(l.shape), XY = (W, H) => ({ x: (p) => 10 + p * (W - 20), y: (v) => H - 12 - v * (H - 24) });
+  return canvas(height, (g, W, H) => {
+    const m = XY(W, H), st = now() && now().lfo[n], base = m.y(l.bipolar ? 0.5 : 0); g.strokeStyle = color("--line-hi"); g.lineWidth = 1; g.beginPath(); g.moveTo(10, base); g.lineTo(W - 10, base); g.stroke();
+    const road = (to) => { g.beginPath(); const N = 200; for (let k = 0; k <= N; k++) { const p = to * k / N, x = m.x(p), y = m.y(lfoValue(l.shape, p)); k ? g.lineTo(x, y) : g.moveTo(x, y); } };
+    if (st) { road(st[0]); g.lineTo(m.x(st[0]), base); g.lineTo(m.x(0), base); g.closePath(); g.fillStyle = color("--warn", 0.2); g.fill(); }
+    road(1); g.strokeStyle = color("--warn"); g.lineWidth = 2; g.stroke();
+    if (drawn) { g.fillStyle = color("--warn"); for (const [px, py] of l.shape) { g.beginPath(); g.arc(m.x(px), m.y(py), 4.5, 0, 7); g.fill(); } }
+    if (st) { const x = m.x(st[0]); g.strokeStyle = color("--text", 0.35); g.lineWidth = 1; g.beginPath(); g.moveTo(x, 4); g.lineTo(x, H - 4); g.stroke(); g.fillStyle = color("--text"); g.beginPath(); g.arc(x, m.y(l.bipolar ? st[1] / 2 + 0.5 : st[1]), 4.5, 0, 7); g.fill(); }
+  }, drawn ? { live: true, down: (x, y, W, H) => {
+    const m = XY(W, H), un = (x2, y2) => [Math.min(1, Math.max(0, (x2 - 10) / (W - 20))), Math.min(1, Math.max(0, (H - 12 - y2) / (H - 24)))];
+    let i = l.shape.findIndex(([px, py]) => Math.hypot(m.x(px) - x, m.y(py) - y) < 10);
+    if (i < 0) { const [px, py] = un(x, y); i = l.shape.findIndex((q) => q[0] > px); if (i < 0) i = l.shape.length; l.shape.splice(i, 0, [px, py]); }
+    return (x2, y2) => { let [px, py] = un(x2, y2); const r = (v) => Math.round(v * 1000) / 1000;
+      if (i === 0) px = 0; else if (i === l.shape.length - 1) px = 1; else px = Math.min(l.shape[i + 1][0], Math.max(l.shape[i - 1][0], px)); l.shape[i] = [r(px), r(py)]; };
+  }, dbl: (x, y, W, H) => { const m = XY(W, H), i = l.shape.findIndex(([px, py]) => Math.hypot(m.x(px) - x, m.y(py) - y) < 10); if (i > 0 && i < l.shape.length - 1) l.shape.splice(i, 1); } } : { live: true });
+}
+function dropLfo(at) {
+  const n = at + 1; P.lfo.splice(at, 1); P.mod = P.mod.filter((m) => m.source !== "lfo" + n && m.via !== "lfo" + n);
+  P.mod.forEach((m) => { for (const f of ["source", "via"]) { const k = /^lfo(\d)$/.exec(m[f]); if (k && Number(k[1]) > n) m[f] = "lfo" + (k[1] - 1); } }); lfoTab = Math.max(0, at - 1); touched(); paintEditor();
+}
+function lfoPanel() {
+  const l = P.lfo[lfoTab], used = (k) => P.mod.some((m) => m.source === "lfo" + (k + 1) || m.via === "lfo" + (k + 1)), ed = !ro();
+  const add = ed && P.lfo.length < 4 ? el("button", { class: "small quiet", "aria-label": t("addLfo"), title: t("addLfo"), onclick: () => { P.lfo.push({ shape: "sine", rate: 2, beats: null, retrigger: true, once: false, delay: 0, rise: 0, bipolar: true, phase: 0 }); lfoTab = P.lfo.length - 1; touched(); paintEditor(); } }, "+") : null;
+  const head = [el("b", {}, "LFO"), numbered(P.lfo.map((_, i) => String(i + 1)), lfoTab, used, (k) => { lfoTab = k; paintEditor(); }), add, el("span", { class: "grow" })];
+  if (!l) return panel("lfo", "--warn", head, el("p", { class: "muted small hollow" }, t("noLfo")));
+  const drawn = Array.isArray(l.shape), shape = el("select", { "aria-label": t("shape"), disabled: ro() }, [...SHAPES, "drawn"].map((s) => el("option", { value: s, selected: drawn ? s === "drawn" : s === l.shape }, s === "drawn" ? t("drawn") : s)));
+  shape.onchange = () => { l.shape = shape.value === "drawn" ? Array.from({ length: 9 }, (_, k) => [k / 8, Math.round(lfoValue(drawn ? "sine" : l.shape, k / 8) * 100) / 100]) : shape.value; touched(); paintEditor(); };
+  head.push(shape, ed ? el("button", { class: "small quiet", "aria-label": `${t("remove")} LFO ${lfoTab + 1}`, title: t("remove"), onclick: () => dropLfo(lfoTab) }, "✕") : null);
+  const beat = { get on() { return l.beats != null; }, set on(v) { l.beats = v ? 1 : null; } }, r = (key, label, lo, hi, def, log) => rot(l, key, label, lo, hi, def, { colour: "var(--c)", log });
+  const cv = lfoCanvas(l, lfoTab, tall(104)); if (drawn) cv.title = t("lfoHint");
+  return panel("lfo", "--warn", head, cv, el("div", { class: "split" }, knobs(l.beats != null ? r("beats", t("beats"), 0.0625, 32, 1, true) : r("rate", t("rate"), 0.01, 40, 2, true), r("delay", t("delay"), 0, 4, 0), r("rise", t("rise"), 0, 4, 0)),
+    el("div", { class: "ticks" }, tick(beat, "on", t("byBeat"), { after: paintEditor }), tick(l, "retrigger", t("retrigger")), tick(l, "bipolar", t("bipolar")), tick(l, "once", t("once")))));
+}
+// 什么在动、谁在推：一个去处一行，响着的时候后面的条跟着推了多少走
+function wirePanel() {
+  const rows = [...new Set(P.mod.map((m) => m.target))].map((target) => {
+    const all = P.mod.filter((m) => m.target === target), bar = el("i"), most = Math.max(...reachOf(target).map(Math.abs), 1e-6), who = all.map((m) => m.source + (m.via ? `×${m.via}` : "")).join(" + "); bar.style.background = `var(${tintOf(all[0].source)})`;
+    lives.push(() => { const n = now(), v = n ? Math.max(-1, Math.min(1, (n.mods[target] || 0) / most)) : 0; bar.style.left = `${50 + Math.min(0, v) * 50}%`; bar.style.width = `${Math.abs(v) * 50}%`; });
+    return el("div", { class: "wire", title: `${who} → ${target}` }, el("span", {}, target, el("span", { class: "muted" }, ` ← ${who}`)), el("span", { class: "meter" }, bar)); });
+  return panel("voice", "--text", [el("b", {}, t("pgVoice")), el("span", { class: "grow" }), el("button", { class: "small quiet", onclick: () => setTab("mod") }, `${t("mod")} ${P.mod.length} ›`)],
+    el("div", { class: "wires-live" }, rows.length ? rows : el("p", { class: "muted small hollow" }, t("noWires"))),
+    knobs(rot(P, "level_db", t("levelDb"), -36, 18, 0, { colour: "var(--c)", mod: "level", live: (v, a) => v + 20 * Math.log10(Math.max(0.001, 1 + a)) }), rot(P, "velocity", t("velocityK"), 0, 1, 0.8, { colour: "var(--c)" }), rot(P.voice, "glide", t("glide"), 0, 2, 0, { colour: "var(--c)" })));
+}
+const PLAYK = [["bright", -1, 1], ["attack", -1, 1], ["release", -1, 1], ["motion", -1, 1], ["width", -1, 1], ["space", 0, 1]];
+function addOsc() {
+  const o = JSON.parse(JSON.stringify(P.osc[0])); delete o.by; delete o.sample; delete o.blend;
+  Object.assign(o, { level: 0.5, octave: (P.osc[0].octave || 0) + (P.osc.length === 1 ? 1 : 0), fm: 0, am: 0, ring: 0, sync: false }); P.osc.push(o); touched(); paintEditor();
+}
+// 底下一直在的：六个大旋钮、宏、试听、键盘
+function dock() {
+  const p = playParts(), names = lang === "zh" ? { bright: "亮度", attack: "起音", release: "收尾", motion: "动静", width: "宽度", space: "空间" } : {};
+  const ask = el("details", { class: "ask" }, el("summary", { class: "small", title: t("keys"), "aria-label": t("keys") }, "?"), el("div", {}, p.enable, p.hint, p.many));
+  const box = ro() ? null : el("div", { class: "row", id: "abBox" }); if (box) abPaint(box);
+  return el("div", { class: "dock" }, el("div", { class: "dock-row" },
+    el("div", { class: "knobs edit" }, PLAYK.map(([k, lo, hi]) => rot(P.play, k, names[k] || k, lo, hi, 0, { mod: k === "width" ? "width" : "", colour: "var(--accent)" })), P.macros.filter((m) => m.name).map((m) => rot(m, "value", m.name, 0, 1, 0, { colour: "var(--text)" }))),
+    el("div", { class: "audition-controls" }, p.phrase, p.hold, p.chord, p.velocity, p.bend, box, p.check, ask)), p.kb);
+}
+function synthPage() {
+  const st = cur.stack, ed = !ro(), count = { mod: P.mod.length, fx: P.effects.length + (cur.common || []).length + (cur.aux || []).length, arp: arpHome() ? 1 : 0, layers: st.length > 1 ? st.length : 0 };
+  const bar = el("div", { class: "tabbar" }, el("nav", { "aria-label": "Synth" }, TABS.map((k) => el("button", { class: k === tab ? "on" : "", "aria-current": k === tab ? "page" : null, "data-tab": k, onclick: () => setTab(k) }, t("tabs")[k], count[k] ? el("small", {}, String(count[k])) : null))),
+    st.length > 1 && tab !== "layers" ? el("span", { class: "row", style: "margin:0" }, el("span", { class: "muted small" }, t("layer")), numbered(st.map((_, n) => "ABCD"[n]), LA, () => false, (n) => { setLayer(n); paintEditor(); })) : null, el("span", { class: "grow" }),
+    tab === "sound" && ed && P.osc.length < MAX_OSC ? el("button", { class: "small", onclick: addOsc }, `${t("addOsc")} ${P.osc.length + 1}`) : null,
+    tab === "mod" ? el("span", { class: "tabs" }, [["front", "asTable"], ["back", "asCables"]].map(([k, n]) => el("button", { class: side === k ? "on" : "", onclick: () => { side = k; pick1 = null; selCable = -1; paintEditor(); } }, t(n)))) : null);
+  const body = tab === "mod" ? (side === "back" ? synthCables() : el("div", { class: "sheet wide" }, modCard())) : tab === "arp" ? el("div", { class: "sheet" }, arpCard()) : tab === "layers" ? layerBar()
+    : tab === "fx" ? el("div", { class: "sheets" }, fxCard(), st.length > 1 || cur.common.length ? fxCard(cur.common, t("sCommonFx"), t("commonHint")) : null, st.length > 1 || cur.aux.length ? fxCard(cur.aux, t("sAux"), t("auxHint")) : null)
+    : el("div", { class: "front" }, el("div", { class: "row-a", style: `--n: ${P.osc.length + 1}` }, P.osc.map((_, i) => oscPanel(i)), filterPanel()), el("div", { class: "row-b" }, envPanel(), lfoPanel(), wirePanel()));
+  fxWarm(); return [bar, el("div", { class: "page" }, body), dock()];
+}
+// 调制画成线：出口在右（包络 2、3，各个 LFO，宏，力度、音高、调制轮、随机），入口在左（每一格里能被管的东西）
+function synthCables() {
   const back = (id, title, badge, ins, outs) => el("div", { class: "unit", "data-id": id }, el("div", { class: "top" }, el("span", { class: "name" }, title), el("span", { class: "badge " + badge[0] }, badge[1])),
     el("div", { class: "jacks" }, el("div", {}, ins.map(([jid, lab]) => jack("in ctl", jid, lab))), el("div", {}, outs.map(([jid, lab]) => jack("out ctl", jid, lab)))));
   const oscIns = (n) => [...OSC_T, ...(P.osc[n - 1].blend ? ["mix"] : []), ...(P.osc[n - 1].drift ? ["layer", "drift"] : [])].map((k) => [`osc${n}.${k}`, k]);
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.id = "cables";
-  return el("div", {}, flip, el("div", { class: "rack back", id: "rackBox" },
+  return el("div", {}, el("p", { class: "muted small" }, t("backHintSynth")), el("div", { class: "rack back", id: "rackBox" },
     ...P.osc.map((_, n) => back("osc" + n, `${t("sOsc")} ${n + 1}`, ["instrument", "OSC"], oscIns(n + 1), [])),
     back("filter", t("sFilter"), ["effect", "FILTER"], [["filter.cutoff", "cutoff"], ["filter.resonance", "resonance"], ["sub.level", "sub"], ["noise.level", "noise"], ["pitch", "pitch"], ["level", "level"], ["width", "width"]], []),
     back("env", t("sEnv"), ["lfo", "ENV"], [], [["env2", "env2"], ["env3", "env3"]]),
@@ -1326,7 +1450,7 @@ async function play(notes) {
 let ab = null;
 function abStop() { if (ab) { ab.src.forEach((s) => s.stop()); ab.ctx.close(); ab = null; } const box = $("abBox"); if (box) abPaint(box); }
 function abPaint(box) {
-  box.replaceChildren(...(ab ? [["A", "abA"], ["B", "abB"]].map(([k, name], i) => el("button", { class: "small" + (ab.on === i ? " primary" : ""), "data-ab": k, onclick: () => { ab.on = i; ab.gain.forEach((g, n) => g.gain.setTargetAtTime(n === i ? ab.level[n] : 0, ab.ctx.currentTime, 0.01)); abPaint(box); } }, t(name))).concat(el("button", { class: "small", "data-ab": "stop", onclick: abStop }, t("abStop")), el("span", { class: "muted small" }, t("abHint")))
+  box.replaceChildren(...(ab ? [["A", "abA"], ["B", "abB"]].map(([k, name], i) => el("button", { class: "small" + (ab.on === i ? " primary" : ""), "data-ab": k, title: t("abHint"), onclick: () => { ab.on = i; ab.gain.forEach((g, n) => g.gain.setTargetAtTime(n === i ? ab.level[n] : 0, ab.ctx.currentTime, 0.01)); abPaint(box); } }, t(name))).concat(el("button", { class: "small", "data-ab": "stop", onclick: abStop }, t("abStop")), el("span", { class: "muted small hint" }, t("abHint")))
     : [el("button", { class: "small", "data-ab": "go", onclick: () => abGo() }, t("ab"))]));
 }
 async function abGo() {
@@ -1349,7 +1473,8 @@ async function abGo() {
     ab = { ctx, src, gain, level, on: 1, lufs: got.map((g) => g.lufs) }; say(""); const box = $("abBox"); if (box) abPaint(box);
   } catch (e) { ctx.close(); say(e.message, "err"); }
 }
-function playCard() {
+// 试听要用的几样：键盘、按钮、开关。合成器那一页摆在底下一条，机架摆成一块
+function playParts() {
   const [lo, hi] = cur.range || (P && P.range) || [36, 84], vel = () => Number(velIn.value);
   const velIn = el("input", { type: "range", min: 0.1, max: 1, step: 0.05, value: kbVel });
   const white = [0, 2, 4, 5, 7, 9, 11], keys = []; for (let k = lo; k <= hi; k++) keys.push(k);
@@ -1376,12 +1501,18 @@ function playCard() {
   sw.onchange = async () => { kbOn = sw.checked; kbStarted = true; try { localStorage.setItem("muser-synth-keys", kbOn ? "on" : "off"); } catch (_) {} if (kbOn) await kbStart(); else kbStop(); hint.hidden = !kbOn; hint.textContent = t("keysHint") + (kbOn && !live ? " " + t("keysOld") : ""); sw.blur(); drawKb(); };
   const hint = el("div", { class: "muted small", hidden: !kbOn }, t("keysHint") + (kbOn && !live ? " " + t("keysOld") : ""));
   const phrase = () => play([[root, 0, 1], [root, 1, 0.5], [root + 7, 1.5, 0.5], [root + 12, 2, 1], [root + 10, 3, 0.5], [root + 7, 3.5, 0.5], [root, 4, 2]].map((n) => [...n, vel()]));
-  const checkBtn = el("button", { onclick: async () => { report = t("checking"); $("report").textContent = report; try { const body = withSound({ tempo: Number($("tempo").value) || 120, pitch: root }); report = (await api("/api/check", body)).text; } catch (e) { report = e.message; } $("report").textContent = report; } }, t("check"));
-  return el("div", { class: "card audition-panel" }, el("h2", {}, t("play")), kb,
-    el("div", { class: "row audition-controls" }, el("button", { class: "primary", onclick: phrase }, t("phrase")), el("button", { onclick: () => play([[root, 0, 8, vel()]]) }, t("hold")),
-      el("button", { onclick: () => play([0, 3, 7, 10].map((d) => [root + d, 0, 4, vel()])) }, t("chord")), velocityControl(velIn, v => { kbVel = v; if (!live) bankSoon(true); }), el("label", { class: "key-enable" }, sw, t("keys")), bendSelect(), el("span", { class: "grow" }), checkBtn), ro() ? null : (() => { const box = el("div", { class: "row", id: "abBox" }); abPaint(box); return box; })(), hint,
-    !P ? null : el("div", { class: "small " + (P.voice.mono ? "" : "muted"), style: P.voice.mono ? "color:var(--warn)" : "" }, P.voice.mono ? t("monoNote") : t("polyNote", P.voice.polyphony)),
-    el("pre", { id: "report" }, report));
+  // 体检说的话放在抽屉里
+  const checkBtn = el("button", { title: t("check"), onclick: async () => {
+    const say2 = (x) => { report = x; const box = $("report"); if (box) box.textContent = x; };
+    report = t("checking"); openDrawer({ title: t("check"), build: () => [el("pre", { id: "report" }, report)] });
+    try { say2((await api("/api/check", withSound({ tempo: Number($("tempo").value) || 120, pitch: root }))).text); } catch (e) { say2(e.message); } } }, t("checkShort"));
+  return { kb, hint, check: checkBtn, phrase: el("button", { class: "primary", onclick: phrase }, t("phrase")), hold: el("button", { onclick: () => play([[root, 0, 8, vel()]]) }, t("hold")), chord: el("button", { onclick: () => play([0, 3, 7, 10].map((d) => [root + d, 0, 4, vel()])) }, t("chord")),
+    velocity: velocityControl(velIn, v => { kbVel = v; if (!live) bankSoon(true); }), enable: el("label", { class: "key-enable" }, sw, t("keys")), bend: bendSelect(),
+    many: !P ? null : el("div", { class: "small " + (P.voice.mono ? "" : "muted"), style: P.voice.mono ? "color:var(--warn)" : "" }, P.voice.mono ? t("monoNote") : t("polyNote", P.voice.polyphony)) };
+}
+function playCard() {
+  const p = playParts(), box = ro() ? null : el("div", { class: "row", id: "abBox" }); if (box) abPaint(box);
+  return el("div", { class: "card audition-panel" }, el("h2", {}, t("play")), p.kb, el("div", { class: "row audition-controls" }, p.phrase, p.hold, p.chord, p.velocity, p.enable, p.bend, el("span", { class: "grow" }), p.check), box, p.hint, p.many);
 }
 
 // —— 顶上：名字、保存 ——
@@ -1425,64 +1556,26 @@ function explorePanel() {
         el("div", { class: "found-copy" }, el("div", {}, p.tags.map((x) => tags[x] || x).join(" · ")), el("div", { class: "muted small" }, p.recipe)),
         EX.kept[p.id] ? el("button", { class: "small", onclick: () => openOne(EX.kept[p.id]) }, t("openIt")) : el("button", { class: "small", onclick: () => exploreKeep(p) }, t("exKeep"))); }));
 }
-// Show the frames of the loaded oscillator table. The foreground follows its current position.
-function wavetablePreview() {
-  const osc = P?.osc?.[0], frames = osc && cur.shapes?.[osc.table];
-  if (!frames?.length || frames[0].length < 2) return null;
-  const value = P.tables[osc.table];
-  const caption = typeof value === "string" ? value.split("/").pop() : osc.table;
-  const plot = canvas(92, (g, w, h) => {
-    const left = 10, width = w - 34, mid = h * .57, amplitude = h * .32, depth = 12;
-    const pos = Math.max(0, Math.min(1, osc.reverse ? 1 - osc.position : osc.position)) * (frames.length - 1);
-    g.strokeStyle = color("--line"); g.lineWidth = .6;
-    for (let i = 0; i <= 8; i++) { const x = left + width * i / 8; g.beginPath(); g.moveTo(x, 6); g.lineTo(x, h - 5); g.stroke(); }
-    for (const level of [-1,0,1]) { const y = mid + level * amplitude; g.beginPath(); g.moveTo(left, y); g.lineTo(w - 8, y); g.stroke(); }
-    function trace(frame, next, blend, shift) {
-      g.beginPath(); frame.forEach((v, k) => { const x = left + shift + width*k/(frame.length-1), y = mid - shift*.78 - (v+(next[k]-v)*blend)*amplitude;
-        if (k) g.lineTo(x,y); else g.moveTo(x,y); }); g.stroke();
-    }
-    const layers = Math.min(8, frames.length);
-    g.strokeStyle = color("--accent-2", .36); g.lineWidth = 1;
-    for (let i=layers-1; i>=0 && layers>1; i--) { const f = frames[Math.round(i/(layers-1)*(frames.length-1))]; trace(f,f,0,depth*i/(layers-1)); }
-    const low=Math.floor(pos), high=Math.min(low+1,frames.length-1);
-    g.strokeStyle=color("--accent"); g.lineWidth=1.8; g.lineJoin="round";
-    trace(frames[low],frames[high],pos-low,frames.length>1 ? depth*pos/(frames.length-1) : 0);
-  });
-  plot.setAttribute("aria-hidden", "true");
-  return el("figure", { class:"table-preview" }, el("figcaption", {}, el("span", {}, `OSC 1 · ${t("oscTable")}`), el("strong", {}, caption)), plot);
-}
 let metadataOpen = false;
-function instrumentHead(editable, layered) {
-  const kind = isDrum() ? "drum" : isRack() ? "rack" : "synth";
-  const title = displayName(cur.spec, cur.zh), owner = cur.spec.split("/").at(-2);
+function instrumentHead(editable) {
+  const kind = isDrum() ? "drum" : isRack() ? "rack" : "synth", owner = cur.spec.split("/").at(-2), all = [...L.mine, ...L.library].map((i) => i.spec), at = all.indexOf(cur.spec);
   const zh = el("input", {type:"text", id:"zh", value:cur.zh || "", disabled:!editable});
   const desc = el("input", {type:"text", id:"desc", value:cur.description || "", disabled:!editable});
   zh.oninput = desc.oninput = () => { cur.zh = zh.value; cur.description = desc.value; dirty = true; paintHead(); };
-  const meta = el("details", { class:"patch-metadata", open:metadataOpen }, el("summary", {}, t("metadata")),
-    el("div", {class:"metadata-fields"}, ...(editable ? [el("label", {}, t("zhName"),zh), el("label", {}, t("descLabel"),desc)] : []),
+  const meta = el("details", { class:"patch-metadata", open:metadataOpen }, el("summary", { title: t("metadata"), "aria-label": t("metadata") }, "i"),
+    el("div", {class:"metadata-fields"}, el("span", { class: "muted" }, `${t(kind + "Kind")} · ${owner}`), ...(editable ? [el("label", {}, t("zhName"),zh), el("label", {}, t("descLabel"),desc)] : [cur.description ? el("span", {}, cur.description) : null]),
       el("code", {}, cur.spec), el("span", {class:"muted"}, cur.summary), cur.base ? el("span", {class:"muted"}, `${t("based")} ${cur.base}`) : null));
   meta.ontoggle = () => { if (meta.isConnected) metadataOpen = meta.open; };
-  const preview = null; // 顶上不画波表：多个振荡器的时候只画一个说不清楚，各个振荡器的图在它自己的「详细」里
-  return el("section", {class:"patch-head"+(preview ? " with-preview" : ""), id:"head"},
-    el("div", {class:"patch-copy"}, el("div", {class:"patch-family"}, el("span", {class:"family-bar", "aria-hidden":"true"}),t(kind+"Kind"), el("span", {class:"family-owner"},owner)),
-      el("h1", {}, title), cur.description ? el("p", {class:"patch-description", title:cur.description},cur.description) : null,
-      el("div", {class:"patch-actions"}, editable ? el("button", {class:"primary",id:"saveBtn",onclick:save},t("save")) : null,
-        el("button", {class:editable ? "" : "primary",title:editable ? t("own") : t("readonly"),onclick:()=>makeOwn(cur.spec)},t("own")),meta)), preview);
+  const step = (d) => el("button", { class: "quiet", "aria-label": t(d < 0 ? "prev" : "next"), title: t(d < 0 ? "prev" : "next"), disabled: all.length < 2, onclick: () => openOne(all[(at + d + all.length) % all.length]) }, d < 0 ? "‹" : "›");
+  return [el("div", { class: "patch-picker" }, step(-1), el("button", { id: "patchName", title: cur.description || cur.spec, "aria-expanded": String(browserOpen), "aria-controls": "browserContents", onclick: () => showBrowser(!browserOpen) }, el("span", { class: "kind-mark km-" + kind, "aria-hidden": "true" }), el("strong", {}, displayName(cur.spec, cur.zh)), " ▾"), step(1)),
+    editable ? el("button", {class:"primary",id:"saveBtn",onclick:save},t("save")) : null, el("button", {class:editable ? "" : "primary",title:editable ? t("own") : t("readonly"),onclick:()=>makeOwn(cur.spec)},t("own")), meta];
 }
 function paintEditor() {
   const box = $("editor");
-  if (!cur) { box.replaceChildren(el("div", { class: "card muted", id: "empty" }, t("empty"))); return; }
-  const layered = false, editable = cur.editable;
-  box.className = ro() ? "ro" : "";
-  rots = [];
-  const kids = [instrumentHead(editable, layered)];
-  if (isDrum()) {
-    kids.push(drumView());
-  } else if (isRack()) {
-    kids.push(playCard(), rackView());
-  } else {
-    kids.push(playCard(), layerBar(), synthRack());
-  }
+  if (!cur) { $("patchbar").replaceChildren(el("button", { onclick: () => showBrowser(!browserOpen) }, `${t("browser")} ▾`)); box.replaceChildren(el("div", { class: "card muted", id: "empty" }, t("empty"))); return; }
+  box.className = (ro() ? "ro " : "") + (cur.stack ? "synth" : ""); rots = []; lives = [];
+  $("patchbar").replaceChildren(...instrumentHead(cur.editable).filter(Boolean));
+  const kids = isDrum() ? [drumView()] : isRack() ? [playCard(), rackView()] : synthPage();
   box.replaceChildren(...kids); paintDrawer(); paintHead(); drawAll(); rots.forEach((f) => f()); requestAnimationFrame(drawCables);
 }
 function paintAll() {
@@ -1493,7 +1586,8 @@ function paintAll() {
 }
 $("language").onclick = () => { lang = lang === "zh" ? "en" : "zh"; try { localStorage.setItem("muser-synth-language", lang); } catch (_) {} paintAll(); };
 $("tempo").onchange = () => { bankSoon(true); drawAll(); }; $("find").oninput = paintList; $("new").onclick = () => makeOwn(null, "synth"); $("newRack").onclick = () => makeOwn(null, "rack"); $("newDrum").onclick = () => makeOwn(null, "drum"); $("explore").onclick = openExplore;
-window.addEventListener("resize", drawAll);
+let high = innerHeight, sizing = null;
+window.addEventListener("resize", () => { drawAll(); if (Math.abs(innerHeight - high) > 8 && cur && cur.stack) { clearTimeout(sizing); sizing = setTimeout(() => { high = innerHeight; paintEditor(); }, 150); } });
 window.addEventListener("pagehide", () => { if (live) navigator.sendBeacon("/api/live/off", new Blob(["{}"], { type: "application/json" })); });
 window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
 document.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "s" && cur && cur.editable) { e.preventDefault(); if (dirty) save(); } });
@@ -1501,7 +1595,7 @@ api("/api/catalog").then((c) => { CAT = c; }).catch(() => {});
 window.addEventListener("resize", () => requestAnimationFrame(drawCables));
 // 从正面过来的：地址里带着要开哪一件、哪一层
 loadList().then(async () => { paintAll(); const q = new URLSearchParams(location.search), want = q.get("spec"); const first = L.mine[0] || L.library[0];
-  if (want) { await openOne(want); const n = Number(q.get("layer")); if (n && cur && cur.stack && cur.stack[n]) { setLayer(n); paintEditor(); } } else if (first) openOne(first.spec); }).catch((e) => say(e.message, "err"));
+  if (want) { await openOne(want); const n = Number(q.get("layer")); if (n && cur && cur.stack && cur.stack[n]) { setLayer(n); paintEditor(); } } else if (first) openOne(first.spec); if (!cur && !want && !first) showBrowser(true); }).catch((e) => say(e.message, "err"));
 </script>
 </body>
 </html>

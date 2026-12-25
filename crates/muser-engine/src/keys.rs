@@ -23,6 +23,9 @@ const QUEUE: usize = 8192;
 const AHEAD: f64 = 0.08;
 /// 换乐器时旧的淡出多少秒。
 const FADE: f64 = 0.03;
+/// 每几块看一眼正在响的音（十几毫秒），问一回接着看几眼。
+const LOOK: usize = 10;
+const WATCH: usize = 40;
 
 enum Cmd {
     /// 换乐器：名字、参数、速度；建好没有从回信里说。乐器不能在线程之间递，所以在乐器线程里建。
@@ -53,6 +56,9 @@ struct Shared {
     /// 最近的峰值（f32 的位）。
     peak: AtomicU32,
     error: Mutex<Option<String>>,
+    /// 正在响的音的样子，和还有几回要更新（有人看才算）。
+    motion: Mutex<Option<crate::yinse_synth::Motions>>,
+    watched: AtomicUsize,
 }
 
 /// 现在的样子。
@@ -224,6 +230,12 @@ impl Keys {
     /// 全部松开。
     pub fn all_off(&self) {
         let _ = self.cmd.send(Cmd::AllOff);
+    }
+
+    /// 正在响的音现在的样子（波表合成器才有）。有人问，乐器线程才算：问了以后接着更新半秒。
+    pub fn motion(&self) -> Option<crate::yinse_synth::Motions> {
+        self.shared.watched.store(WATCH, Ordering::Relaxed);
+        self.shared.motion.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     pub fn status(&self) -> KeysStatus {
@@ -512,6 +524,7 @@ impl Engine {
 fn run(sr: f64, sh: &Shared, cmds: &mpsc::Receiver<Cmd>, tx: &mut spsc::Producer<[f32; 2]>) {
     let mut engine = Engine::new(sr);
     let mut out = [[0f32; 2]; BLOCK];
+    let mut blocks = 0usize;
     loop {
         loop {
             match cmds.try_recv() {
@@ -540,6 +553,14 @@ fn run(sr: f64, sh: &Shared, cmds: &mpsc::Receiver<Cmd>, tx: &mut spsc::Producer
                 sh.peak.store(peak.to_bits(), Ordering::Relaxed);
             }
             made = true;
+            blocks += 1;
+            if blocks.is_multiple_of(LOOK) && sh.watched.load(Ordering::Relaxed) > 0 {
+                sh.watched.fetch_sub(1, Ordering::Relaxed);
+                // 页面正拿着就算了，下一眼再说：这条线程不等人
+                if let Ok(mut m) = sh.motion.try_lock() {
+                    *m = engine.now.as_ref().and_then(TrackInstrument::motion);
+                }
+            }
             // 一块之间也看一眼消息：按键别等这一轮填完
             if let Ok(c) = cmds.try_recv() {
                 engine.handle(c);

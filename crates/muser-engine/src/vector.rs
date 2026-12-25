@@ -64,6 +64,11 @@ impl Default for VectorState {
 }
 
 impl VectorState {
+    /// 点现在在哪（横、竖）。
+    pub fn point(&self) -> [f64; 2] {
+        self.at.unwrap_or([0.5; 2])
+    }
+
     /// 绕着 `at`（横、竖、走多远）走 `dt` 秒，返回每层多响（等功率：平方加起来是 1）。
     pub fn step(&mut self, v: &Vector, [x, y, depth]: [f64; 3], layers: usize, bpm: f64, dt: f64) -> [f32; 4] {
         let rate = v.beats.map_or(v.rate, |b| bpm / 60.0 / b);

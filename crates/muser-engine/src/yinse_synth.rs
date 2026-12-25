@@ -1223,6 +1223,33 @@ enum Target {
 }
 
 impl Target {
+    /// 加出来的量放在哪一格。
+    fn slot(self) -> usize {
+        match self {
+            Self::Position(i) => A_POS + i,
+            Self::WarpAmount(i) => A_WARP + i,
+            Self::OscLevel(i) => A_LEVEL + i,
+            Self::OscPitch(i) => A_PITCH + i,
+            Self::OscPan(i) => A_PAN + i,
+            Self::Detune(i) => A_DETUNE + i,
+            Self::Fm(i) => A_FM + i,
+            Self::Ring(i) => A_RING + i,
+            Self::Mix(i) => A_MIX + i,
+            Self::Join(i) => A_JOIN + i,
+            Self::Layer(i) => A_LAYER + i,
+            Self::Drift(i) => A_DRIFT + i,
+            Self::Spread(i) => A_SPREAD + i,
+            Self::Phase(i) => A_PHASE + i,
+            Self::Stereo(i) => A_STEREO + i,
+            Self::Pitch => A_ALL,
+            Self::Cutoff => A_ALL + 1,
+            Self::Resonance => A_ALL + 2,
+            Self::SubLevel => A_ALL + 3,
+            Self::NoiseLevel => A_ALL + 4,
+            Self::Level => A_ALL + 5,
+            Self::Width => A_ALL + 6,
+        }
+    }
     fn parse(s: &str, oscs: usize) -> Option<Self> {
         if let Some((o, what)) = s.split_once('.') {
             let i = o.strip_prefix("osc").and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=oscs).contains(n)).map(|n| n - 1);
@@ -1377,6 +1404,17 @@ impl SynthParams {
             lo,
             hi,
         ))
+    }
+
+    /// 音量包络，算上大旋钮的起音、收尾。
+    fn amp_env(&self, p: &SynthPatch) -> Env {
+        let e = p.env.amp.clone();
+        if self.play[1] == 0.0 && self.play[2] == 0.0 {
+            return e;
+        }
+        let (a, r) = (30f64.powf(self.play[1]), 8f64.powf(self.play[2]));
+        // 起音拉长有个头（两秒半，本来就比这长的不动）：不然慢的铺底拧到头要半分钟才响
+        Env { attack: (e.attack * a).min(e.attack.max(2.5)), decay: e.decay * r, release: e.release * r, ..e }
     }
 
     pub fn apply(&mut self, loaded: &Loaded, params: &muser_core::InstrumentParams) -> Result<(), String> {
@@ -1619,6 +1657,9 @@ struct Voice {
     /// 这个音两边的差放大几倍（`width`）：这一段从多少走到多少。
     width: (f64, f64),
     last: [f64; MAX_OSC],
+    /// 这一段的调制、LFO（走到一圈的几成、现在的值）：给编辑页看的（[`Motion`]）。
+    add: [f64; A_ALL + 8],
+    lfo_now: [(f64, f64); 4],
 }
 
 impl Voice {
@@ -1707,6 +1748,32 @@ fn halfband() -> [f64; 63] {
     }
     h.iter_mut().for_each(|v| *v /= sum);
     h
+}
+
+/// 正在响的一个音现在的样子：编辑页照着它让图和旋钮动。
+#[derive(Clone, Debug, Serialize)]
+pub struct Motion {
+    pub key: Option<u8>,
+    /// 三个包络：在哪一截、走了这一截的几成（衰减走完了还会往上数）、现在的高度。
+    pub env: [(&'static str, f64, f64); 3],
+    /// 每个 LFO：在一圈里的哪儿、现在的值。
+    pub lfo: Vec<(f64, f64)>,
+    /// 每个振荡器：读到波表的几成（`reverse` 已经算进去）；放录音的是读到录音的几成。
+    pub osc: Vec<f64>,
+    /// 叠着几张波表的（`drift`）：现在飘到第几层（0 第一张、1 最后一张）。
+    pub layer: Vec<Option<f64>>,
+    /// 滤波器：截止多少 Hz、状态变量滤波器的 k（越小越尖）。
+    pub filter: (f64, f64),
+    /// 调制的每个去处现在被推了多少（`filter.cutoff` 是八度，`pitch` 是半音）。
+    pub mods: std::collections::BTreeMap<String, f64>,
+}
+
+/// 一件乐器现在的样子：每层一个（没在响的是空的），和四角之间的点。
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Motions {
+    pub layers: Vec<Option<Motion>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub point: Option<[f64; 2]>,
 }
 
 pub struct YinseSynth {
@@ -1835,6 +1902,8 @@ impl YinseSynth {
             amp_prev: 0.0,
             width: (1.0, 1.0),
             last: [0.0; MAX_OSC],
+            add: [0.0; A_ALL + 8],
+            lfo_now: [(0.0, 0.0); 4],
         }
     }
 
@@ -1856,6 +1925,41 @@ impl YinseSynth {
         })
     }
 
+    /// 最近按下的、还在响的那个音，现在每样东西走到哪了。
+    fn motion(&self) -> Option<Motion> {
+        let v = self.voices.iter().filter(|v| v.sounding()).max_by_key(|v| (v.held, v.order))?;
+        let p = &self.loaded.patch;
+        let amp = self.params.amp_env(p);
+        let env = std::array::from_fn(|i| {
+            let (e, st) = ([&amp, &p.env.env2, &p.env.env3][i], &v.envs[i]);
+            let (stage, long) = match st.stage {
+                Stage::Idle => ("idle", 0.0),
+                Stage::Attack => ("attack", e.attack),
+                Stage::Hold => ("hold", e.hold),
+                Stage::Decay => ("decay", e.decay),
+                Stage::Release => ("release", e.release),
+            };
+            (stage, st.t / long.max(1e-5), st.level)
+        });
+        let osc = v.osc.iter().enumerate().map(|(i, st)| match self.loaded.samples.get(i).copied().flatten() {
+            Some(data) if p.osc[i].sample.is_some() => st.spos[0] / data.data.len().max(1) as f64,
+            _ => {
+                let table = &self.params.tables[i].unwrap_or(self.loaded.tables[self.loaded.osc_table[i]]).table;
+                st.position / (table.num_frames().max(2) - 1) as f64
+            }
+        });
+        let mods = p.mods.iter().filter_map(|m| Some((m.target.clone(), v.add[Target::parse(&m.target, p.osc.len())?.slot()])));
+        Some(Motion {
+            key: v.key,
+            env,
+            lfo: v.lfo_now[..p.lfo.len()].to_vec(),
+            osc: osc.collect(),
+            layer: v.osc.iter().map(|o| o.drift.as_ref().map(|d| d.layer_now())).collect(),
+            filter: (v.g.atan() * self.sr * 2.0 / PI, v.k),
+            mods: mods.collect(),
+        })
+    }
+
     /// 调制轮和触后现在的值：手上的加谱子里的。
     fn touched(&self) -> [f64; 2] {
         self.touch.unwrap_or_else(|| self.want())
@@ -1874,15 +1978,7 @@ impl YinseSynth {
         let v = &mut self.voices[vi];
         v.press += (v.pressed - v.press) * (dt / TOUCH).min(1.0);
         // 大旋钮：起音、收尾改的是音量包络的时间
-        let play = self.params.play;
-        let amp = if play[1] != 0.0 || play[2] != 0.0 {
-            let (a, r) = (30f64.powf(play[1]), 8f64.powf(play[2]));
-            // 起音拉长有个头（两秒半，本来就比这长的不动）：不然慢的铺底拧到头要半分钟才响
-            let attack = (p.env.amp.attack * a).min(p.env.amp.attack.max(2.5));
-            Env { attack, decay: p.env.amp.decay * r, release: p.env.amp.release * r, ..p.env.amp.clone() }
-        } else {
-            p.env.amp.clone()
-        };
+        let (play, amp) = (self.params.play, self.params.amp_env(p));
         let envs = [&amp, &p.env.env2, &p.env.env3];
         // 这个音的第一段：下面那些慢慢走过去的量直接就位
         let fresh = v.lfo_age == 0.0 && v.amp == 0.0;
@@ -1904,7 +2000,8 @@ impl YinseSynth {
             let rate = l.beats.filter(|b| *b > 0.0).map_or(l.rate, |b| self.bpm / 60.0 / b);
             let ph = if l.retrigger { v.lfo_phase[i] } else { self.free_lfo[i] };
             let ph = if l.once { ph.min(0.999_999) } else { ph.fract() };
-            let mut x = lfo_value(&l.shape, (ph + l.phase).fract().min(if l.once { 0.999_999 } else { 1.0 }));
+            let along = (ph + l.phase).fract().min(if l.once { 0.999_999 } else { 1.0 });
+            let mut x = lfo_value(&l.shape, along);
             if l.bipolar {
                 x = 2.0 * x - 1.0;
             }
@@ -1916,40 +2013,15 @@ impl YinseSynth {
                 1.0
             };
             lfo[i] = x * fade;
+            v.lfo_now[i] = (along, lfo[i]);
             v.lfo_phase[i] += rate * dt;
         }
         v.lfo_age += dt;
         v.since_off += dt;
         // 调制矩阵
         let mut add = [0.0f64; A_ALL + 8];
-        let slot = |t: Target| -> usize {
-            match t {
-                Target::Position(i) => A_POS + i,
-                Target::WarpAmount(i) => A_WARP + i,
-                Target::OscLevel(i) => A_LEVEL + i,
-                Target::OscPitch(i) => A_PITCH + i,
-                Target::OscPan(i) => A_PAN + i,
-                Target::Detune(i) => A_DETUNE + i,
-                Target::Fm(i) => A_FM + i,
-                Target::Ring(i) => A_RING + i,
-                Target::Mix(i) => A_MIX + i,
-                Target::Join(i) => A_JOIN + i,
-                Target::Layer(i) => A_LAYER + i,
-                Target::Drift(i) => A_DRIFT + i,
-                Target::Spread(i) => A_SPREAD + i,
-                Target::Phase(i) => A_PHASE + i,
-                Target::Stereo(i) => A_STEREO + i,
-                Target::Pitch => A_ALL,
-                Target::Cutoff => A_ALL + 1,
-                Target::Resonance => A_ALL + 2,
-                Target::SubLevel => A_ALL + 3,
-                Target::NoiseLevel => A_ALL + 4,
-                Target::Level => A_ALL + 5,
-                Target::Width => A_ALL + 6,
-            }
-        };
         for (wire, t) in &loaded.mods {
-            add[slot(*t)] += wire.value(1.0 + play[3], |s| match s {
+            add[t.slot()] += wire.value(1.0 + play[3], |s| match s {
                 Source::Env(i) => env[i],
                 Source::Lfo(i) => lfo[i],
                 Source::Velocity => v.velocity,
@@ -1960,6 +2032,7 @@ impl YinseSynth {
                 Source::Macro(i) => self.params.macros[i],
             });
         }
+        v.add = add;
         let bend = self.bend[usize::from(v.channel.min(15))] * p.pitch_bend;
         let base = v.pitch + bend + add[A_ALL];
         for (i, o) in p.osc.iter().enumerate() {
@@ -3281,6 +3354,18 @@ impl Playable for Layered {
         }
     }
 
+    fn motion(&self) -> Option<Motions> {
+        let mut layers: Vec<_> = self.synths.iter().map(YinseSynth::motion).collect();
+        // 效果器的参数被推了多少：不分哪个音，没有音在响的时候不报
+        for m in &self.fx_mods {
+            if let Some(l) = &mut layers[m.layer] {
+                let chain = ["effects", "common", "aux"][usize::from(m.chain.min(2))];
+                l.mods.insert(format!("{chain}{}.{}", m.index + 1, m.param), if m.last.is_nan() { 0.0 } else { m.last - m.base });
+            }
+        }
+        Some(Motions { layers, point: self.inst.vector.is_some().then(|| self.vector.point()) })
+    }
+
     fn process(&mut self, buffer: &mut AudioBuffer<f32>) {
         // 有琶音器、有接起来的几段、有四角转圈：64 个样本一小段地算，每段开头把该弹、该放、该换的给各层（一毫秒多一格，够准了）
         if (self.arp.is_some() || self.inst.splice.is_some() || self.inst.vector.is_some()) && buffer.num_channels() >= 2 {
@@ -4061,6 +4146,36 @@ mod tests {
         };
         assert!(bad("velocity", "vector.x").contains("shared by all the notes") && bad("lfo1", "vector.z").contains("vector.depth"));
         assert_eq!(bad("lfo1", "vector.x"), "");
+    }
+
+    /// 页面上看的样子：没在响是空的；按下去包络往上走、LFO 往前走、调制推了多少对得上；松开以后收尾，收完又空了。
+    #[test]
+    fn the_sounding_note_can_be_watched() {
+        let doc = r#"{ "format": "muser-yinse-synth", "name": "w", "tables": { "a": "sine" }, "osc": [ { "table": "a", "level": 0.6 } ], "lfo": [ { "rate": 2, "shape": "saw_up", "bipolar": false } ],
+            "filter": { "model": "lp12", "cutoff": 1000 }, "mod": [ { "source": "lfo1", "target": "filter.cutoff", "amount": 2 }, { "source": "env2", "target": "osc1.level", "amount": 0.5 } ],
+            "env": { "amp": { "attack": 0.2, "decay": 0.1, "sustain": 0.5, "release": 0.1 }, "env2": { "attack": 0.4 } } }"#;
+        let inst: &'static Instrument = Box::leak(Box::new(parse(doc, Path::new("/tmp/w.yinse.json")).unwrap()));
+        let mut w = Layered::new(inst, Params::of(inst));
+        w.prepare(&ProcessSpec { sample_rate: 48_000.0, max_block_size: 480, num_channels: 2 });
+        let run = |w: &mut Layered, seconds: f64| {
+            for _ in 0..(seconds * 100.0).round() as usize {
+                w.process(&mut AudioBuffer::new(2, 480));
+            }
+            w.motion().unwrap().layers.remove(0)
+        };
+        let note = NoteRef { channel: 0, key: 60, id: None };
+        assert!(run(&mut w, 0.05).is_none(), "nothing sounds yet");
+        w.note_on(note, 0.8, false);
+        let m = run(&mut w, 0.1).unwrap();
+        assert_eq!((m.key, m.env[0].0), (Some(60), "attack"));
+        assert!((m.env[0].1 - 0.5).abs() < 0.01 && (m.env[0].2 - 0.5).abs() < 0.01, "half way up: {:?}", m.env[0]);
+        assert!((m.lfo[0].0 - 0.2).abs() < 0.01 && (m.mods["filter.cutoff"] - 0.4).abs() < 0.02, "{m:?}");
+        assert!((m.mods["osc1.level"] - 0.125).abs() < 0.01 && (m.filter.0 / (1000.0 * 2f64.powf(m.mods["filter.cutoff"])) - 1.0).abs() < 0.01, "{m:?}");
+        let m = run(&mut w, 0.5).unwrap();
+        assert!(m.env[0].0 == "decay" && m.env[0].1 > 1.0 && (m.env[0].2 - 0.5).abs() < 1e-6, "sustaining: {:?}", m.env[0]);
+        w.note_off(note, 0.0);
+        assert_eq!(run(&mut w, 0.05).unwrap().env[0].0, "release");
+        assert!(run(&mut w, 0.1).is_none(), "and it is over");
     }
 
     /// 按重一点（触后）、经过另一个来源、弯：揉得多深跟着手走；整个键盘的、一个键的、谱子里画的都行。

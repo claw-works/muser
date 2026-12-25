@@ -256,6 +256,11 @@ impl DriftState {
         }
     }
 
+    /// 第一个声部现在飘到哪（0 第一张表、1 最后一张）。
+    pub fn layer_now(&self) -> f64 {
+        self.paths.first().map_or(0.0, |p| p.y.clamp(0.0, 1.0))
+    }
+
     /// 新的一个音。
     pub fn start(&mut self, seed: f64, voices: usize) {
         self.paths = (0..voices).map(|u| Path::new(seed, u)).collect();

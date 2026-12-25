@@ -107,8 +107,8 @@ yinse/
 5. Use it in the project (`"instrument": "yinse:synth/local/talking-bass"`), automate its macros, **render and let the person listen**.
    The check only rules out what is plainly wrong; whether it sounds right is theirs to say.
 
-For a person there is a page: `muser yinse edit --project song.muser.json --open` (the "Synth" tab of `muser studio`). It shows the tables, the envelopes and
-the LFOs as pictures to drag, plays live from the computer keyboard, runs the check, and saves into this machine's library
+For a person there is a page: `muser yinse edit --project song.muser.json --open` (the "Synth" tab of `muser studio`). It shows the tables, the filter, the envelopes and
+the LFOs on one screen as pictures to drag (they move with the sounding note; modulation, effects, arpeggiator and layers have a tab each), plays live from the computer or a MIDI keyboard, runs the check, and saves into this machine's library
 (`$MUSER_HOME/yinse/instruments/synth/local/<name>/`, by default under `~/.local/share/muser`; found by every project as `yinse:synth/local/<name>`) - the files it writes are the ones described
 here (an instrument made from a library one keeps its `base` and only what was changed).
 
@@ -264,7 +264,7 @@ Measured on fourteen library synths (basses, leads, keys, plucks, pads, a bell),
 - **phase and width**: `osc1.phase` alone cannot be heard; against a second, equal oscillator it moves a comb through the sound (half a cycle: the odd harmonics vanish). `osc[].stereo` (-0.5 … 0.5) lets the right ear
   read that far behind the left: wide with one voice and no beating. In mono it thins out: keep it under 0.25, and at 0 on a bass. Neither does anything to an oscillator that plays a recording. `width` needs sides to work on
   (unison `spread`, `pan`, `stereo`); it does not touch the effects.
-- **ready-made movements** (`muser yinse set x moves+=breathe`; in the edit page a row of buttons): `breathe` (brightness, slowly up and down) · `open` (each note begins narrow and dark, and opens) ·
+- **ready-made movements** (`muser yinse set x moves+=breathe`; in the edit page a row of buttons under "Modulation"): `breathe` (brightness, slowly up and down) · `open` (each note begins narrow and dark, and opens) ·
   `swirl` (left and right turn around each other) · `hollow` (a copy of oscillator 1 slides through it) · `sway` (wide and narrow over eight beats) · `pump` (ducks on each beat).
   Each is one LFO (there are four) and a few modulations, printed when added: change them afterwards (`lfo1.rate=0.3`, `mod1.amount=0.5`, `mod-=1`). It adds what it needs: a filter if there is none, some stereo if the sound is mono.
 - **where a movement belongs**: how the sound moves by itself goes in the instrument; when and how much in a song goes on the track (`automation` of `motion`, `bright`, `width`, `vector_x` or a macro). Tie the two with a macro: the instrument says what it moves, the song draws it.

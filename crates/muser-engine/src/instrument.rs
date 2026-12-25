@@ -62,6 +62,10 @@ pub(crate) trait Playable {
     fn taps(&self) -> &[AudioBuffer<f32>] {
         &[]
     }
+    /// 正在响的音现在的样子（波表合成器的编辑页看）。默认没有。
+    fn motion(&self) -> Option<crate::yinse_synth::Motions> {
+        None
+    }
 }
 
 fn midi_event(message: MidiMessage) -> manguebyte::prelude::Event {
@@ -267,6 +271,10 @@ impl TrackInstrument {
     /// 上一次 [`process`](Self::process) 送到总线的各路直接输出（立体声，帧数与那一块相同）。
     pub fn taps(&self) -> &[AudioBuffer<f32>] {
         self.inner.taps()
+    }
+    /// 正在响的音现在的样子（只有波表合成器有）。
+    pub fn motion(&self) -> Option<crate::yinse_synth::Motions> {
+        self.inner.motion()
     }
 }
 

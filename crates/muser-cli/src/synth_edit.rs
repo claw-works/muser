@@ -1090,6 +1090,7 @@ fn live(state: &State, what: &str, body: &Value) -> Result<Value, String> {
                 "press" => keys.press(body["key"].as_u64().map(|k| k.min(127) as u8), body["value"].as_u64().unwrap_or(0).min(127) as u8),
                 "all-off" => keys.all_off(),
                 "status" => return Ok(status(keys)),
+                "motion" => return Ok(serde_json::to_value(keys.motion()).unwrap_or(Value::Null)),
                 _ => return Err("not found".into()),
             }
             Ok(json!({}))
@@ -1596,6 +1597,8 @@ fn handle(mut req: tiny_http::Request, port: u16, state: &State) {
             });
             answer(req, r.map(|r| json!({ "text": muser_engine::synth_check::text(&r).lines().skip(1).collect::<Vec<_>>().join("\n") })));
         }
+        // 正在响的音现在的样子：页面上的图和旋钮照着动
+        (Method::Get, "/api/live/motion") => answer(req, live(state, "motion", &Value::Null)),
         (Method::Post, p) if p.starts_with("/api/live/") => answer(req, live(state, &p["/api/live/".len()..], &body)),
         (Method::Post, "/api/save") => answer(req, save(state, &body)),
         (Method::Post, "/api/create") => answer(req, create(state, &body)),
