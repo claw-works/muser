@@ -8,12 +8,12 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use crate::drift::DRIFTS;
-use crate::yinse_synth::{self as ys, JOINS, WARPS};
+use crate::yinse_synth::{self as ys, JOINS, SCALES, WARPS};
 use crate::yssinger::fft;
 use crate::RenderSettings;
 
 /// 做什么用的：名字、量的时候弹哪个键、按多久（秒）。
-pub const KINDS: &[(&str, u8, f64)] = &[("bass", 33, 0.6), ("pluck", 57, 0.3), ("pad", 57, 1.8), ("lead", 69, 0.9), ("strange", 52, 2.4)];
+pub const KINDS: &[(&str, u8, f64)] = &[("bass", 33, 0.6), ("pluck", 57, 0.3), ("pad", 57, 1.8), ("lead", 69, 0.9), ("strange", 52, 2.4), ("tune", 57, 2.4)];
 const SR: u32 = 48_000;
 
 /// 随机数：同一个种子出来的每次一样。
@@ -41,10 +41,10 @@ impl Dice {
             (v * 1000.0).round() / 1000.0
         }
     }
-    fn chance(&mut self, p: f64) -> bool {
+    pub fn chance(&mut self, p: f64) -> bool {
         self.unit() < p
     }
-    fn pick<'a, T>(&mut self, list: &'a [T]) -> &'a T {
+    pub fn pick<'a, T>(&mut self, list: &'a [T]) -> &'a T {
         &list[((self.unit() * list.len() as f64) as usize).min(list.len() - 1)]
     }
 }
@@ -62,14 +62,14 @@ pub fn random(kind: &str, d: &mut Dice, tables: &[String]) -> Value {
         }
     };
     let count = if d.chance(0.35) { 3 } else { 2 };
-    let short = matches!(kind, "bass" | "pluck");
+    let short = matches!(kind, "bass" | "pluck" | "tune");
     let mut mods: Vec<Value> = Vec::new();
     let mut link = |source: &str, target: String, amount: f64| mods.push(json!({ "source": source, "target": target, "amount": amount }));
     let (mut named, mut osc) = (serde_json::Map::new(), Vec::new());
     for i in 0..count {
         let key = format!("t{}", i + 1);
         named.insert(key.clone(), table(d));
-        let apart = if i == 0 { 0.0 } else { *d.pick(if kind == "strange" || kind == "pluck" { APART } else { &APART[..11] }) };
+        let apart = if i == 0 { 0.0 } else { *d.pick(if matches!(kind, "strange" | "pluck") { APART } else { &APART[..if kind == "tune" { 9 } else { 11 }] }) };
         let mut o = json!({ "table": key, "level": if i == 0 { 0.8 } else if d.chance(0.6) { 0.0 } else { d.range(0.15, 0.5) }, "position": d.range(0.0, 1.0),
             "semi": apart, "fine": if i == 0 { 0.0 } else { d.range(-6.0, 6.0) }, "random_phase": if short { 0.0 } else { 1.0 } });
         if named[&format!("t{}", i + 1)].as_str().is_some_and(|t| t.starts_with("yinse:")) {
@@ -132,15 +132,160 @@ pub fn random(kind: &str, d: &mut Dice, tables: &[String]) -> Value {
     if kind == "strange" {
         // 怪声：音高也在动，LFO 还会快到变成音色
         link("lfo2", format!("osc{}.pitch", count), d.range(-12.0, 12.0));
+        // 一半的时候落在音阶上：乱跳变成句子
+        if d.chance(0.5) {
+            osc[count as usize - 1]["snap"] = json!({ "notes": d.pick(SCALES).1 });
+        }
         if d.chance(0.4) {
             link("env2", "pitch".into(), d.range(-12.0, 12.0));
         }
     }
-    json!({ "format": ys::FORMAT, "version": ys::VERSION, "tables": named, "osc": osc,
+    let mut doc = json!({ "format": ys::FORMAT, "version": ys::VERSION, "tables": named, "osc": osc,
         "filter": { "model": if d.chance(0.12) { *d.pick(&["bp12", "hp12", "notch"]) } else { *d.pick(&["lp12", "lp24"]) }, "cutoff": cutoff, "resonance": d.range(0.0, 0.7), "keytrack": 0.5,
             "drive_db": if d.chance(0.3) { d.range(2.0, 15.0) } else { 0.0 } },
         "env": { "amp": amp, "env2": { "attack": if short { 0.001 } else { d.log(0.01, 1.5) }, "decay": if short { d.log(0.04, 0.5) } else { d.log(0.3, 2.5) }, "sustain": if short { 0.0 } else { d.range(0.0, 0.8) }, "release": 0.3 } },
-        "lfo": lfos, "mod": mods, "voice": if matches!(kind, "bass" | "lead") { json!({ "mono": true, "legato": kind == "lead", "glide": if kind == "lead" { 0.03 } else { 0.0 } }) } else { json!({ "polyphony": 8 }) } })
+        "lfo": lfos, "mod": mods, "voice": if matches!(kind, "bass" | "lead") { json!({ "mono": true, "legato": kind == "lead", "glide": if kind == "lead" { 0.03 } else { 0.0 } }) } else { json!({ "polyphony": 8 }) } });
+    if kind == "tune" {
+        plays_itself(&mut doc, d);
+    }
+    garnish(kind, &mut doc, d);
+    answers_the_hand(kind, &mut doc, d);
+    doc
+}
+
+fn add(v: &mut Value, list: &str, x: Value) -> usize {
+    if !v[list].is_array() {
+        v[list] = json!([]);
+    }
+    let l = v[list].as_array_mut().expect("just made");
+    l.push(x);
+    l.len()
+}
+
+/// 按住一个键它自己弹：每一步随机换一个音（落在音阶上），重新敲一下；第一步先响按的那个音。
+fn plays_itself(v: &mut Value, d: &mut Dice) {
+    let beats = *d.pick(&[0.5, 0.5, 0.5, 1.0, 0.75]);
+    let ring = d.range(0.2, 0.9);
+    v["lfo"] = json!([
+        { "shape": "step", "beats": beats },
+        { "shape": [[0, 0], [0.02, 1], [ring * 0.6, 0.4], [ring, 0.05], [1, 0]], "beats": beats, "bipolar": false },
+        { "shape": [[0, 0], [0.249, 0], [0.25, 1], [1, 1]], "beats": beats * 4.0, "once": true, "bipolar": false }
+    ]);
+    // 本来跟着起音走的，改成跟着每一步走
+    for m in v["mod"].as_array_mut().into_iter().flatten().filter(|m| m["source"] == "env2") {
+        m["source"] = json!("lfo2");
+    }
+    v["env"]["amp"] = json!({ "attack": 0.003, "decay": 0.3, "sustain": 1.0, "release": d.log(0.15, 0.8) });
+    let (scale, reach) = (d.pick(&SCALES[..7]).1, d.range(7.0, 16.0));
+    for n in 0..v["osc"].as_array().map_or(0, Vec::len) {
+        let o = &mut v["osc"][n];
+        // 几个振荡器一起走，各自落到音阶上：材料和它的比例会跟着音变，有的音像钟，有的干净
+        let level = std::mem::replace(&mut o["level"], json!(0.0));
+        o["snap"] = json!({ "notes": scale });
+        add(v, "mod", json!({ "source": "lfo1", "target": format!("osc{}.pitch", n + 1), "amount": reach, "via": "lfo3" }));
+        add(v, "mod", json!({ "source": "lfo2", "target": format!("osc{}.level", n + 1), "amount": level }));
+    }
+}
+
+/// 添一点会动的：现成的动法、左右错开、多几条 LFO（多半是不重复的）、材料一样一样地进来（每样一条包络）。
+fn garnish(kind: &str, v: &mut Value, d: &mut Dice) {
+    if kind != "bass" {
+        if d.chance(0.35) {
+            let _ = crate::moves::add(v, d.pick(&["swirl", "swirl", "hollow", "sway", "breathe"]));
+        }
+        if d.chance(0.3) {
+            v["osc"][0]["stereo"] = json!(d.range(0.05, 0.25));
+        }
+    }
+    for _ in 0..2 {
+        if !d.chance(0.45) || v["lfo"].as_array().map_or(0, Vec::len) >= ys::MAX_LFO {
+            continue;
+        }
+        let mut to = vec![("osc1.position", 0.5), ("filter.cutoff", 1.5), ("osc1.pitch", 0.12)];
+        if kind != "bass" {
+            to.push(("osc1.pan", 0.7));
+        }
+        if v["osc"][0]["join"].is_object() {
+            to.push(("osc1.join", 0.5));
+        }
+        if v["osc"][0]["drift"].is_object() {
+            to.push(("osc1.layer", 0.5));
+        }
+        let (target, most) = *d.pick(&to);
+        let n = add(v, "lfo", json!({ "shape": d.pick(&["wander", "wander", "step", "chaos", "triangle"]), "rate": d.log(0.15, 6.0) }));
+        add(v, "mod", json!({ "source": format!("lfo{n}"), "target": target, "amount": (d.range(0.3, 1.0) * most * 1000.0).round() / 1000.0 }));
+    }
+    if matches!(kind, "pad" | "strange") && d.chance(0.35) {
+        let mut attack = d.log(0.2, 0.8);
+        for n in 1..v["osc"].as_array().map_or(0, Vec::len).min(4) {
+            let env = format!("env{}", n + 2);
+            v["env"][&env] = json!({ "attack": (attack * 1000.0).round() / 1000.0, "decay": 1.0, "sustain": 1.0, "release": 0.6 });
+            v["osc"][n]["level"] = json!(0.0);
+            add(v, "mod", json!({ "source": env, "target": format!("osc{}.level", n + 1), "amount": d.range(0.25, 0.6), "curve": 0.5 }));
+            attack *= d.range(1.5, 2.5);
+        }
+    }
+}
+
+/// 手上的：按下去更亮、开始抖；弯音轮和调制轮推音色。没人碰的时候一点不变，所以量的、试听的都听不出来。
+fn answers_the_hand(kind: &str, v: &mut Value, d: &mut Dice) {
+    let colour = if v["osc"][0]["drift"].is_object() {
+        "osc1.layer"
+    } else if v["osc"][0]["join"].is_object() {
+        "osc1.join"
+    } else {
+        "osc1.position"
+    };
+    // 已经接了的不动；滤波器没开的，推截止没有用，推音色
+    let has = |v: &Value, s: &str| v["mod"].as_array().into_iter().flatten().any(|m| m["source"] == s || m["via"] == s);
+    let filtered = v["filter"]["model"].as_str().is_some_and(|m| m != "off");
+    if !has(v, "pressure") {
+        let (to, most) = if filtered { ("filter.cutoff", d.range(0.8, 2.5)) } else { (colour, 0.5) };
+        add(v, "mod", json!({ "source": "pressure", "target": to, "amount": most }));
+        if kind != "tune" && v["lfo"].as_array().map_or(0, Vec::len) < ys::MAX_LFO {
+            let n = add(v, "lfo", json!({ "shape": "sine", "rate": d.range(4.8, 6.2) }));
+            add(v, "mod", json!({ "source": format!("lfo{n}"), "target": "pitch", "amount": 0.35, "via": "pressure" }));
+        }
+    }
+    if !has(v, "wheel") {
+        add(v, "mod", json!({ "source": "wheel", "target": colour, "amount": if d.chance(0.5) { d.range(0.3, 0.7) } else { d.range(-0.7, -0.3) } }));
+    }
+    if has(v, "bend") {
+        return;
+    }
+    // 主音、低音、拨弦的弯音轮还是弯音高；长的声音一半弯的是音色
+    if matches!(kind, "pad" | "strange" | "tune") && d.chance(0.5) {
+        v["pitch_bend"] = json!(0.0);
+        add(v, "mod", json!({ "source": "bend", "target": colour, "amount": 0.5 }));
+        add(v, "mod", json!({ "source": "bend", "target": "filter.cutoff", "amount": 1.5 }));
+    } else {
+        add(v, "mod", json!({ "source": "bend", "target": "filter.cutoff", "amount": 0.5 }));
+    }
+}
+
+/// 几件（两到四件）放到四角，一个点在中间走：合成一件新的。每件已经调到差不多一样响（`level_db`）。
+/// `kind`：短的声音等不到点转过来，用"一拍跳一个角"。
+pub fn corners(docs: &[Value], kind: &str) -> Result<Value, String> {
+    if !(2..=4).contains(&docs.len()) {
+        return Err("two, three or four sounds go into the corners".into());
+    }
+    let layers: Vec<Value> = docs
+        .iter()
+        .map(|doc| {
+            let mut l = doc.clone();
+            let o = l.as_object_mut().ok_or("not an instrument")?;
+            let level = o.remove("level_db").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            for k in ["format", "name", "zh", "description", "kind", "range", "source", "license", "arp"] {
+                o.remove(k);
+            }
+            o.insert("gain_db".into(), json!(level));
+            Ok(l)
+        })
+        .collect::<Result<_, String>>()?;
+    let short = matches!(kind, "bass" | "pluck");
+    Ok(json!({ "format": ys::FORMAT, "version": ys::VERSION, "kind": if kind == "strange" { "fx" } else if kind == "tune" { "pluck" } else { kind },
+        "description": format!("In the corners: {}", docs.iter().map(recipe).collect::<Vec<_>>().join(" / ")), "layers": layers,
+        "vector": { "path": if short { "step" } else { "circle" }, "beats": if short { docs.len() } else { 8 }, "x": 0.5, "y": 0.5, "depth": 1.0 } }))
 }
 
 /// 能动的数：在哪（`*` 是列表里的每一个）、最小、最大、是不是按倍数。
@@ -166,6 +311,10 @@ const GENES: &[(&str, f64, f64, bool)] = &[
     ("env/env2/attack", 0.001, 2.0, true),
     ("env/env2/decay", 0.02, 4.0, true),
     ("env/env2/sustain", 0.0, 1.0, false),
+    ("env/env3/attack", 0.001, 6.0, true),
+    ("env/env4/attack", 0.001, 6.0, true),
+    ("env/env5/attack", 0.001, 6.0, true),
+    ("osc/*/stereo", -0.25, 0.25, false),
     ("lfo/*/rate", 0.03, 14.0, true),
     ("mod/*/amount", -12.0, 12.0, false),
 ];
@@ -189,7 +338,9 @@ pub fn child(parent: &Value, other: Option<&Value>, d: &mut Dice) -> Value {
     let mut c = parent.clone();
     if let Some(o) = other {
         for part in ["filter", "env", "lfo"] {
-            if d.chance(0.4) && o[part].is_object() == c[part].is_object() && o[part].as_array().map(Vec::len) == c[part].as_array().map(Vec::len) {
+            // 调制按名字指着包络和 LFO：两边有的一样多才能整个换
+            let names = |v: &Value| v[part].as_object().map(|x| x.keys().cloned().collect::<Vec<_>>());
+            if d.chance(0.4) && names(o) == names(&c) && o[part].as_array().map(Vec::len) == c[part].as_array().map(Vec::len) {
                 c[part] = o[part].clone();
             }
         }
@@ -231,10 +382,18 @@ pub fn child(parent: &Value, other: Option<&Value>, d: &mut Dice) -> Value {
             o["semi"] = json!(d.pick(APART));
         }
     }
+    // 换音阶：几个振荡器一起换
+    if d.chance(0.2) {
+        let scale = d.pick(&SCALES[..7]).1;
+        c["osc"].as_array_mut().into_iter().flatten().filter(|o| o["snap"].is_object()).for_each(|o| o["snap"]["notes"] = json!(scale));
+    }
+    // 库里来的爹妈多半没接手上的东西：补上，弯音轮照旧弯音高
+    answers_the_hand("lead", &mut c, d);
     c
 }
 
 /// 量出来的样子。
+#[derive(Clone)]
 pub struct Look {
     /// 三段时间里各频带的分贝，加上动得多厉害：比两件像不像用。
     shape: Vec<f64>,
@@ -244,11 +403,63 @@ pub struct Look {
     pub brightness_hz: f64,
     /// 5 kHz 以上占多少。
     pub high: f64,
+    /// 两边是中间的几成（0 = 单声道）。
+    pub side: f64,
+    /// 多少秒起来，放手的时候比最响的低几分贝。
+    pub attack: f64,
+    pub end_db: f64,
     rms_db: f64,
     peak_db: f64,
 }
 
+/// 可以点名要的样子（`--want`）。
+pub const WANTS: &[&str] = &[
+    "in tune",
+    "bell-like",
+    "unpitched",
+    "harsh",
+    "bright",
+    "warm",
+    "dark",
+    "restless",
+    "moving",
+    "steady",
+    "wide",
+    "narrow",
+    "soft",
+    "punchy",
+    "plucked",
+    "held",
+];
+
 impl Look {
+    /// 离这几个词还差多少（0 = 都做到了，1 左右 = 有一样差得远）。
+    pub fn misses(&self, wants: &[String]) -> f64 {
+        let octaves = |a: f64, b: f64| (a.max(1.0) / b.max(1.0)).log2();
+        wants
+            .iter()
+            .map(|w| match w.as_str() {
+                "in tune" => (0.8 - self.tuned) / 0.4,
+                "bell-like" => ((0.4 - self.tuned) / 0.4).max((self.tuned - 0.8) / 0.2),
+                "unpitched" => (self.tuned - 0.4) / 0.4,
+                "harsh" => (0.08 - self.high) / 0.08,
+                "bright" => octaves(1200.0, self.brightness_hz),
+                "warm" => octaves(self.brightness_hz, 1200.0).max(octaves(350.0, self.brightness_hz)).max((self.high - 0.08) / 0.08),
+                "dark" => octaves(self.brightness_hz, 350.0).max((self.high - 0.08) / 0.08),
+                "restless" => (3.0 - self.motion) / 3.0,
+                "moving" => (1.2 - self.motion) / 1.2,
+                "steady" => (self.motion - 1.2) / 1.2,
+                "wide" => (0.3 - self.side) / 0.3,
+                "narrow" => (self.side - 0.05) / 0.3,
+                "soft" => (0.12 - self.attack) / 0.12,
+                "punchy" => (self.attack - 0.03) / 0.1,
+                "plucked" => (self.end_db + 15.0) / 15.0,
+                "held" => (-6.0 - self.end_db) / 10.0,
+                _ => 0.0,
+            })
+            .map(|m| m.clamp(0.0, 3.0))
+            .sum()
+    }
     /// 给人看的几个词。
     pub fn tags(&self) -> Vec<&'static str> {
         let pitch = if self.tuned > 0.8 {
@@ -267,7 +478,7 @@ impl Look {
         } else {
             "warm"
         };
-        vec![
+        let mut out = vec![
             pitch,
             colour,
             if self.motion > 3.0 {
@@ -277,10 +488,15 @@ impl Look {
             } else {
                 "steady"
             },
-        ]
+        ];
+        if self.side > 0.3 {
+            out.push("wide");
+        }
+        out
     }
-    fn far(&self, o: &Self) -> f64 {
-        self.shape.iter().zip(&o.shape).map(|(a, b)| (a - b).abs()).sum::<f64>() / self.shape.len() as f64
+    /// 差多远（每个频带平均几分贝）。
+    pub fn far(&self, o: &Self) -> f64 {
+        self.shape.iter().zip(&o.shape).map(|(a, b)| (a - b).abs()).sum::<f64>() / self.shape.len().min(o.shape.len()) as f64
     }
     /// 差不多一样响要调多少分贝（一个音 -20 dB，峰值不过 -6）。
     pub fn level_db(&self) -> f64 {
@@ -303,14 +519,35 @@ fn render(file: &Path, notes: Value, beats: f64, tail: f64) -> Result<crate::Aud
 /// 弹一个音量一量。没声音、坏掉的是 None。
 pub fn look(file: &Path, kind: &str) -> Option<Look> {
     let (_, key, hold) = *KINDS.iter().find(|k| k.0 == kind)?;
-    let y = render(file, json!([{ "pitch": key, "start": 0, "length": hold * 2.0, "velocity": 0.8 }]), hold * 2.0, 0.4).ok()?;
-    let y: Vec<f64> = y.channel(0).iter().zip(y.channel(1)).map(|(a, b)| f64::from(a + b) * 0.5).collect();
+    look_at(file, f64::from(key), hold)
+}
+
+/// 同上，弹哪个音、按多久自己定（比着一段录音找的时候，和录音一样高、一样长）。
+pub fn look_at(file: &Path, key: f64, hold: f64) -> Option<Look> {
+    let y = render(file, json!([{ "pitch": key.round() as u8, "start": 0, "length": hold * 2.0, "velocity": 0.8 }]), hold * 2.0, 0.4).ok()?;
+    let mix = |sign: f32| -> Vec<f64> { y.channel(0).iter().zip(y.channel(1)).map(|(a, b)| f64::from(a + sign * b) * 0.5).collect() };
+    let energy = |x: &[f64]| x.iter().map(|v| v * v).sum::<f64>();
+    let (mid, side) = (mix(1.0), mix(-1.0));
+    let mut l = measure(&mid, key, hold)?;
+    l.side = (energy(&side) / energy(&mid).max(1e-12)).sqrt();
+    l.shape.extend([20.0 * l.side.min(1.0); 6]);
+    Some(l)
+}
+
+/// 量一段声音（48 kHz、单声道）的前 `hold` 秒。
+fn measure(y: &[f64], key: f64, hold: f64) -> Option<Look> {
     let peak = y.iter().fold(0.0f64, |m, v| m.max(v.abs()));
     if !y.iter().all(|v| v.is_finite()) || !(1e-3..50.0).contains(&peak) {
         return None;
     }
     let held = &y[..((hold * f64::from(SR)) as usize).min(y.len())];
     let rms = (held.iter().map(|v| v * v).sum::<f64>() / held.len() as f64).sqrt();
+    // 音量怎么起来、怎么下去（每 10 毫秒一格）
+    let steps: Vec<f64> = held.chunks(SR as usize / 100).map(|c| 10.0 * (c.iter().map(|v| v * v).sum::<f64>() / c.len() as f64 + 1e-10).log10()).collect();
+    let top = steps.iter().copied().fold(-100.0, f64::max);
+    let attack = steps.iter().position(|v| *v > top - 6.0).unwrap_or(0) as f64 * 0.01;
+    let tail = &steps[steps.len() - (steps.len() / 8).max(1)..];
+    let end_db = tail.iter().sum::<f64>() / tail.len() as f64 - top;
     const N: usize = 4096;
     let edges: Vec<f64> = (0..=24).map(|k| 60.0 * 2f64.powf(f64::from(k) / 3.0)).collect();
     let mut rows: Vec<Vec<f64>> = Vec::new();
@@ -345,9 +582,10 @@ pub fn look(file: &Path, kind: &str) -> Option<Look> {
     let motion = rows.windows(2).map(|w| w[0].iter().zip(&w[1]).map(|(a, b)| (a - b).abs()).sum::<f64>() / 24.0).sum::<f64>() / (rows.len().max(2) - 1) as f64;
     let mut shape: Vec<f64> = (0..3).flat_map(|t| rows[(t * (rows.len() - 1)) / 2].clone()).collect();
     shape.extend([motion * 6.0; 8]);
+    shape.extend((0..8).map(|k| (steps[k * (steps.len() - 1) / 7] - top).max(-40.0) * 0.5));
     // 隔一个周期像不像自己（容得下一点点跑）
     let (a, n) = ((0.08 * f64::from(SR)) as usize, 6000);
-    let period = f64::from(SR) / (440.0 * 2f64.powf((f64::from(key) - 69.0) / 12.0));
+    let period = f64::from(SR) / (440.0 * 2f64.powf((key - 69.0) / 12.0));
     let tuned = ((period * 0.994) as usize..=(period * 1.006) as usize + 1)
         .filter(|l| a + n + l < held.len())
         .map(|l| {
@@ -362,18 +600,39 @@ pub fn look(file: &Path, kind: &str) -> Option<Look> {
         tuned,
         brightness_hz: centre / all.max(1e-12),
         high: high / all.max(1e-12),
+        side: 0.0,
+        attack,
+        end_db,
         rms_db: 20.0 * rms.max(1e-6).log10(),
         peak_db: 20.0 * peak.log10(),
     })
 }
 
-/// 从量过的里面挑 `count` 件彼此最不一样的（返回第几件）。没有音高的最多占三分之一（"怪声"不限）。
+/// 一段录音量出来的样子，和它的音高（MIDI，量不出就是 57）、多长（秒，最多 3）：照着它找声音用。
+pub fn target(wav: &Path) -> Result<(Look, f64, f64), String> {
+    let (x, sr) = crate::voice_record::read(wav)?;
+    let top = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    let from = x.iter().position(|v| v.abs() > 0.02 * top).unwrap_or(0);
+    let mut buf = crate::AudioBuffer::<f32>::new(1, x.len() - from);
+    buf.channel_mut(0).copy_from_slice(&x[from..]);
+    let y: Vec<f64> = manguebyte::dsp::resample(&buf, f64::from(sr), f64::from(SR)).channel(0).iter().map(|v| f64::from(*v)).collect();
+    let hold = (y.len() as f64 / f64::from(SR)).min(3.0);
+    if hold < 0.25 {
+        return Err(format!("{}: needs a quarter of a second of sound or more", wav.display()));
+    }
+    let key = crate::wavetable_make::from_recording(wav, 1, None).map_or(57.0, |(_, i)| (69.0 + 12.0 * (i.pitch_hz / 440.0).log2()).round().clamp(12.0, 108.0));
+    // 读进来是单声道的：宽窄不比（`far` 只比两边都有的那几项）
+    let l = measure(&y, key, hold).ok_or_else(|| format!("{}: silent", wav.display()))?;
+    Ok((l, key, hold))
+}
+
+/// 从量过的里面挑 `count` 件彼此最不一样的（返回第几件）。没有音高的最多占三分之一（"怪声"不限，"自己弹的"六分之一：是旋律）。
 pub fn choose(looks: &[Option<Look>], known: &[Look], count: usize, kind: &str) -> Vec<usize> {
     let mut out: Vec<usize> = Vec::new();
     let mut nearest: Vec<f64> = looks.iter().map(|l| l.as_ref().map_or(-1.0, |l| known.iter().map(|k| l.far(k)).fold(12.0, f64::min))).collect();
     while out.len() < count {
         let wild = out.iter().filter(|i| looks[**i].as_ref().is_some_and(|l| l.tuned <= 0.4)).count();
-        let full = kind != "strange" && wild >= count.div_ceil(3);
+        let full = kind != "strange" && wild >= if kind == "tune" { count / 6 } else { count.div_ceil(3) };
         let best = (0..looks.len())
             .filter(|i| nearest[*i] >= 0.0 && !out.contains(i) && !(full && looks[*i].as_ref().is_some_and(|l| l.tuned <= 0.4)))
             .max_by(|a, b| nearest[*a].total_cmp(&nearest[*b]));
@@ -453,6 +712,7 @@ fn played(file: &Path, kind: &str) -> Result<crate::AudioBuffer<f32>, String> {
         }
         "pad" => (run(&[(45, 0.0, 5.5), (57, 0.0, 5.5), (60, 0.0, 5.5), (64, 0.0, 5.5), (41, 6.0, 6.0), (57, 6.0, 6.0), (60, 6.0, 6.0), (65, 6.0, 6.0)]), 12.0),
         "lead" => (run(&[(69, 0.0, 0.95), (72, 1.0, 0.5), (76, 1.5, 1.4), (74, 3.0, 0.5), (72, 3.5, 0.5), (67, 4.0, 1.4), (69, 5.5, 3.0)]), 9.0),
+        "tune" => (run(&[(57, 0.0, 7.8), (53, 8.0, 7.8)]), 16.0),
         _ => (run(&[(52, 0.0, 5.0), (40, 6.0, 1.5), (59, 8.0, 3.5)]), 12.0),
     };
     render(file, notes, beats, 1.5)
@@ -475,6 +735,9 @@ pub fn recipe(doc: &Value) -> String {
         if let Some(m) = o["drift"]["mode"].as_str() {
             say(format!("{m} through {} tables", o["drift"]["tables"].as_array().map_or(0, Vec::len) + 1));
         }
+        if let Some(s) = SCALES.iter().find(|s| o["snap"]["notes"] == json!(s.1)) {
+            say(format!("on {}", s.0));
+        }
         for k in ["fm", "ring"] {
             if o[k].as_f64().is_some_and(|v| v > 0.0) {
                 say(k.to_string());
@@ -486,6 +749,15 @@ pub fn recipe(doc: &Value) -> String {
         if let Some(m) = o["warp"]["mode"].as_str().filter(|m| !m.is_empty()) {
             say(format!("warp {m}"));
         }
+    }
+    let lfos = doc["lfo"].as_array().cloned().unwrap_or_default();
+    for shape in ["wander", "step", "chaos"] {
+        if lfos.iter().any(|l| l["shape"] == shape) {
+            say(format!("random {shape}"));
+        }
+    }
+    if doc["env"]["env3"].is_object() && doc["mod"].as_array().is_some_and(|m| m.iter().any(|m| m["source"] == "env3")) {
+        say("one after another".into());
     }
     out.join(" · ")
 }
@@ -512,6 +784,23 @@ mod tests {
                 }
             }
         }
+        // 自己弹的：几个音都落在音阶上；手上的那几样每件都有
+        let mut d = Dice::new(5);
+        for (kind, ..) in KINDS {
+            let v = random(kind, &mut d, &[]);
+            let has = |s: &str| v["mod"].as_array().unwrap().iter().any(|m| m["source"] == s);
+            assert!(has("pressure") && has("bend") && has("wheel"), "{kind}");
+            assert_eq!(v["osc"][0]["snap"].is_object(), *kind == "tune", "{kind}");
+        }
+        let plain = json!({ "tables": { "a": "saw" }, "osc": [{ "table": "a", "level": 0.8 }], "filter": { "model": "off" }, "mod": [{ "source": "wheel", "target": "osc1.pan", "amount": 1.0 }] });
+        let v = child(&plain, None, &mut d);
+        let of = |s: &str| v["mod"].as_array().unwrap().iter().filter(|m| m["source"] == s).map(|m| m["target"].as_str().unwrap()).collect::<Vec<_>>();
+        assert_eq!((of("pressure"), of("wheel")), (vec!["osc1.position"], vec!["osc1.pan"]), "wired where it does something; what is there stays");
+        let four: Vec<Value> = (0..4).map(|_| random("pad", &mut d, &[])).collect();
+        let mut c = corners(&four, "pad").unwrap();
+        c["name"] = json!("x");
+        ys::parse(&c.to_string(), &dir.join("x.yinse.json")).unwrap();
+        assert!(corners(&four[..1], "pad").is_err());
         let put = |file: &Path, mut v: Value| {
             v.as_object_mut().unwrap().remove("format");
             std::fs::write(file, format!("{{\"format\":\"{}\",{}", ys::FORMAT, &v.to_string()[1..])).unwrap();
@@ -544,6 +833,20 @@ mod tests {
         let file = dir.join("plain.yinse.json");
         put(&file, json!({ "format": ys::FORMAT, "name": "x", "tables": { "a": "saw" }, "osc": [{ "table": "a", "level": 0.8 }] }));
         assert_eq!(look(&file, "lead").unwrap().tags()[0], "in tune");
+        // 点名要的：一把平平的锯齿在调上、按得住，不是拨的
+        let saw = look(&file, "lead").unwrap();
+        let ask = |w: &[&str]| saw.misses(&w.iter().map(|w| w.to_string()).collect::<Vec<_>>());
+        assert!(ask(&["in tune", "held", "narrow", "steady"]) < 0.01 && ask(&["plucked"]) > 0.5 && ask(&["unpitched"]) > 0.5);
+        // 照着一段录音找：自己离自己最近，别的声音远得多
+        let wav = dir.join("saw.wav");
+        let y = render(&file, json!([{ "pitch": 69, "start": 0, "length": 2.0, "velocity": 0.8 }]), 2.0, 0.0).unwrap();
+        crate::wavetable_make::write(&wav, &[y.channel(0).to_vec()]).unwrap();
+        let (want, key, hold) = target(&wav).unwrap();
+        assert_eq!(key, 69.0);
+        let sine = dir.join("sine.yinse.json");
+        put(&sine, json!({ "name": "x", "tables": { "a": "sine" }, "osc": [{ "table": "a", "level": 0.8 }] }));
+        let near = |f: &Path| look_at(f, key, hold).unwrap().far(&want);
+        assert!(near(&file) < 1.0 && near(&sine) > 3.0 * near(&file), "{} {}", near(&file), near(&sine));
         std::fs::write(dir.join("broken.yinse.json"), "{}").unwrap();
         assert!(look(&dir.join("broken.yinse.json"), "lead").is_none(), "what cannot be read is not measured");
         put(&file, json!({ "format": ys::FORMAT, "name": "x", "tables": { "a": "saw" }, "osc": [{ "table": "a", "level": 0.0 }] }));

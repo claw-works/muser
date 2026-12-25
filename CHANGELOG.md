@@ -26,6 +26,10 @@ Write the next version's section here before tagging; the heading must be `## vX
 - **Ready-made movements**: breathe, open, swirl, hollow, sway, pump. One click in the edit page, or `yinse set x moves+=breathe`, wires an LFO and its modulations, to change as you like.
 - **Pressure, `via` and `curve`.** Aftertouch (channel and key by key) is a modulation source, a modulation can go through a second source (`"via": "pressure"`: press harder, deeper vibrato) and can bend (`"curve"`).
   `wheel` and `pressure` are also parameters of a song: draw them on a track. The wheel now glides over 10 ms instead of stepping. Wired from a MIDI keyboard too.
+- **Explore knows the new parts, and can be steered.** Random sounds now also use scales, more LFOs and envelopes, width and phase; a new kind, `tune`, plays by itself on a scale; every find answers aftertouch,
+  the modulation wheel and the pitch wheel. `--want "dark,moving,wide"` keeps to words, `--like note.wav` looks for a sound near a recording, `--from mine` starts from your own.
+  Two to four sounds can go into the corners of one instrument (`yinse new x --corners a --corners b`, or tick them in the edit page).
+- **[A guide for agents](skills/find-a-sound.md) that make sounds by themselves**: from a wish to three to choose from, and how to remember what this person likes.
 - **Compare before keeping.** `yinse set … --try <folder>` saves nothing and writes the old and the new sound playing the same phrase at the same loudness; in the edit page "Compare with the saved one" loops both and switches while they play.
   `yinse set` now also says when a change is too small to be heard.
 - The synth skill has a table from words ("too dull", "too thin", "no punch") to changes, with what each one measurably did on fourteen library instruments.

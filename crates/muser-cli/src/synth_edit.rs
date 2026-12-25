@@ -71,7 +71,8 @@ fn needs_v3(v: &Value) -> bool {
         o.iter().any(|o| {
             o["blend"].is_object() || o["join"].is_object() || o["drift"].is_object() || o["snap"].is_object() || o["stereo"].as_f64().is_some_and(|x| x != 0.0)
         })
-    }) || ["env4", "env5", "env6"].iter().any(|k| v["env"][*k].is_object())
+    }) || v["vector"].is_object()
+        || ["env4", "env5", "env6"].iter().any(|k| v["env"][*k].is_object())
         || v["lfo"].as_array().is_some_and(|l| l.len() > 4 || l.iter().any(|l| ["wander", "step", "chaos"].iter().any(|s| l["shape"] == *s)))
         || v["mod"].as_array().is_some_and(|m| {
             m.iter().any(|m| {
@@ -126,7 +127,7 @@ pub(crate) fn mine(state: &State, path: &Path) -> bool {
 }
 
 /// 各个库里的波表音色和波表：先找到的算数（工程旁边的在最前）。
-fn list(state: &State) -> Value {
+pub(crate) fn list(state: &State) -> Value {
     let (mut mine, mut library, mut tables) = (Vec::new(), Vec::new(), Vec::new());
     let mut seen = std::collections::BTreeSet::new();
     let dirs = |p: PathBuf| -> Vec<PathBuf> {
@@ -184,6 +185,24 @@ pub(crate) fn wavetables(state: &State) -> Vec<String> {
 /// 页面上探索出来的东西放哪：临时文件夹，一批一个（种子就是文件夹的名字）。
 fn explore_home(state: &State) -> PathBuf {
     state.draft.with_file_name(format!("{}-explore", state.draft.file_name().map_or("muser".into(), |n| n.to_string_lossy().replace(".yinse.json", ""))))
+}
+
+/// 页面上勾的几件放到四角，存成自己的一件。
+fn explore_corners(state: &State, body: &Value) -> Result<Value, String> {
+    let kind = body["kind"].as_str().filter(|k| muser_engine::synth_explore::KINDS.iter().any(|x| x.0 == *k)).ok_or("kind")?;
+    let files = body["ids"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .take(5)
+        .map(|id| explore_at(state, id).map(|(dir, n)| dir.join(&n).join(format!("explore-{n}.yinse.json"))))
+        .collect::<Result<Vec<_>, _>>()?;
+    let docs = files
+        .iter()
+        .map(|f| serde_json::from_str(&std::fs::read_to_string(f).map_err(|e| e.to_string())?).map_err(|e| e.to_string()))
+        .collect::<Result<Vec<Value>, String>>()?;
+    create(state, &json!({ "name": body["name"], "doc": muser_engine::synth_explore::corners(&docs, kind)? }))
 }
 
 /// 页面说的编号 `<种子>-<第几个>` 是哪个文件夹、哪一个。只认数字：拼不出别的路径。
@@ -1557,6 +1576,7 @@ fn handle(mut req: tiny_http::Request, port: u16, state: &State) {
             answer(req, muser_engine::moves::add(&mut patch, body["name"].as_str().unwrap_or("")).map(|did| json!({ "patch": patch, "did": did })))
         }
         (Method::Post, "/api/explore") => answer(req, explore(state, &body)),
+        (Method::Post, "/api/explore/corners") => answer(req, explore_corners(state, &body)),
         (Method::Get, "/api/explore/wav") => {
             let wav = explore_at(state, q.get("id").map_or("", String::as_str))
                 .and_then(|(dir, n)| std::fs::read(dir.join(format!("{n}.wav"))).map_err(|e| e.to_string()));

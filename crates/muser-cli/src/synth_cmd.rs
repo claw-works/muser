@@ -103,6 +103,7 @@ pub fn new(
     name: &str,
     kind: Option<&str>,
     from: Option<&str>,
+    corners: &[String],
     project: Option<&str>,
     zh: Option<&str>,
     description: Option<&str>,
@@ -118,6 +119,15 @@ pub fn new(
     match (kind, from) {
         (Some(_), Some(_)) => bail!("--kind starts from a recipe, --from from another instrument: give one of them"),
         (_, Some(f)) => body["from"] = json!(spec_of(f)),
+        (k, None) if !corners.is_empty() => {
+            let docs = corners.iter().map(|c| crate::synth_explore::whole(c)).collect::<Result<Vec<_>>>()?;
+            let k = k.or(docs[0]["kind"].as_str()).unwrap_or("pad");
+            let mut doc = muser_engine::synth_explore::corners(&docs, k).map_err(|e| anyhow!(e))?;
+            if let Some(d) = description {
+                doc["description"] = json!(d);
+            }
+            body["doc"] = doc;
+        }
         (k, None) => {
             let k = k.unwrap_or("pad");
             let (_, what, mut doc) = recipes().into_iter().find(|r| r.0 == k).ok_or_else(|| anyhow!("--kind is one of: {}", kinds_text()))?;

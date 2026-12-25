@@ -155,11 +155,11 @@ Object.assign(I18N.zh, { driftHead: "叠着的波表", driftHint: "在这个振�
   drifts: { none: "不自己飘（用调制去推）", wander: "漫步", orbit: "来回转", spin: "越转越快", ripple: "波纹：每个泛音各飘各的", hop: "一圈换一层", inside: "一圈里面飘", chaos: "混沌" } });
 Object.assign(I18N.en, { join: "joined with the other", joinAmount: "how much", joins: { none: "not joined", shift: "Shift: minus itself, moved", fold: "Fold: added, folded back", compare: "Compare: the higher one", xor: "XOR: bit by bit", switch: "Switch: gated by the other" },
   explore: "Explore: find new sounds", exHint: "240 instruments are put together at random and measured; you hear the twelve that are least alike. Nothing is judged: harsh or out of tune is only said. Tick what you like and vary it, generation after generation.", exKind: "for", exNew: "Find twelve", exBusy: "looking…",
-  exVary: (n) => n > 1 ? `Vary and mix the ${n} ticked` : "Vary the ticked one", exAround: (n) => `Vary ${n}`, exLike: "like", exKeep: "Keep", exKinds: { bass: "bass", pluck: "pluck", pad: "pad", lead: "lead", strange: "strange" }, exTags: {} });
+  exVary: (n) => n > 1 ? `Vary and mix the ${n} ticked` : "Vary the ticked one", exAround: (n) => `Vary ${n}`, exLike: "like", exKeep: "Keep", exCorners: (n) => `Put the ${n} ticked in the corners`, exCornersT: "Two to four sounds become one instrument: one in each corner, a point travelling between them", exKinds: { bass: "bass", pluck: "pluck", pad: "pad", lead: "lead", strange: "strange", tune: "plays by itself" }, exTags: {} });
 Object.assign(I18N.zh, { join: "和另一个合并", joinAmount: "合并多少", joins: { none: "不合并", shift: "错位相减 减去错开的自己", fold: "折叠 加起来再折回来", compare: "比大小 听高的那个", xor: "异或 逐位比", switch: "开关 另一个来放行" },
   explore: "探索：找没听过的声音", exHint: "随机拼 240 件音色，一件件量过，给你听彼此最不像的十二件。不评好坏：刺耳、不在调上只是说一声。勾上喜欢的，在它们附近再变，一代一代往下找。", exKind: "做什么用", exNew: "找十二个", exBusy: "正在找…",
-  exVary: (n) => n > 1 ? `用勾上的 ${n} 个变一代` : "用勾上的变一代", exAround: (n) => `在「${n}」附近变`, exLike: "喜欢", exKeep: "留下", exKinds: { bass: "低音", pluck: "拨弦", pad: "铺底", lead: "主音", strange: "奇怪的" },
-  exTags: { "in tune": "在调上", "bell-like": "像钟", unpitched: "没有音高", harsh: "刺耳", bright: "亮", dark: "暗", warm: "暖", restless: "躁动", moving: "会动", steady: "平稳" } });
+  exVary: (n) => n > 1 ? `用勾上的 ${n} 个变一代` : "用勾上的变一代", exAround: (n) => `在「${n}」附近变`, exLike: "喜欢", exKeep: "留下", exCorners: (n) => `把勾上的 ${n} 个放到四角`, exCornersT: "两到四件合成一件新的：一个角一件，一个点在中间走，走近哪个就多听到哪个", exKinds: { bass: "低音", pluck: "拨弦", pad: "铺底", lead: "主音", strange: "奇怪的", tune: "自己弹的" },
+  exTags: { "in tune": "在调上", "bell-like": "像钟", unpitched: "没有音高", harsh: "刺耳", bright: "亮", dark: "暗", warm: "暖", restless: "躁动", moving: "会动", steady: "平稳", wide: "宽" } });
 // 混合（两段录音混成一个声音）和接起来（几层一层接一层）
 Object.assign(I18N.en, { tabs: { sound: "Sound", mod: "Modulation", fx: "Effects", arp: "Arpeggiator", layers: "Layers" }, prev: "previous", next: "next", pgTone: "Tone", pgBend: "Bend", pgVoice: "Voice", bendMore: "more ways…", voicesK: "voices", stereoK: "L/R phase", envCurve: "curve", velocityK: "velocity",
   byBeat: "in beats", addLfo: "+ LFO", addRnd: "+ Random", addLfoT: "A movement that goes round and round", addRndT: "A movement that never repeats: drifting, jumping, chaotic", addEnv: "+ Envelope", noLfo: "Nothing here yet: + LFO goes round and round, + Random never repeats.",
@@ -1601,12 +1601,16 @@ function openExplore() { openDrawer({ title: t("explore"), build: () => [explore
 const paintExplore = () => { if (drawer && drawer.title === t("explore")) paintDrawer(); };
 async function exploreRun(from) {
   EX.busy = true; paintExplore();
-  try { const r = await api("/api/explore", { kind: EX.kind, from }); EX.picks = r.picks; EX.liked.clear(); EX.kept = {}; EX.playing = ""; } catch (e) { say(e.message, "err"); }
+  try { const r = await api("/api/explore", { kind: EX.kind, from }); EX.picks = r.picks; EX.of = r.kind; EX.liked.clear(); EX.kept = {}; EX.playing = ""; } catch (e) { say(e.message, "err"); }
   EX.busy = false; paintExplore();
 }
 async function exploreKeep(p) {
   const name = prompt(t("newName"), "found-" + p.id.slice(-9)); if (!name) return;
   try { const r = await api("/api/create", { name: name.trim(), from: "yinse:" + p.file }); EX.kept[p.id] = r.spec; await loadList(); say(t("saved"), "ok"); paintExplore(); } catch (e) { say(e.message, "err"); }
+}
+async function exploreCorners(ids) {
+  const name = prompt(t("newName"), "corners-" + ids[0].slice(-9)); if (!name) return;
+  try { const r = await api("/api/explore/corners", { name: name.trim(), kind: EX.of, ids }); await loadList(); await openOne(r.spec, true); say(t("saved"), "ok"); } catch (e) { say(e.message, "err"); }
 }
 function explorePanel() {
   const kinds = t("exKinds"), tags = t("exTags"), liked = [...EX.liked], synth = cur && P && !isRack() && !isDrum();
@@ -1615,6 +1619,7 @@ function explorePanel() {
   return el("div", { class: "explore" }, el("p", { class: "muted small" }, t("exHint")),
     el("div", { class: "row" }, el("span", { class: "muted" }, t("exKind")), kind, el("button", { class: "primary", disabled: EX.busy, onclick: () => exploreRun([]) }, t(EX.busy ? "exBusy" : "exNew"))),
     el("div", { class: "row" }, el("button", { class: "small", disabled: EX.busy || !liked.length, onclick: () => exploreRun(liked) }, t("exVary", liked.length)),
+      liked.length > 1 && liked.length < 5 ? el("button", { class: "small", disabled: EX.busy, title: t("exCornersT"), onclick: () => exploreCorners(liked) }, t("exCorners", liked.length)) : null,
       synth ? el("button", { class: "small", disabled: EX.busy, onclick: () => exploreRun([cur.spec]) }, t("exAround", displayName(cur.spec, cur.zh))) : null),
     EX.picks.map((p) => { const c = el("input", { type: "checkbox", checked: EX.liked.has(p.id), "aria-label": `${t("exLike")} ${p.recipe}` }); c.onchange = () => { c.checked ? EX.liked.add(p.id) : EX.liked.delete(p.id); paintExplore(); };
       return el("div", { class: "found" + (EX.playing === p.id ? " on" : "") }, c, el("button", { class: "small", "aria-label": `${t("play")} ${p.recipe}`, onclick: () => listen(p) }, "▶"),

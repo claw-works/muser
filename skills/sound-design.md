@@ -46,16 +46,19 @@ Rules that hold nearly always:
 When the wish is "strange", "something I have not heard", or there is no picture of the sound yet, do not start from a recipe: let the machine propose.
 
 ```sh
-muser yinse explore --kind strange --seed 7 -o found        # also bass, pluck, pad, lead: 240 tried, the 12 least alike kept, a few seconds
+muser yinse explore --kind strange --seed 7 -o found        # also bass, pluck, pad, lead: 240 tried, the 12 least alike kept, a few seconds; tune: held keys that play by themselves, on a scale
+muser yinse explore --kind pad --want "dark,moving,wide" -o found      # only those; --like note.wav: near a recording
 muser yinse explore --kind strange --from found/03/explore-03.yinse.json --from found/08/explore-08.yinse.json -o found2   # the next generation, near (and between) the liked ones
 muser yinse new glass-engine --from yinse:$PWD/found2/05/explore-05.yinse.json       # keep one: an instrument of your own, to `set` further
 ```
 
 - Each find is `NN.wav` (a short phrase) and `NN/explore-NN.yinse.json`; `list.json` has the recipe and the tags (in tune / bell-like / unpitched, harsh / bright / dark / warm, restless / moving / steady).
 - **The user's ears choose.** Harsh or unpitched is a description, not a fault: it suits some music. Hand over the wavs with their tags and ask which ones they like; do not weed them out yourself.
-- Two or three generations are usually enough; then tune by hand (`muser yinse show` says what it is made of). An unpitched one is for effects, hits and transitions, not for the melody.
+- Two or three generations are usually enough; then tune by hand, or put two to four of them in the corners of one instrument (`muser yinse new x --corners … --corners …`) (`muser yinse show` says what it is made of). An unpitched one is for effects, hits and transitions, not for the melody.
 - Want one of a kind to start from by hand instead? Stack four unlike wavetables in one oscillator and let it `drift` ([synth-design.md](synth-design.md)): `ripple` and `chaos` go furthest from anything familiar.
 - An existing instrument works as `--from` too: a family of relatives of a sound the song already has. The same is in the edit page ("Explore").
+- Every find answers the hand: aftertouch opens it and makes it shake, the modulation wheel and (in half of the long ones, instead of the pitch) the pitch wheel turn its colour.
+- To do the whole of it alone, from a wish to three to choose from: [find-a-sound.md](find-a-sound.md).
 
 ## Or make one sound out of two: blend
 

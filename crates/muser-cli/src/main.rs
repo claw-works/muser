@@ -550,6 +550,10 @@ enum YinseCommand {
         /// Start from this instrument instead: yinse:synth/<owner>/<name>, <owner>/<name>, or the name of one of yours.
         #[arg(long)]
         from: Option<String>,
+        /// Make it of two to four others, one in each corner, a point travelling between them: --corners a --corners b … (single-layer synths, or found
+        /// .yinse.json files). `muser yinse set <name> vector.beats=4` changes the way it moves.
+        #[arg(long, conflicts_with = "from")]
+        corners: Vec<String>,
         /// Put it next to this project (in <project folder>/yinse/), so that it travels with the project.
         #[arg(long)]
         project: Option<String>,
@@ -583,8 +587,16 @@ enum YinseCommand {
         #[arg(long)]
         seed: Option<u64>,
         /// Vary this instrument (a found .yinse.json, or any wavetable synth); several: mix them too.
+        /// `mine`: all of your own instruments of this kind (what was kept before says what is liked).
         #[arg(long)]
         from: Vec<String>,
+        /// Only sounds like this, in words separated by commas: in tune, bell-like, unpitched, harsh, bright, warm, dark, restless, moving, steady, wide, narrow,
+        /// soft (slow to begin), punchy, plucked (dies away while held), held. The dozen least alike among those that come closest; how far off is said.
+        #[arg(long, value_delimiter = ',')]
+        want: Vec<String>,
+        /// Look for a sound like this recording (one note, a wav): the library's own sounds and random ones, then five generations of variations of the nearest.
+        #[arg(long)]
+        like: Option<std::path::PathBuf>,
         /// The folder to make (default: explore-<kind>-<seed>).
         #[arg(short, long)]
         output: Option<std::path::PathBuf>,
@@ -2162,11 +2174,22 @@ fn cmd_yinse(command: YinseCommand) -> Result<()> {
         YinseCommand::Slice { audio, name, slices, beats, bpm, sensitivity, project, library, description, source, force, json } => {
             return slice_cmd::run(&audio, name, slices, beats, bpm, sensitivity, project, library, description, source, force, json)
         }
-        YinseCommand::New { name, kind, from, project, zh, description, force, no_check, sets } => {
-            return synth_cmd::new(&name, kind.as_deref(), from.as_deref(), project.as_deref(), zh.as_deref(), description.as_deref(), force, &sets, no_check);
+        YinseCommand::New { name, kind, from, corners, project, zh, description, force, no_check, sets } => {
+            return synth_cmd::new(
+                &name,
+                kind.as_deref(),
+                from.as_deref(),
+                &corners,
+                project.as_deref(),
+                zh.as_deref(),
+                description.as_deref(),
+                force,
+                &sets,
+                no_check,
+            );
         }
-        YinseCommand::Explore { kind, count, tries, seed, from, output, project, json } => {
-            return synth_explore::run(&kind, count, tries, seed, &from, output, project.as_deref(), json)
+        YinseCommand::Explore { kind, count, tries, seed, from, want, like, output, project, json } => {
+            return synth_explore::run(&kind, count, tries, seed, &from, &want, like.as_deref(), output, project.as_deref(), json)
         }
         YinseCommand::Show { instrument, project, json } => return synth_cmd::show(&instrument, project.as_deref(), json),
         YinseCommand::Set { instrument, sets, project, no_check, pitch, attempt } => {
