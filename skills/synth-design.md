@@ -169,6 +169,7 @@ What it keeps is the timbre at each moment, not the sound: breath, attack and vi
 | a hollow, thin, moving key sound | `warp.squeeze` moved by a slow LFO (pulse-width modulation) |
 | metallic, bell, gong | `ring` between two sines a fifth or more apart (see `ring-bell`); or `fm` with the other oscillator at an odd interval |
 | the tearing sweep of oscillator sync | `"sync": true` on oscillator 1, `env2` on `osc1.pitch` (12 – 24 semitones, decay 0.2 – 0.5); see `sync-sweep-bass` |
+| one sound that turns into another, a rhythm inside a held note | `splice` (below); [sound-design.md](sound-design.md) |
 | several instruments under one key | `layers` (below): a pad under a pluck, a sub under a lead |
 | glide between notes | `"voice": { "mono": true, "legato": true, "glide": 0.05 }` and notes that overlap |
 | weight under a bass | `sub.level` 0.4 – 0.6 (a sine an octave below) |
@@ -304,7 +305,7 @@ A macro reaches every layer that has one of that name; in a project `"2.cutoff"`
 ## Splice: layers one after another
 
 Without `splice` the layers sound together. With it a held key plays them in turn: a real attack, then a synthetic body; a voice that turns into glass and
-then into strings; or a loop of short steps in time with the song.
+then into strings; or a loop of short steps in time with the song. How to design such a sound, with recipes made by commands only: [sound-design.md](sound-design.md).
 
 ```json
 { "format": "muser-yinse-synth", "version": 3, "name": "struck-strings",
@@ -319,7 +320,7 @@ then into strings; or a loop of short steps in time with the song.
 - Each time a step comes its layer is struck again: a recording plays from its start, the envelopes restart. In a cross-fade a slow `attack` of the next layer
   leaves a hole: give that layer a short attack and let `fade` do the work.
 - Every key has its own timeline, starting when it goes down. Layers not named in `steps` sound all the way through, under the splice.
-- A layer's `base` is an instrument of one layer. From one that has `layers` or `aux` itself (choir-pad, glass-choir) copy the layer you want, and its `aux`, into your file.
+- A layer's `base` is an instrument of one layer. From one that has `layers` or `aux` itself (choir-pad, glass-choir) take a layer with `muser yinse set <name> layers+=…`, which writes it out; by hand, copy it into your file.
 - Match the layers' loudness first (`gain_db`; `muser yinse check` each `base`): a step 6 dB louder reads as a bump, not a change of colour.
 - `"version": 3` at the top and in the first layer makes a muser before 0.10.2 ask for an update instead of playing all layers at once.
 

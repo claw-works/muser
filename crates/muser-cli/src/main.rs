@@ -583,6 +583,7 @@ enum YinseCommand {
     /// Effects: effects+="reverb(mix=0.3, decay_seconds=4)" effects1.mix=0.5 effects-=1 effects=none; for all layers common+=… ; the side path aux+=… .
     /// Layers: layers+=cloudbeer/pluck layers-=2 layer2.gain_db=-6 layer2.transpose=12 layer2.keys=[0,59] layer2.send=0.4 layer2.send_pre=true; layer2.filter.cutoff=900
     /// reaches one layer, without `layerN.` the knobs go to every layer and the rest to the first.
+    /// Layers one after another: 'splice={"steps":[{"layer":1,"seconds":0.1,"fade":0.1},{"layer":2}]}' (beats instead of seconds, "loop":true), splice=off.
     Set {
         instrument: String,
         /// name=value, list+=item, list-=number.

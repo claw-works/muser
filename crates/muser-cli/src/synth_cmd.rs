@@ -849,6 +849,17 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
                 }
                 arp_set(home, &path[4..], rhs)?;
             }
+        } else if layer.is_none() && path == "splice" {
+            // 几层按时间接起来；写得对不对由存盘前那一遍读来查
+            if count < 2 {
+                bail!("splice plays layers one after another: add a second layer first (layers+=<instrument>)");
+            }
+            cur["splice"] = if matches!(rhs, "off" | "none" | "null") {
+                Value::Null
+            } else {
+                serde_json::from_str(rhs)
+                    .map_err(|e| anyhow!("splice as JSON, {{\"steps\":[{{\"layer\":1,\"seconds\":0.1,\"fade\":0.1}},{{\"layer\":2}}]}}, or splice=off ({e})"))?
+            };
         } else if layer.is_none() && path == "kind" {
             // 做什么用的：一层的写在那一层里，几层的写在最外面
             if !ys::KINDS.contains(&rhs) {
@@ -874,8 +885,10 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
                     let other = ed::open(&state, &from).map_err(|e| anyhow!(e))?;
                     let mut l = other["stack"][0].clone();
                     l["base"] = if other["stack"].as_array().map_or(0, Vec::len) == 1 { json!(from) } else { other["stack"][0]["base"].clone() };
+                    // 几层的音色，整件的音量写在最外面：带进这一层，不然和它单独响的时候不一样大
+                    let gain = other["level_db"].as_f64().unwrap_or(0.0) + l["gain_db"].as_f64().unwrap_or(0.0);
                     for (k, v) in [
-                        ("gain_db", json!(0.0)),
+                        ("gain_db", json!(gain)),
                         ("transpose", json!(0)),
                         ("keys", json!([0, 127])),
                         ("velocities", json!([0.0, 1.0])),

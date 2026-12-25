@@ -12,7 +12,7 @@ Write the next version's section here before tagging; the heading must be `## vX
 
 ### Wavetable instruments
 
-- **Splice: layers one after another** (`splice` in a layered instrument's file, version 3). A held key plays the layers in turn, each for so many seconds or beats, cross-faded: a recorded attack on a synthetic body, a tone that changes from a voice to glass to strings, or steps looping in time with the song. Every note has its own timeline; layers not in the list sound throughout. Written in the file for now; the instrument page and `muser yinse set` keep it when they save.
+- **Splice: layers one after another** (`splice` in a layered instrument's file, version 3). A held key plays the layers in turn, each for so many seconds or beats, cross-faded: a recorded attack on a synthetic body, a tone that changes from a voice to glass to strings, or steps looping in time with the song. Every note has its own timeline; layers not in the list sound throughout. Made with `muser yinse set <name> layers+=… 'splice={"steps":[…]}'`; the instrument page keeps it when it saves. New skill page for agents: [sound-design.md](skills/sound-design.md), how to design a sound this way.
 
 ### Fixes
 
