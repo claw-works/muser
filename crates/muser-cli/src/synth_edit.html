@@ -106,7 +106,7 @@
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === "class") e.className = v; else if (k.startsWith("on")) e[k] = v; else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v); } for (const c of kids.flat()) if (c != null) e.append(c); return e; };
+const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === "class") e.className = v; else if (k.startsWith("on")) e[k] = v; else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v); } for (const c of kids.flat(Infinity)) if (c != null) e.append(c); return e; };
 $("brandMark").src = document.querySelector('link[rel="icon"]').href;
 const I18N = {
   en: { find: "Search instruments", newOne: "+ Synth", browser: "Instruments", browse: "Browse", hide: "Close", noMatches: "No matching instruments", synthKind: "Wavetable synth", drumKind: "Drum machine", rackKind: "Rack", oscTable: "Wavetable", metadata: "Instrument details", zhName: "Chinese name", descLabel: "Description", mine: "My instruments", besideTag: "with this project", library: "Sound library", empty: "Choose an instrument on the left, or make a new one.", none: "none yet",
