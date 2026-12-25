@@ -63,9 +63,13 @@ fn needs_v2(v: &Value) -> bool {
     }
 }
 
-/// 哪一层用了混合、合并（0.10.1 没有：写上版本，它才会说"更新 muser"）。
+/// 哪一层用了混合、合并、新的调制目标（0.10.1 没有：写上版本，它才会说"更新 muser"）。
 fn needs_v3(v: &Value) -> bool {
-    v["osc"].as_array().is_some_and(|o| o.iter().any(|o| o["blend"].is_object() || o["join"].is_object() || o["drift"].is_object()))
+    let new_target =
+        |t: &str| t == "width" || t.starts_with("vector.") || (t.starts_with("osc") && [".spread", ".phase", ".stereo"].iter().any(|w| t.ends_with(w)));
+    v["osc"].as_array().is_some_and(|o| {
+        o.iter().any(|o| o["blend"].is_object() || o["join"].is_object() || o["drift"].is_object() || o["stereo"].as_f64().is_some_and(|x| x != 0.0))
+    }) || v["mod"].as_array().is_some_and(|m| m.iter().any(|m| m["target"].as_str().is_some_and(new_target)))
         || v["layers"].as_array().is_some_and(|l| l.iter().any(needs_v3))
 }
 
@@ -157,7 +161,7 @@ fn list(state: &State) -> Value {
     }
     json!({ "home": state.home.display().to_string(), "beside": state.beside.display().to_string(), "project": state.project.as_ref().map(|p| p.display().to_string()),
         "mine": mine, "library": library, "wavetables": tables,
-        "live": cfg!(feature = "device"), "basic": ["sine", "triangle", "saw", "square"], "warps": ys::WARPS, "joins": ys::JOINS, "drifts": muser_engine::drift::DRIFTS, "paths": muser_engine::vector::PATHS, "explore": muser_engine::synth_explore::KINDS.iter().map(|k| k.0).collect::<Vec<_>>(), "filters": ys::FILTERS })
+        "live": cfg!(feature = "device"), "basic": ["sine", "triangle", "saw", "square"], "warps": ys::WARPS, "joins": ys::JOINS, "drifts": muser_engine::drift::DRIFTS, "paths": muser_engine::vector::PATHS, "moves": muser_engine::moves::MOVES.iter().map(|m| m.0).collect::<Vec<_>>(), "explore": muser_engine::synth_explore::KINDS.iter().map(|k| k.0).collect::<Vec<_>>(), "filters": ys::FILTERS })
 }
 
 /// 各个库里的波表的写法（探索的时候拿来当材料）。
@@ -242,7 +246,7 @@ fn device_knobs(device: &Value) -> Value {
                         out.extend(
                             ys::PARAMS
                                 .iter()
-                                .filter(|p| !p.0.starts_with("macro") && p.0 != "glide")
+                                .filter(|p| !p.0.starts_with("macro") && p.0 != "glide" && (i.vector.is_some() || !p.0.starts_with("vector_")))
                                 .map(|(n, lo, hi, _)| knob(n, *lo, *hi, if *n == "cutoff" { 1.0 } else { 0.0 }, "")),
                         );
                     }
@@ -1533,6 +1537,10 @@ fn handle(mut req: tiny_http::Request, port: u16, state: &State) {
         (Method::Post, "/api/save-preset") => answer(req, save_preset(state, &body)),
         (Method::Post, "/api/save-slices") => answer(req, save_slices(state, &body)),
         (Method::Post, "/api/resynth") => answer(req, resynth(state, &body)),
+        (Method::Post, "/api/move") => {
+            let mut patch = body["patch"].clone();
+            answer(req, muser_engine::moves::add(&mut patch, body["name"].as_str().unwrap_or("")).map(|did| json!({ "patch": patch, "did": did })))
+        }
         (Method::Post, "/api/explore") => answer(req, explore(state, &body)),
         (Method::Get, "/api/explore/wav") => {
             let wav = explore_at(state, q.get("id").map_or("", String::as_str))

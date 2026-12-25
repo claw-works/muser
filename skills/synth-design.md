@@ -170,6 +170,8 @@ What it keeps is the timbre at each moment, not the sound: breath, attack and vi
 | metallic, bell, gong | `ring` between two sines a fifth or more apart (see `ring-bell`); or `fm` with the other oscillator at an odd interval |
 | the tearing sweep of oscillator sync | `"sync": true` on oscillator 1, `env2` on `osc1.pitch` (12 – 24 semitones, decay 0.2 – 0.5); see `sync-sweep-bass` |
 | one new instrument out of two sounds (half trombone, half cello; a harp that becomes a voice) | `osc[].blend` (below) |
+| a sound that breathes, opens, turns, pumps by itself | a ready-made movement: `moves+=breathe` (below) |
+| width without detuning, or width that moves | `osc1.stereo` 0.1 … 0.25; `mod+=lfo1>width*0.6` |
 | four sounds turning into each other in a circle, a pad that never stands still | `vector` (below) |
 | one sound that turns into another, a rhythm inside a held note | `splice` (below); [sound-design.md](sound-design.md) |
 | several instruments under one key | `layers` (below): a pad under a pluck, a sub under a lead |
@@ -223,8 +225,17 @@ What it keeps is the timbre at each moment, not the sound: breath, attack and vi
 - **filter models**: `off`, `lp12`, `lp24`, `hp12`, `hp24`, `bp12`, `notch`.
 - **LFO shapes**: `sine`, `triangle`, `saw_up`, `saw_down`, `square`, or points `[[x, y], …]` (both 0 … 1). `rate` in Hz, or `beats` per cycle. `once` plays it one time: a drawn envelope.
 - **mod sources**: `env2`, `env3`, `lfo1` … `lfo4`, `velocity`, `key` (octaves from C4), `wheel` (CC1), `random` (per note), a macro by name.
-- **mod targets** (amount in the target's unit): `osc1.position` (0 … 1), `osc1.warp` (0 … 1), `osc1.level`, `osc1.pitch` (semitones), `osc1.pan`, `osc1.detune`, `osc1.fm`, `osc1.mix` (a blend: 0 … 1), `osc1.ring`, `osc1.join`, `osc1.layer` and `osc1.drift` (stacked tables: which one, how far)
-  (and `osc2.…`), `pitch` (semitones), `filter.cutoff` (octaves), `filter.resonance`, `sub.level`, `noise.level`, `level`.
+- **mod targets** (amount in the target's unit): `osc1.position` (0 … 1), `osc1.warp` (0 … 1), `osc1.level`, `osc1.pitch` (semitones), `osc1.pan`, `osc1.detune`, `osc1.fm`, `osc1.mix` (a blend: 0 … 1), `osc1.ring`, `osc1.join`, `osc1.layer` and `osc1.drift` (stacked tables: which one, how far),
+  `osc1.spread` (how far apart its unison voices sit), `osc1.phase` (cycles), `osc1.stereo` (cycles between left and right)
+  (and `osc2.…`), `pitch` (semitones), `filter.cutoff` (octaves), `filter.resonance`, `sub.level`, `noise.level`, `level`, `width` (-1 mono, 0 as it is, 1 twice as wide).
+  From a macro, an LFO or the wheel only: `vector.x`, `vector.y`, `vector.depth`, and the effects (`effects1.mix`).
+- **phase and width**: `osc1.phase` alone cannot be heard; against a second, equal oscillator it moves a comb through the sound (half a cycle: the odd harmonics vanish). `osc[].stereo` (-0.5 … 0.5) lets the right ear
+  read that far behind the left: wide with one voice and no beating. In mono it thins out: keep it under 0.25, and at 0 on a bass. Neither does anything to an oscillator that plays a recording. `width` needs sides to work on
+  (unison `spread`, `pan`, `stereo`); it does not touch the effects.
+- **ready-made movements** (`muser yinse set x moves+=breathe`; in the edit page a row of buttons): `breathe` (brightness, slowly up and down) · `open` (each note begins narrow and dark, and opens) ·
+  `swirl` (left and right turn around each other) · `hollow` (a copy of oscillator 1 slides through it) · `sway` (wide and narrow over eight beats) · `pump` (ducks on each beat).
+  Each is one LFO (there are four) and a few modulations, printed when added: change them afterwards (`lfo1.rate=0.3`, `mod1.amount=0.5`, `mod-=1`). It adds what it needs: a filter if there is none, some stereo if the sound is mono.
+- **where a movement belongs**: how the sound moves by itself goes in the instrument; when and how much in a song goes on the track (`automation` of `motion`, `bright`, `width`, `vector_x` or a macro). Tie the two with a macro: the instrument says what it moves, the song draws it.
 - `level_db`: set it so that a phrase sits near the library's other instruments (`muser yinse check` says when it is far off).
 
 ## Effects inside the instrument
@@ -352,6 +363,8 @@ bands), the parts are mixed, and one sound is made again: one set of harmonics, 
 - Layers 1 … 4 sit at the top left, top right, bottom right, bottom left (three: the third is the whole bottom; two: left and right). The nearer the point, the louder the layer; the total stays even.
 - `path`: `circle` · `eight` · `step` (jumps corner to corner, one layer at a time: a rhythm) · `wander` (at random) · `chaos` (circles, then flips). `rate` rounds a second, or `beats` a round.
 - `x`, `y` are the middle of the path (0 … 1), `depth` how far it goes; `depth` 0 stands still there: a fixed mix.
+- **By hand**: with `depth` 0 the point is a joystick. In a song draw it: `vector_x`, `vector_y`, `vector_depth` (-1 … 1, added to the instrument's own) work in `instrument_params` and in track `automation`
+  (put `x` and `y` at 0 to reach every corner with 0 … 1). In the instrument push it with a macro, an LFO or the wheel: `mod+=wheel>vector.x*1`.
 - The point belongs to the song, not to a key: all notes change together, and `beats` stays on the grid from the start of the piece (a splice is per key). Both can be used at once.
 - Match the layers' loudness first, or the circle pulses. Layers with a slow, even sustain work best; plucks die before the point comes round (for them use `step` with short `beats`, and play often).
 - `muser yinse set x vector=circle vector.beats=8`, `vector=off`. Not the same as an oscillator's `drift`: there one oscillator reads between wavetables, here whole instruments are mixed.

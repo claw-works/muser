@@ -614,6 +614,8 @@ enum YinseCommand {
     /// Two sounds made into one: 'osc1.blend={"a":{"from":"yinse:synth/cloudbeer/glass-choir","note":57},"b":{"wav":"/path/voice.wav"}}', osc1.blend.mix=0.3, osc1.blend=off.
     /// Layers one after another: 'splice={"steps":[{"layer":1,"seconds":0.1,"fade":0.1},{"layer":2}]}' (beats instead of seconds, "loop":true), splice=off.
     /// Layers in the corners, a point travelling between them: vector=circle (eight, step, wander, chaos), vector.beats=4, vector=off.
+    /// Ready-made movements, wired as an LFO and modulations you can change afterwards: moves+=breathe (open, swirl, hollow, sway, pump).
+    /// mod targets for width and phase: width, osc1.spread, osc1.phase, osc1.stereo; vector.x, vector.y, vector.depth.
     Set {
         instrument: String,
         /// name=value, list+=item, list-=number.

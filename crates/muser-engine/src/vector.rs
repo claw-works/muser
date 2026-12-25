@@ -7,7 +7,7 @@ use crate::drift::Path;
 
 /// 点怎么走：转圈、八字、一个角一个角地跳、随机漫步、混沌。
 pub const PATHS: &[&str] = &["circle", "eight", "step", "wander", "chaos"];
-/// 跳到下一个角用几秒（不然"咔"）。
+/// 从一头跳到另一头最快用几秒（不然"咔"）。
 const HOP: f64 = 0.008;
 
 /// 第 1 … 4 层在左上、右上、右下、左下；三层的时候第 3 层占整个下边；两层就是左右。
@@ -64,8 +64,8 @@ impl Default for VectorState {
 }
 
 impl VectorState {
-    /// 走 `dt` 秒，返回每层多响（等功率：平方加起来是 1）。
-    pub fn step(&mut self, v: &Vector, layers: usize, bpm: f64, dt: f64) -> [f32; 4] {
+    /// 绕着 `at`（横、竖、走多远）走 `dt` 秒，返回每层多响（等功率：平方加起来是 1）。
+    pub fn step(&mut self, v: &Vector, [x, y, depth]: [f64; 3], layers: usize, bpm: f64, dt: f64) -> [f32; 4] {
         let rate = v.beats.map_or(v.rate, |b| bpm / 60.0 / b);
         let wave = |ph: f64| 0.5 + 0.5 * (std::f64::consts::TAU * ph).cos();
         let ph = self.ph;
@@ -81,9 +81,9 @@ impl VectorState {
             _ => [wave(ph), wave(ph - 0.25)],
         };
         self.ph = (ph + rate * dt).fract();
-        let want = [v.x + v.depth * (raw[0] - 0.5), v.y + v.depth * (raw[1] - 0.5)].map(|p| p.clamp(0.0, 1.0));
+        let want = [x + depth * (raw[0] - 0.5), y + depth * (raw[1] - 0.5)].map(|p| p.clamp(0.0, 1.0));
         let was = self.at.unwrap_or(want);
-        let most = if v.path == "step" { dt / HOP } else { 1.0 };
+        let most = dt / HOP;
         let now = [0, 1].map(|i| was[i] + (want[i] - was[i]).clamp(-most, most));
         self.at = Some(now);
         let [(sx, cx), (sy, cy)] = now.map(|p| (p * std::f64::consts::FRAC_PI_2).sin_cos());

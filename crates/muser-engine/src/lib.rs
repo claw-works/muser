@@ -29,6 +29,7 @@ pub mod lyric;
 pub mod midi;
 pub mod migrate;
 pub mod mix;
+pub mod moves;
 pub mod params;
 #[cfg(feature = "devices")]
 pub mod playback;

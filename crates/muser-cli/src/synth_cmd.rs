@@ -340,7 +340,7 @@ pub fn show_text(cur: &Value) -> String {
                 );
             }
             line += &format!(", level {}", num(&o["level"]));
-            for k in ["octave", "semi", "fine", "pan", "fm", "am", "ring"] {
+            for k in ["octave", "semi", "fine", "pan", "stereo", "fm", "am", "ring"] {
                 if o[k].as_f64().is_some_and(|v| v != 0.0) {
                     line += &format!(", {k} {}", num(&o[k]));
                 }
@@ -917,6 +917,15 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
                     r if r.starts_with('{') => serde_json::from_str(r).map_err(|e| anyhow!("vector as JSON, {{\"path\":\"circle\",\"beats\":4}} ({e})"))?,
                     r => json!({ "path": r }),
                 };
+            }
+        } else if path == "moves" {
+            // 现成的动法：没说哪层就是每一层都接上
+            if op != "+=" {
+                bail!("moves+=<name> wires one in; what it added is then an LFO and modulations: lfo-=1, mod-=1");
+            }
+            for l in layers() {
+                let did = muser_engine::moves::add(&mut cur["stack"][l]["patch"], rhs).map_err(|e| anyhow!("{e}"))?;
+                println!("{rhs}{}: {did}", if count > 1 { format!(" in layer {}", l + 1) } else { String::new() });
             }
         } else if layer.is_none() && path == "kind" {
             // 做什么用的：一层的写在那一层里，几层的写在最外面

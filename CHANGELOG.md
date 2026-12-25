@@ -21,6 +21,10 @@ Write the next version's section here before tagging; the heading must be `## vX
   a ripple through the harmonics, another table each cycle, within a cycle, chaos), in time or in beats, the unison voices together or each on its own. Modulation targets `oscN.layer`, `oscN.drift`.
 - **Vector: a layer in each corner, a point travelling between them** (`vector` in a layered instrument's file, version 3). Circle, figure eight, corner to corner, wandering or chaotic,
   in seconds or locked to the song's beats. In the edit page ("Corners") and with `yinse set x vector=circle vector.beats=8`.
+- **Width and phase move by themselves.** New modulation targets `width`, `oscN.spread`, `oscN.phase`, `oscN.stereo`, and `osc[].stereo`: left and right read a fraction of a cycle apart, wide without detuning (version 3).
+- **The point between the corners is a knob**: `vector.x`, `vector.y`, `vector.depth` from a macro, an LFO or the wheel; `vector_x`, `vector_y`, `vector_depth` in a song, automation included. `"depth": 0` makes it a joystick.
+- **Ready-made movements**: breathe, open, swirl, hollow, sway, pump. One click in the edit page, or `yinse set x moves+=breathe`, wires an LFO and its modulations, to change as you like.
+- LFOs that run on through the notes (`"retrigger": false`) move smoothly instead of once per audio block, so a render no longer depends on the block size there. Instruments that use one sound very slightly different.
 - **Explore: find sounds nobody designed.** `muser yinse explore --kind strange` puts 240 instruments together at random, measures them and keeps the twelve least alike, each with a phrase
   to listen to; `--from` the ones you like makes the next generation near and between them. Only silent ones are thrown away; harsh or unpitched is said, not judged. In the edit page too ("Explore").
 - **The edit page has a timeline for `splice`**: drag the borders, set lengths in seconds or beats, cross-fades, loop.

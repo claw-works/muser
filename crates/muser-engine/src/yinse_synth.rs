@@ -112,6 +112,9 @@ pub struct Osc {
     /// 叠上几张波表，读到的帧在层间飘（见 [`crate::drift`]）。放录音、放混合的时候不管用。
     #[serde(skip_serializing_if = "Drift::is_off")]
     pub drift: Drift,
+    /// 左右两边读到的相位差多少圈（-0.5…0.5）：不加齐奏、不走音就有宽度。合成单声道的时候会抵消一些，0.5 上单数的泛音全没了。放录音的时候不管用。
+    #[serde(skip_serializing_if = "is_zero")]
+    pub stereo: f64,
     /// 不读波表，放一段录音（一声人声、一下撞击、一段噪音）：按下键从头放，按音高变速，照样过滤波器、包络、调制。
     /// 写了它，`table`、`position`、扭曲、调频、同步就不管这个振荡器了。录音留在自己机器上（音色的文件夹里），不进音色库。
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -123,6 +126,11 @@ pub struct Osc {
     /// 两个振荡器的时候就是对方；三四个的时候 1 ← 2 ← 3 ← 4 连成一串。写自己的号：自己上一个样本调自己（反馈）。
     #[serde(skip_serializing_if = "by_default")]
     pub by: usize,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(x: &f64) -> bool {
+    *x == 0.0
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -280,6 +288,7 @@ impl Default for Osc {
             sync: false,
             join: Join::default(),
             drift: Drift::default(),
+            stereo: 0.0,
             sample: None,
             blend: None,
             by: 0,
@@ -992,6 +1001,20 @@ fn build(doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>) -> Result<Lo
         let s = Source::parse(&m.source, &patch).ok_or_else(|| format!("'{origin}': mod[{i}].source '{}' (there are: {})", m.source, SOURCES))?;
         // 目标是效果器的参数：`effects1.mix`（这一层的第一个）、`common1.…`（公共的）、`aux1.…`（辅助的）。效果器在所有的音后面，
         // 所以只有不分哪个音的来源管得了它：宏、LFO（照不重新起的那样走）、调制轮
+        // 四角的点（`vector.x`）也是整件乐器的，一样
+        if let Some(axis) = m.target.strip_prefix("vector.") {
+            if !["x", "y", "depth"].contains(&axis) {
+                return Err(format!("'{origin}': mod[{i}].target '{}': vector.x, vector.y or vector.depth", m.target));
+            }
+            if !matches!(s, Source::Macro(_) | Source::Lfo(_) | Source::Wheel) {
+                return Err(format!(
+                    "'{origin}': mod[{i}]: the point between the corners is shared by all the notes, so only a macro, an LFO or the wheel can move it (not '{}')",
+                    m.source
+                ));
+            }
+            fx_mods.push((s, VECTOR, 0, axis.to_string(), m.amount));
+            continue;
+        }
         if let Some((chain, rest)) = [("effects", 0u8), ("common", 1), ("aux", 2)].iter().find_map(|(p, c)| m.target.strip_prefix(p).map(|r| (*c, r))) {
             let (n, param) = rest.split_once('.').ok_or_else(|| format!("'{origin}': mod[{i}].target '{}': write effects1.<parameter>", m.target))?;
             let index =
@@ -1034,7 +1057,7 @@ fn build(doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>) -> Result<Lo
 pub const WARPS: &[&str] = &["", "sync", "bend", "squeeze", "mirror", "quantize", "asym"];
 pub const FILTERS: &[&str] = &["off", "lp12", "lp24", "hp12", "hp24", "bp12", "notch"];
 const SOURCES: &str = "env2, env3, lfo1 … lfo4, velocity, key, wheel, random, macro1 … macro4 (or a macro's name)";
-const TARGETS: &str = "osc1.position, osc1.warp, osc1.level, osc1.pitch, osc1.pan, osc1.detune, osc1.fm, osc1.ring, osc1.join, osc1.layer and osc1.drift (tables stacked with `drift`: which one, how far it wanders), osc1.mix (a blend: 0 all a, 1 all b) (and osc2.… to osc4.…), pitch, filter.cutoff, filter.resonance, sub.level, noise.level, level; \
+const TARGETS: &str = "osc1.position, osc1.warp, osc1.level, osc1.pitch, osc1.pan, osc1.detune, osc1.fm, osc1.ring, osc1.join, osc1.spread (how far apart its unison voices sit), osc1.phase (cycles; heard against another oscillator), osc1.stereo (left and right that many cycles apart), osc1.layer and osc1.drift (tables stacked with `drift`: which one, how far it wanders), osc1.mix (a blend: 0 all a, 1 all b) (and osc2.… to osc4.…), pitch, filter.cutoff, filter.resonance, sub.level, noise.level, level, width (-1 mono, 0 as it is, 1 twice as wide); vector.x, vector.y, vector.depth (from a macro, an LFO or the wheel); \
     an effect's parameter: effects1.mix (this layer's first effect), common1.…, aux1.… (from a macro, an LFO or the wheel)";
 
 /// 一张波表怎么来：库里的一张（`"yinse:wavetable/<作者>/<名字>"`）、一个 wav（`{ "wav": … }`），或者一份文字的描述
@@ -1125,7 +1148,12 @@ const A_MIX: usize = 8 * MAX_OSC;
 const A_JOIN: usize = 9 * MAX_OSC;
 const A_LAYER: usize = 10 * MAX_OSC;
 const A_DRIFT: usize = 11 * MAX_OSC;
-const A_ALL: usize = 12 * MAX_OSC;
+const A_SPREAD: usize = 12 * MAX_OSC;
+const A_PHASE: usize = 13 * MAX_OSC;
+const A_STEREO: usize = 14 * MAX_OSC;
+const A_ALL: usize = 15 * MAX_OSC;
+/// 调制里除了 `effects`（0）、`common`（1）、`aux`（2）以外的一串：四角的点。
+const VECTOR: u8 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Target {
@@ -1141,12 +1169,16 @@ enum Target {
     Join(usize),
     Layer(usize),
     Drift(usize),
+    Spread(usize),
+    Phase(usize),
+    Stereo(usize),
     Pitch,
     Cutoff,
     Resonance,
     SubLevel,
     NoiseLevel,
     Level,
+    Width,
 }
 
 impl Target {
@@ -1166,6 +1198,9 @@ impl Target {
                 (Some(i), _, "join") => Self::Join(i),
                 (Some(i), _, "layer") => Self::Layer(i),
                 (Some(i), _, "drift") => Self::Drift(i),
+                (Some(i), _, "spread") => Self::Spread(i),
+                (Some(i), _, "phase") => Self::Phase(i),
+                (Some(i), _, "stereo") => Self::Stereo(i),
                 (None, "filter", "cutoff") => Self::Cutoff,
                 (None, "filter", "resonance") => Self::Resonance,
                 (None, "sub", "level") => Self::SubLevel,
@@ -1176,6 +1211,7 @@ impl Target {
         match s {
             "pitch" => Some(Self::Pitch),
             "level" => Some(Self::Level),
+            "width" => Some(Self::Width),
             _ => None,
         }
     }
@@ -1195,6 +1231,8 @@ pub struct SynthParams {
     pub play: [f64; 6],
     /// 这一层分多少去辅助效果器（负的 = 用音色文件里的）。
     pub send: f64,
+    /// 四角的点：横、竖、走多远，各加多少（整件乐器一个点，看第一层的）。
+    pub vector: [f64; 3],
     /// 工程里给振荡器另换的波表（`table1` … `table4`）。
     pub tables: [Option<&'static TableData>; MAX_OSC],
 }
@@ -1209,7 +1247,18 @@ impl SynthParams {
         for (i, (name, lo, hi, _)) in PLAY.iter().enumerate() {
             play[i] = loaded.patch.play.get(*name).copied().unwrap_or(0.0).clamp(*lo, *hi);
         }
-        Self { macros, cutoff: 1.0, resonance: 0.0, position: [0.0; MAX_OSC], level_db: 0.0, glide: -1.0, play, send: -1.0, tables: [None; MAX_OSC] }
+        Self {
+            macros,
+            cutoff: 1.0,
+            resonance: 0.0,
+            position: [0.0; MAX_OSC],
+            level_db: 0.0,
+            glide: -1.0,
+            play,
+            send: -1.0,
+            vector: [0.0; 3],
+            tables: [None; MAX_OSC],
+        }
     }
 }
 
@@ -1244,6 +1293,9 @@ pub const PARAMS: &[(&str, f64, f64, &str)] = &[
     ("level_db", -24.0, 12.0, "Level"),
     ("glide", -1.0, 2.0, "Glide time in seconds (mono instruments); -1 keeps the instrument's own"),
     ("send", -1.0, 1.0, "How much of this layer goes to the instrument's aux effects (0 … 1; `2.send` for one layer); -1 keeps the instrument's own"),
+    ("vector_x", -1.0, 1.0, "Moves the point between the corners (`vector`) right (1) or left (-1), added to where the instrument puts it"),
+    ("vector_y", -1.0, 1.0, "The same, down (1) or up (-1)"),
+    ("vector_depth", -1.0, 1.0, "Added to how far the point travels by itself; -1 stops it, and vector_x / vector_y alone say where it is"),
 ];
 
 impl SynthParams {
@@ -1269,6 +1321,9 @@ impl SynthParams {
                 "position4" => &mut self.position[3],
                 "level_db" => &mut self.level_db,
                 "send" => &mut self.send,
+                "vector_x" => &mut self.vector[0],
+                "vector_y" => &mut self.vector[1],
+                "vector_depth" => &mut self.vector[2],
                 _ => &mut self.glide,
             },
             lo,
@@ -1408,6 +1463,12 @@ struct OscState {
     /// 每个齐奏声部：音高偏多少（-1…1 乘 detune）、左右的增益。
     offset: [f64; MAX_UNISON],
     gain: [(f64, f64); MAX_UNISON],
+    /// 每个齐奏声部站在哪（-1…1）、多响，和现在的 gain 是照散多开算的。
+    seat: [(f64, f64); MAX_UNISON],
+    spread: f64,
+    /// 相位挪开多少、左右差多少（圈）：这一段从多少走到多少。
+    shift: (f64, f64),
+    stereo: (f64, f64),
     /// 这一段调制里用的量。
     inc: [f64; MAX_UNISON],
     level_idx: usize,
@@ -1504,6 +1565,8 @@ struct Voice {
     k: f64,
     amp: f64,
     amp_prev: f64,
+    /// 这个音两边的差放大几倍（`width`）：这一段从多少走到多少。
+    width: (f64, f64),
     last: [f64; MAX_OSC],
 }
 
@@ -1661,6 +1724,10 @@ impl YinseSynth {
                 phase: [0.0; MAX_UNISON],
                 offset: [0.0; MAX_UNISON],
                 gain: [(0.0, 0.0); MAX_UNISON],
+                seat: [(0.0, 0.0); MAX_UNISON],
+                spread: f64::NAN,
+                shift: (0.0, 0.0),
+                stereo: (0.0, 0.0),
                 inc: [0.0; MAX_UNISON],
                 level_idx: 0,
                 position: 0.0,
@@ -1710,6 +1777,7 @@ impl YinseSynth {
             k: 1.0,
             amp: 0.0,
             amp_prev: 0.0,
+            width: (1.0, 1.0),
             last: [0.0; MAX_OSC],
         }
     }
@@ -1744,6 +1812,8 @@ impl YinseSynth {
             p.env.amp.clone()
         };
         let envs = [&amp, &p.env.env2, &p.env.env3];
+        // 这个音的第一段：下面那些慢慢走过去的量直接就位
+        let fresh = v.lfo_age == 0.0 && v.amp == 0.0;
         let mut env = [0.0; 3];
         for i in 0..3 {
             env[i] = v.envs[i].step(envs[i], dt);
@@ -1794,12 +1864,16 @@ impl YinseSynth {
                 Target::Join(i) => A_JOIN + i,
                 Target::Layer(i) => A_LAYER + i,
                 Target::Drift(i) => A_DRIFT + i,
+                Target::Spread(i) => A_SPREAD + i,
+                Target::Phase(i) => A_PHASE + i,
+                Target::Stereo(i) => A_STEREO + i,
                 Target::Pitch => A_ALL,
                 Target::Cutoff => A_ALL + 1,
                 Target::Resonance => A_ALL + 2,
                 Target::SubLevel => A_ALL + 3,
                 Target::NoiseLevel => A_ALL + 4,
                 Target::Level => A_ALL + 5,
+                Target::Width => A_ALL + 6,
             }
         };
         for (s, t, amount) in &loaded.mods {
@@ -1880,7 +1954,21 @@ impl YinseSynth {
             let pan = (o.pan + add[A_PAN + i]).clamp(-1.0, 1.0);
             st.pan = (((1.0 - pan) * PI / 4.0).sin() * std::f64::consts::SQRT_2, ((1.0 + pan) * PI / 4.0).sin() * std::f64::consts::SQRT_2);
             st.fm = (o.fm + add[A_FM + i]).max(0.0);
+            let spread = (o.unison.spread + add[A_SPREAD + i]).max(0.0);
+            if spread != st.spread {
+                st.spread = spread;
+                for u in 0..n {
+                    let ((x, g), sq) = (st.seat[u], std::f64::consts::SQRT_2);
+                    let pan = (x * spread).clamp(-1.0, 1.0);
+                    st.gain[u] = (g * ((1.0 - pan) * PI / 4.0).sin() * sq, g * ((1.0 + pan) * PI / 4.0).sin() * sq);
+                }
+            }
+            let to = [add[A_PHASE + i], (o.stereo + add[A_STEREO + i]).clamp(-0.5, 0.5)];
+            st.shift = (if fresh { to[0] } else { st.shift.1 }, to[0]);
+            st.stereo = (if fresh { to[1] } else { st.stereo.1 }, to[1]);
         }
+        let width = (1.0 + add[A_ALL + 6]).clamp(0.0, 2.0);
+        v.width = (if fresh { width } else { v.width.1 }, width);
         v.sub_inc = 440.0 * 2f64.powf((base + 12.0 * p.sub.octave - 69.0) / 12.0) / sr2;
         v.sub_level = (p.sub.level + add[A_ALL + 3]).max(0.0);
         v.noise_level = (p.noise.level + add[A_ALL + 4]).max(0.0);
@@ -1927,6 +2015,8 @@ impl YinseSynth {
         let n = out.len();
         for (j, frame) in out.iter_mut().enumerate() {
             let (mut l, mut r) = (0.0f64, 0.0f64);
+            let along = (j as f64 + 1.0) / n as f64;
+            let glide = |(a, b): (f64, f64)| a + (b - a) * along;
             // 振荡器之间互相调：用对方上一个样本的输出
             let prev = v.last;
             for i in 0..p.osc.len() {
@@ -1949,13 +2039,16 @@ impl YinseSynth {
                     }
                 }
                 st.wrapped = None;
+                let (shift, apart) = (glide(st.shift), glide(st.stereo) * 0.5);
                 let pm = st.fm * other;
                 let (mut sl, mut sr, mut mono) = (0.0f64, 0.0f64, 0.0f64);
                 if let (Some(state), Some(b), Some(parts)) = (&mut st.blend, &o.blend, loaded.blends[i]) {
                     for u in 0..o.unison.voices {
-                        let s = state.tone(st.phase[u]);
+                        let ph = st.phase[u] + shift;
+                        let s = state.tone((ph + apart).rem_euclid(1.0));
+                        let other_side = if apart == 0.0 { s } else { state.tone((ph - apart).rem_euclid(1.0)) };
                         sl += s * st.gain[u].0;
-                        sr += s * st.gain[u].1;
+                        sr += other_side * st.gain[u].1;
                         mono += s;
                         let next = st.phase[u] + st.inc[u];
                         if u == 0 && next >= 1.0 {
@@ -2101,17 +2194,24 @@ impl YinseSynth {
                 }
                 for u in 0..o.unison.voices {
                     let ph = st.phase[u];
-                    let (q, gain) = warp_phase(modes[i], st.warp, ph);
                     let read = |q: f64| match &st.drift {
                         Some(d) => d.read(&loaded.sheets[i], u, ph, q),
                         None => table.read(st.level_idx, st.position, q),
                     };
-                    let mut s = read(q + pm) * gain;
-                    if joins[i] == 1 && st.join > 0.0 {
-                        s -= read(q + pm + 0.5 * st.join) * gain * (8.0 * st.join).min(1.0);
-                    }
+                    // 从挪开这么多圈的地方读
+                    let at = |off: f64| {
+                        let (q, gain) = warp_phase(modes[i], st.warp, if off == 0.0 { ph } else { (ph + off).rem_euclid(1.0) });
+                        let s = read(q + pm) * gain;
+                        if joins[i] == 1 && st.join > 0.0 {
+                            s - read(q + pm + 0.5 * st.join) * gain * (8.0 * st.join).min(1.0)
+                        } else {
+                            s
+                        }
+                    };
+                    let s = at(shift + apart);
+                    let other_side = if apart == 0.0 { s } else { at(shift - apart) };
                     sl += s * st.gain[u].0;
-                    sr += s * st.gain[u].1;
+                    sr += other_side * st.gain[u].1;
                     mono += s;
                     let next = ph + st.inc[u];
                     if u == 0 && next >= 1.0 {
@@ -2198,6 +2298,10 @@ impl YinseSynth {
                     };
                 }
             }
+            if v.width != (1.0, 1.0) {
+                let (mid, side) = ((l + r) * 0.5, (l - r) * 0.5 * glide(v.width));
+                (l, r) = (mid + side, mid - side);
+            }
             let a = v.amp_prev + (v.amp - v.amp_prev) * (j as f64 + 1.0) / n as f64;
             frame[0] += l * a;
             frame[1] += r * a;
@@ -2243,6 +2347,8 @@ impl YinseSynth {
             if let Some(d) = v.osc[i].drift.as_mut().filter(|_| !running) {
                 d.start(seed, n);
             }
+            // 左右的增益等 control 照散多开算
+            v.osc[i].spread = f64::NAN;
             for u in 0..n {
                 // 声部在 -1…1 之间匀着排；中间的（一个或两个）算"中间的声部"，别的是散开的
                 let x = if n == 1 { 0.0 } else { 2.0 * u as f64 / (n - 1) as f64 - 1.0 };
@@ -2261,9 +2367,7 @@ impl YinseSynth {
                 // 散得不匀一点（正中的不动）：完全匀的话拍频是规则的
                 let jitter = if centre { 0.0 } else { o.unison.jitter * (v.rng.next() - 0.5) };
                 v.osc[i].offset[u] = x.signum() * x.abs().powf(1.3) + jitter;
-                let pan = (x * o.unison.spread).clamp(-1.0, 1.0);
-                v.osc[i].gain[u] =
-                    (g * ((1.0 - pan) * PI / 4.0).sin() * std::f64::consts::SQRT_2, g * ((1.0 + pan) * PI / 4.0).sin() * std::f64::consts::SQRT_2);
+                v.osc[i].seat[u] = (x, g);
                 if !running {
                     v.osc[i].phase[u] = (o.phase + o.random_phase * v.rng.next()).fract();
                 }
@@ -2380,8 +2484,6 @@ impl Playable for YinseSynth {
         let width = 1.0 + self.params.play[4];
         let wide_k = 1.0 - (-TAU * 200.0 / self.sr).exp();
         let mut over = vec![[0.0f64; 2]; frames * 2];
-        // 不重新起的 LFO 一直走着
-        let dt = frames as f64 / self.sr;
         let mut at = 0;
         while at < over.len() {
             let n = CONTROL.min(over.len() - at);
@@ -2393,10 +2495,12 @@ impl Playable for YinseSynth {
                 self.render_voice(vi, &mut over[at..at + n]);
             }
             at += n;
-        }
-        for (i, l) in self.loaded.patch.lfo.iter().enumerate() {
-            let rate = l.beats.filter(|b| *b > 0.0).map_or(l.rate, |b| self.bpm / 60.0 / b);
-            self.free_lfo[i] = (self.free_lfo[i] + rate * dt).fract();
+            // 不重新起的 LFO 一直走着（每一小段走一步：一块走一步的话，音量、相位跟着它一格一格地跳）
+            let dt = n as f64 / (2.0 * self.sr);
+            for (i, l) in self.loaded.patch.lfo.iter().enumerate() {
+                let rate = l.beats.filter(|b| *b > 0.0).map_or(l.rate, |b| self.bpm / 60.0 / b);
+                self.free_lfo[i] = (self.free_lfo[i] + rate * dt).fract();
+            }
         }
         // 降回原来的采样率：半带低通，隔一个取一个
         for f in 0..frames {
@@ -2771,6 +2875,11 @@ impl Params {
         }
         for (k, v) in params.iter().filter(|(k, _)| !k.starts_with('@')) {
             let (which, name) = layers_of(inst.layers.len(), k);
+            if name.starts_with("vector_") && (inst.vector.is_none() || k != name) {
+                return Err(format!(
+                    "parameter '{k}': vector_x, vector_y and vector_depth are for a whole instrument with a point between its layers (`vector` in its file)"
+                ));
+            }
             let mut one = muser_core::InstrumentParams::new();
             one.insert(name.to_string(), v.clone());
             let mut hit = false;
@@ -2798,6 +2907,9 @@ impl Params {
     /// 一个参数现在的值和范围（几层都有的取头一层的）。
     pub fn value(&self, inst: &Instrument, name: &str) -> Option<(f64, f64, f64)> {
         let (which, short) = layers_of(inst.layers.len(), name);
+        if short.starts_with("vector_") && (inst.vector.is_none() || short != name) {
+            return None;
+        }
         let mut copy = *self;
         which.into_iter().find_map(|i| copy.layers[i].slot(&inst.layers[i].loaded, short).map(|(v, lo, hi)| (*v, lo, hi)))
     }
@@ -2987,9 +3099,10 @@ impl Layered {
         self.fx_mods.clear();
         for (li, l) in self.inst.layers.iter().enumerate() {
             for (source, chain, index, param, amount) in &l.loaded.fx_mods {
-                let list = match chain {
+                let list = match *chain {
                     0 => &l.effects,
                     1 => &self.inst.common,
+                    VECTOR => continue,
                     _ => &self.inst.aux,
                 };
                 let Some(slot) = list.get(*index) else { continue };
@@ -3106,9 +3219,17 @@ impl Playable for Layered {
                 }
                 self.walk(n as f64 / sr);
                 if let Some(v) = &self.inst.vector {
-                    let to = self.vector.step(v, self.synths.len(), self.bpm, n as f64 / sr);
+                    // 音色里写的 + 工程里画的 + 调制推的
+                    let mut at = [v.x, v.y, v.depth];
+                    for (k, axis) in ["x", "y", "depth"].iter().enumerate() {
+                        at[k] += self.synths[0].params.vector[k];
+                        for (l, s) in self.inst.layers.iter().zip(&self.synths) {
+                            at[k] += l.loaded.fx_mods.iter().filter(|m| m.1 == VECTOR && m.3 == *axis).map(|m| m.4 * s.slow(m.0)).sum::<f64>();
+                        }
+                    }
+                    let to = self.vector.step(v, at.map(|p| p.clamp(0.0, 1.0)), self.synths.len(), self.bpm, n as f64 / sr);
                     for (l, g) in self.lean.iter_mut().zip(to) {
-                        *l = (if at == 0 && !self.leaning { g } else { l.1 }, g);
+                        *l = (if !self.leaning { g } else { l.1 }, g);
                     }
                     self.leaning = true;
                 }
@@ -3774,6 +3895,123 @@ mod tests {
         assert!(bad(r#"{ "steps": [ { "layer": 1, "bars": 1 }, { "layer": 2 } ] }"#).contains("unknown field"));
         let text = r#"{ "format": "muser-yinse-synth", "version": 99, "name": "s", "layers": [ {} ] }"#;
         assert!(parse(text, Path::new("/tmp/x.json")).err().unwrap_or_default().contains("update muser"));
+    }
+
+    /// 音色自己会动的那几样：宽度、相位、左右相位差、散多开，和四角的点当旋钮推。
+    #[test]
+    fn width_phase_and_the_point_can_be_moved() {
+        // 左右都要：perform 只留左边
+        let both = |inst: Instrument, set: &[(usize, &str, f64)]| -> Vec<[f64; 2]> {
+            let inst: &'static Instrument = Box::leak(Box::new(inst));
+            let mut w = Layered::new(inst, Params::of(inst));
+            w.prepare(&ProcessSpec { sample_rate: 48_000.0, max_block_size: 480, num_channels: 2 });
+            w.set_tempo(120.0);
+            w.note_on(NoteRef { channel: 0, key: 57, id: None }, 0.8, false);
+            let mut out = Vec::new();
+            for b in 0..200 {
+                set.iter().filter(|s| s.0 == b).for_each(|s| w.set_param(s.1, s.2));
+                let mut buf = AudioBuffer::new(2, 480);
+                w.process(&mut buf);
+                out.extend((0..480).map(|i| [f64::from(buf.channel(0)[i]), f64::from(buf.channel(1)[i])]));
+            }
+            out
+        };
+        let sound = |osc: &str, rest: &str| {
+            let text = format!(
+                r#"{{ "format": "muser-yinse-synth", "name": "m", "tables": {{ "a": "saw" }}, "osc": [ {{ "table": "a", "level": 0.6, "random_phase": 0{osc} }} ],
+                     "env": {{ "amp": {{ "attack": 0.002, "decay": 0.1, "sustain": 1, "release": 0.05 }} }}{rest} }}"#
+            );
+            both(parse(&text, Path::new("/tmp/m.yinse.json")).unwrap(), &[])
+        };
+        // 从 a 秒到 b 秒：两边的差占多少，和一共多响
+        let look = |y: &[[f64; 2]], a: f64, b: f64| {
+            let y = &y[(a * 48_000.0) as usize..(b * 48_000.0) as usize];
+            let (side, all) = y.iter().fold((0.0, 0.0), |(s, m), [l, r]| (s + (l - r).powi(2), m + l * l + r * r));
+            (side / all, (all / y.len() as f64).sqrt())
+        };
+        let jump = |y: &[[f64; 2]]| y[4800..].windows(2).map(|p| (p[1][0] - p[0][0]).abs().max((p[1][1] - p[0][1]).abs())).fold(0.0, f64::max);
+        let plain = sound("", "");
+        assert!(look(&plain, 0.5, 1.5).0 < 1e-9);
+        // 左右差一点相位：有宽度，每边还是一样响
+        let apart = sound(r#", "stereo": 0.2"#, "");
+        assert!(look(&apart, 0.5, 1.5).0 > 0.2 && (look(&apart, 0.5, 1.5).1 / look(&plain, 0.5, 1.5).1 - 1.0).abs() < 0.02);
+        // 音高没变：左边的波形就是原来的挪了一点
+        let lfo = |target: &str, amount: f64, osc: &str| {
+            sound(
+                osc,
+                &format!(
+                    r#", "lfo": [ {{ "shape": "triangle", "rate": 1, "retrigger": false, "bipolar": false }} ], "mod": [ {{ "source": "lfo1", "target": "{target}", "amount": {amount} }} ]"#
+                ),
+            )
+        };
+        // LFO（三角，一秒一圈）从 0 走到 1 再回来：在 0、0.5 秒两头听
+        let y = lfo("osc1.stereo", 0.3, "");
+        assert!(look(&y, 0.98, 1.02).0 < 0.05 && look(&y, 1.48, 1.52).0 > 0.3, "{:?}", (look(&y, 0.98, 1.02), look(&y, 1.48, 1.52)));
+        let y = lfo("width", -1.0, r#", "stereo": 0.2"#);
+        assert!(look(&y, 0.98, 1.02).0 > 0.2 && look(&y, 1.49, 1.51).0 < 0.01);
+        assert!(jump(&y) < 1.1 * jump(&apart), "{} {}", jump(&y), jump(&apart));
+        let uni = r#", "unison": { "voices": 5, "detune": 0.1, "spread": 0 }"#;
+        let y = lfo("osc1.spread", 1.0, uni);
+        assert!(look(&y, 0.99, 1.01).0 < 0.02 && look(&y, 1.4, 1.6).0 > 0.05);
+        // 单独一个振荡器的相位听不出来；两个一样的，挪半圈就把基音抵掉
+        let y = lfo("osc1.phase", 0.5, "");
+        assert!((look(&y, 1.45, 1.55).1 / look(&plain, 1.45, 1.55).1 - 1.0).abs() < 0.02);
+        let y = lfo("osc1.phase", 0.5, r#" }, { "table": "a", "level": 0.6, "random_phase": 0"#);
+        let left: Vec<f32> = y.iter().map(|f| f[0] as f32).collect();
+        assert!(heard(&left, 57, 1.45) < 0.15 * heard(&left, 57, 0.95), "{} {}", heard(&left, 57, 1.45), heard(&left, 57, 0.95));
+
+        // 四角的点：走多远是 0 就是一根操纵杆；工程里画的、宏推的都算
+        let made = |extra: &str| spliced(&format!(r#"null, "vector": {{ "path": "circle", "depth": 0, "x": 0, "y": 0 }}{extra}"#)).unwrap();
+        let y = both(made(""), &[(100, "vector_x", 1.0)]);
+        let left: Vec<f32> = y.iter().map(|f| f[0] as f32).collect();
+        assert!(heard(&left, 57, 0.5) > 0.1 && heard(&left, 69, 0.5) < 0.01, "at A");
+        assert!(heard(&left, 57, 1.5) < 0.01 && heard(&left, 69, 1.5) > 0.1, "pushed to B");
+        let params = |k: &str| serde_json::from_value::<muser_core::InstrumentParams>(serde_json::json!({ k: 0.5 })).unwrap();
+        let inst = made("");
+        assert!(Params::of(&inst).apply(&inst, &params("vector_x")).is_ok() && Params::of(&inst).value(&inst, "vector_y").is_some());
+        assert!(Params::of(&inst).apply(&inst, &params("2.vector_x")).is_err());
+        let still = spliced("null").unwrap();
+        assert!(Params::of(&still).apply(&still, &params("vector_x")).unwrap_err().contains("between its layers"));
+        let bad = |source: &str, target: &str| {
+            let text = format!(
+                r#"{{ "format": "muser-yinse-synth", "name": "m", "tables": {{ "a": "saw" }}, "osc": [ {{ "table": "a", "level": 1 }} ], "lfo": [ {{}} ], "mod": [ {{ "source": "{source}", "target": "{target}", "amount": 1 }} ] }}"#
+            );
+            parse(&text, Path::new("/tmp/m.yinse.json")).err().unwrap_or_default()
+        };
+        assert!(bad("velocity", "vector.x").contains("shared by all the notes") && bad("lfo1", "vector.z").contains("vector.depth"));
+        assert_eq!(bad("lfo1", "vector.x"), "");
+    }
+
+    /// 现成的动法：每个都接得上、读得回来、声音真的在动、不咔；接第二遍、LFO 满了说清楚。
+    #[test]
+    fn every_move_can_be_added_and_moves() {
+        let base = serde_json::json!({ "format": "muser-yinse-synth", "name": "m", "tables": { "a": "saw" }, "osc": [ { "table": "a", "level": 0.6, "random_phase": 0 } ] });
+        let play = |doc: &serde_json::Value| perform(parse(&doc.to_string(), Path::new("/tmp/m.yinse.json")).unwrap(), &[(0, 45, true)], 600);
+        let still = play(&base);
+        let step = |y: &[f32]| y[4800..].windows(2).map(|p| (p[1] - p[0]).abs()).fold(0.0f32, f32::max);
+        for (name, _) in crate::moves::MOVES {
+            let mut doc = base.clone();
+            let said = crate::moves::add(&mut doc, name).unwrap();
+            assert!(said.contains("lfo1 > "), "{name}: {said}");
+            let y = play(&doc);
+            let apart = y.iter().zip(&still).map(|(a, b)| (a - b).powi(2)).sum::<f32>() / still.iter().map(|a| a * a).sum::<f32>();
+            assert!(apart > 0.01, "{name} changes the sound: {apart}");
+            // 锯齿自己就有一跳；宽度放到 1.7 倍的时候一边的那一跳也跟着大
+            assert!(step(&y) < 1.5 * step(&still), "{name}: a jump of {} (still: {})", step(&y), step(&still));
+            assert!(crate::moves::add(&mut doc.clone(), name).unwrap_err().contains("already"), "{name}");
+            if !["hollow", "open"].contains(name) {
+                assert!(crate::moves::add(&mut doc, "open").is_ok(), "{name} + open");
+            }
+        }
+        let mut full = base.clone();
+        full["lfo"] = serde_json::json!([{}, {}, {}, {}]);
+        let was = full.clone();
+        assert!(crate::moves::add(&mut full, "swirl").unwrap_err().contains("all four"));
+        assert_eq!(full, was);
+        for junk in [serde_json::json!(5), serde_json::json!({}), serde_json::json!({ "osc": [] })] {
+            assert!(crate::moves::add(&mut junk.clone(), "hollow").is_err());
+        }
+        assert!(crate::moves::add(&mut full, "wobble").unwrap_err().contains("breathe"));
     }
 
     /// 一个音紧接一个音（松开和按下在同一刻）：波形接着走，接缝上没有一声"滋"。单声部连奏的、单声部不连奏的、多声部同一个键再按，都一样。

@@ -889,7 +889,7 @@ impl Patch {
             }
             Patch::YinseSynth(inst, _) => (
                 Vec::new(),
-                crate::yinse_synth::PLAY.iter().chain(crate::yinse_synth::PARAMS.iter()).map(|(k, lo, hi, d)| format!("{k} ({lo} – {hi}): {d}")).collect::<Vec<_>>().join("; ")
+                crate::yinse_synth::PLAY.iter().chain(crate::yinse_synth::PARAMS.iter()).filter(|p| inst.vector.is_some() || !p.0.starts_with("vector_")).map(|(k, lo, hi, d)| format!("{k} ({lo} – {hi}): {d}")).collect::<Vec<_>>().join("; ")
                     + "; table1 … table4: another wavetable for oscillator 1 … 4 (yinse:wavetable/<owner>/<name> or a wav file)"
                     + &if inst.macro_names().is_empty() { String::new() } else { format!("; macros (0 – 1): {}", inst.macro_names().join(", ")) }
                     + if inst.layers.len() > 1 { "; `2.<name>` reaches one layer only" } else { "" },

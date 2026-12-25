@@ -133,6 +133,11 @@ const I18N = {
     lfo: "LFO", add: "+ 加一个", remove: "去掉", shape: "形状", drawn: "自己画的", draw: "自己画", rate: "速度 Hz", beats: "几拍", inBeats: "按拍子（跟着速度）", retrigger: "每个音从头来", once: "只走一遍", bipolar: "上下都摆", delay: "等 秒", rise: "渐入 秒", lfoHint: "点一下加一个点，拖动，双击去掉",
     mod: "调制", source: "谁", target: "管什么", macros: "宏", macroName: "名字", unsaved: "有没保存的改动。不要了吗？", dirty: "改过" },
 };
+// 现成的动法、宽度和相位
+Object.assign(I18N.en, { moves: "Ready-made", moveHint: "One click wires an LFO and its modulations into this layer; change or remove them below like any other.", stereo: "L/R phase",
+  moveNames: { breathe: "Breathing brightness", open: "Slowly opening", swirl: "Turning left and right", hollow: "Hollows passing through", sway: "Wide and narrow", pump: "Pumping on the beat" } });
+Object.assign(I18N.zh, { moves: "现成的动法", moveHint: "点一下，就在这一层里接好一条 LFO 和几条调制；接完在下面照样能改、能删。", stereo: "左右相位差",
+  moveNames: { breathe: "呼吸的亮度", open: "慢慢张开", swirl: "左右转动", hollow: "镂空的地方在走", sway: "一会儿宽一会儿窄", pump: "跟拍子一开一合" } });
 // 振荡器之间的合并、探索
 Object.assign(I18N.en, { vcTitle: "Corners", vcOff: "Each layer in a corner, a point travelling between them: the nearer, the louder.", vcOn: "Let it travel", vcStop: "All together again", vcHint: "Drag the dot to move the middle of the path.", vcPath: "path", vcBeats: "beats a round", vcRate: "rounds a second", vcDepth: "how far",
   vcPaths: { circle: "Circle", eight: "Figure eight", step: "Corner to corner", wander: "Wander", chaos: "Chaos" } });
@@ -168,10 +173,10 @@ if (window.parent !== window) {
 }
 const t = (k, ...a) => { const v = I18N[lang][k] || I18N.en[k] || k; return typeof v === "function" ? v(...a) : v; };
 const color = (name, a) => (window.muserColor ? window.muserColor(name, a) : getComputedStyle(document.documentElement).getPropertyValue(name).trim());
-const MAX_OSC = 4, OSC_T = ["position", "warp", "level", "pitch", "pan", "detune", "fm", "ring", "join"];
+const MAX_OSC = 4, OSC_T = ["position", "warp", "level", "pitch", "pan", "detune", "fm", "ring", "join", "spread", "phase", "stereo"];
 // 调制能去的地方：有几个振荡器就列几个的
-const TARGETS_ALL = ["pitch", "filter.cutoff", "filter.resonance", "sub.level", "noise.level", "level"];
-const targetsNow = () => [...(P ? P.osc : [{}]).flatMap((o, n) => [...OSC_T, ...(o.blend ? ["mix"] : []), ...(o.drift ? ["layer", "drift"] : [])].map((k) => `osc${n + 1}.${k}`)), ...TARGETS_ALL];
+const TARGETS_ALL = ["pitch", "filter.cutoff", "filter.resonance", "sub.level", "noise.level", "level", "width"];
+const targetsNow = () => [...(P ? P.osc : [{}]).flatMap((o, n) => [...OSC_T, ...(o.blend ? ["mix"] : []), ...(o.drift ? ["layer", "drift"] : [])].map((k) => `osc${n + 1}.${k}`)), ...TARGETS_ALL, ...(cur && cur.vector ? ["vector.x", "vector.y", "vector.depth"] : [])];
 // 调频、调幅、环形调制、同步里的"另一个"是第几个（1 起）：写了 by 就是它；不写是下一个（最后一个的是第一个）
 const otherOf = (i) => { const o = P.osc[i], n = P.osc.length; return o.by ? o.by : n > 1 ? ((i + 1) % n) + 1 : 1; };
 // 去掉第 i 个振荡器（0 起）：它上面的调制去掉，后面几个的号往前挪，指着它的"另一个"回到不写
@@ -803,6 +808,10 @@ function lfoCard() {
 }
 
 // —— 调制、宏 ——
+// 现成的动法：一排按钮，接哪些线由 muser 说（和 yinse set moves+= 一样）
+const moveRow = () => ro() ? null : el("div", { class: "row" }, el("span", { class: "muted small" }, t("moves")), L.moves.map((m) => el("button", { class: "small", "data-move": m, onclick: async () => {
+  const to = P;
+  try { const r = await api("/api/move", { name: m, patch: to }); if (to !== P) return; Object.assign(P, r.patch); touched(); paintEditor(); say(r.did); } catch (e) { say(e.message, "err"); } } }, t("moveNames")[m] || m)));
 function modCard() {
   const sources = () => ["env2", "env3", ...P.lfo.map((_, i) => "lfo" + (i + 1)), "velocity", "key", "wheel", "random", ...P.macros.map((m) => m.name).filter(Boolean)];
   const rows = P.mod.map((m, i) => {
@@ -817,7 +826,7 @@ function modCard() {
     return el("div", { class: "row" }, name, k, el("button", { class: "small", onclick: () => { P.mod = P.mod.filter((x) => x.source !== m.name); P.macros.splice(i, 1); touched(); paintEditor(); } }, "×"));
   });
   return el("div", { class: "card edit" }, el("h2", {}, t("mod"), el("button", { class: "small", onclick: () => { P.mod.push({ source: sources()[0], target: "filter.cutoff", amount: 1 }); touched(); paintEditor(); } }, t("add"))),
-    el("table", { class: "mod" }, rows),
+    moveRow(), ro() ? null : el("p", { class: "muted small" }, t("moveHint")), el("table", { class: "mod" }, rows),
     el("h2", { style: "margin-top:14px" }, t("macros"), P.macros.length < 4 ? el("button", { class: "small", onclick: () => { P.macros.push({ name: "macro" + (P.macros.length + 1), value: 0 }); touched(); paintEditor(); } }, t("add")) : null), macros);
 }
 function restCard() {
@@ -948,8 +957,8 @@ function synthRack() {
   const osc = (i) => { const o = P.osc[i], v = P.tables[o.table];
     return unit({ id: "osc" + i, badge: "instrument", badgeText: "OSC", name: el("span", { class: "name" }, `${t("sOsc")} ${i + 1}`), what: srcMode(i) === "blend" ? `${wavName(o.blend.a.wav) || "A"} × ${wavName(o.blend.b.wav) || "B"}` : srcMode(i) === "audio" ? `${t("mAudio")} · ${o.sample.wav.split("/").pop()}` : srcMode(i) === "harm" ? `${t("mHarm")} · ${o.sample.wav.split("/").pop()}` : (typeof v === "string" ? v.replace("yinse:wavetable/", "") : t("inFile")) + (o.drift ? ` · ${t("driftCount", o.drift.tables.length + 1)}` : ""), folded: folds["osc" + i] ?? (i >= 1), setFold: setFold("osc" + i),
       main: srcMode(i) === "blend" ? [rot(o.blend, "mix", t("mixK"), 0, 1, 0.5), rot(o, "level", t("level"), 0, 1, 0.8)] : srcMode(i) === "audio" ? [rot(o, "level", t("level"), 0, 1, 0.8), rot(o.sample, "root", t("rootKey"), 0, 127, 60, { int: true })] : [rot(o, "position", t("position"), 0, 1, 0), rot(o, "level", t("level"), 0, 1, 0.8)],
-      more: srcMode(i) === "audio" || srcMode(i) === "blend" ? [rot(o, "octave", t("octave"), -3, 3, 0, { int: true }), rot(o, "semi", t("semi"), -12, 24, 0, { int: true }), rot(o, "fine", t("fine"), -50, 50, 0), rot(o, "pan", t("pan"), -1, 1, 0), rot(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), rot(o.unison, "detune", t("detune"), 0, 1, 0.2), rot(o.unison, "spread", t("spread"), 0, 1, 0.6),
-        rot(o, "am", "AM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "ring", "RING", 0, 1, 0, { colour: "var(--accent-2)" }), joinRot(o)] : [rot(o, "octave", t("octave"), -3, 3, 0, { int: true }), rot(o, "semi", t("semi"), -12, 24, 0, { int: true }), rot(o, "fine", t("fine"), -50, 50, 0), rot(o, "pan", t("pan"), -1, 1, 0), rot(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), rot(o.unison, "detune", t("detune"), 0, 1, 0.2), rot(o.unison, "spread", t("spread"), 0, 1, 0.6),
+      more: srcMode(i) === "audio" || srcMode(i) === "blend" ? [rot(o, "octave", t("octave"), -3, 3, 0, { int: true }), rot(o, "semi", t("semi"), -12, 24, 0, { int: true }), rot(o, "fine", t("fine"), -50, 50, 0), rot(o, "pan", t("pan"), -1, 1, 0), rot(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), rot(o.unison, "detune", t("detune"), 0, 1, 0.2), rot(o.unison, "spread", t("spread"), 0, 1, 0.6), srcMode(i) === "blend" ? rot(o, "stereo", t("stereo"), -0.5, 0.5, 0) : null,
+        rot(o, "am", "AM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "ring", "RING", 0, 1, 0, { colour: "var(--accent-2)" }), joinRot(o)] : [rot(o, "octave", t("octave"), -3, 3, 0, { int: true }), rot(o, "semi", t("semi"), -12, 24, 0, { int: true }), rot(o, "fine", t("fine"), -50, 50, 0), rot(o, "pan", t("pan"), -1, 1, 0), rot(o.unison, "voices", t("voices"), 1, 16, 1, { int: true }), rot(o.unison, "detune", t("detune"), 0, 1, 0.2), rot(o.unison, "spread", t("spread"), 0, 1, 0.6), rot(o, "stereo", t("stereo"), -0.5, 0.5, 0),
         ...driftRots(o), rot(o.warp, "amount", t("warp"), 0, 1, 0), rot(o, "fm", "FM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "am", "AM", 0, 1, 0, { colour: "var(--accent-2)" }), rot(o, "ring", "RING", 0, 1, 0, { colour: "var(--accent-2)" }), joinRot(o)],
       // 第二个往后的振荡器可以去掉（它上面的调制一起去掉）
       buttons: i >= 1 && !ro() ? [el("button", { class: "small", title: `${t("removeOsc")} ${i + 1}`, onclick: () => dropOsc(i) }, "✕")] : null,
@@ -973,7 +982,7 @@ function synthRack() {
       detail: () => openDrawer({ title: t("sLfo"), build: () => [lfoCard()] }) }),
     unit({ id: "mod", badge: "mix", badgeText: "MOD", name: el("span", { class: "name" }, t("sMod")), what: `${P.mod.length} →`, folded: folds.mod ?? false, setFold: setFold("mod"),
       main: P.macros.filter((m) => m.name).map((m) => rot(m, "value", m.name, 0, 1, 0, { colour: "var(--accent-2)" })), more: [],
-      wires: P.mod.map((m) => el("span", { class: "chip ctl" }, `${m.source} → ${m.target} ${m.amount}`)),
+      wires: [moveRow(), ...P.mod.map((m) => el("span", { class: "chip ctl" }, `${m.source} → ${m.target} ${m.amount}`))].filter(Boolean),
       detail: () => openDrawer({ title: t("sMod"), build: () => [modCard()] }) }),
     unit({ id: "fx", badge: "effect", badgeText: "FX", name: el("span", { class: "name" }, t("sFx")), what: P.effects.length ? P.effects.map((e) => e.type).join(" → ") : t("noFx"),
       // 正面：每个效果器头两个旋钮
@@ -1002,7 +1011,7 @@ function synthRack() {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.id = "cables";
   return el("div", {}, flip, el("div", { class: "rack back", id: "rackBox" },
     ...P.osc.map((_, n) => back("osc" + n, `${t("sOsc")} ${n + 1}`, ["instrument", "OSC"], oscIns(n + 1), [])),
-    back("filter", t("sFilter"), ["effect", "FILTER"], [["filter.cutoff", "cutoff"], ["filter.resonance", "resonance"], ["sub.level", "sub"], ["noise.level", "noise"], ["pitch", "pitch"], ["level", "level"]], []),
+    back("filter", t("sFilter"), ["effect", "FILTER"], [["filter.cutoff", "cutoff"], ["filter.resonance", "resonance"], ["sub.level", "sub"], ["noise.level", "noise"], ["pitch", "pitch"], ["level", "level"], ["width", "width"]], []),
     back("env", t("sEnv"), ["lfo", "ENV"], [], [["env2", "env2"], ["env3", "env3"]]),
     back("lfo", t("sLfo"), ["lfo", "LFO"], [], P.lfo.map((_, i) => ["lfo" + (i + 1), "lfo" + (i + 1)])),
     back("mod", t("sMod"), ["mix", "MOD"], [], [...P.macros.filter((m) => m.name).map((m) => [m.name, m.name]), ["velocity", "velocity"], ["key", "key"], ["wheel", "wheel"], ["random", "random"]]), svg));
