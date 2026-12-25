@@ -613,6 +613,7 @@ enum YinseCommand {
     /// reaches one layer, without `layerN.` the knobs go to every layer and the rest to the first.
     /// Two sounds made into one: 'osc1.blend={"a":{"from":"yinse:synth/cloudbeer/glass-choir","note":57},"b":{"wav":"/path/voice.wav"}}', osc1.blend.mix=0.3, osc1.blend=off.
     /// Layers one after another: 'splice={"steps":[{"layer":1,"seconds":0.1,"fade":0.1},{"layer":2}]}' (beats instead of seconds, "loop":true), splice=off.
+    /// Layers in the corners, a point travelling between them: vector=circle (eight, step, wander, chaos), vector.beats=4, vector=off.
     Set {
         instrument: String,
         /// name=value, list+=item, list-=number.

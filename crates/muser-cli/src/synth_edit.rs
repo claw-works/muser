@@ -157,7 +157,7 @@ fn list(state: &State) -> Value {
     }
     json!({ "home": state.home.display().to_string(), "beside": state.beside.display().to_string(), "project": state.project.as_ref().map(|p| p.display().to_string()),
         "mine": mine, "library": library, "wavetables": tables,
-        "live": cfg!(feature = "device"), "basic": ["sine", "triangle", "saw", "square"], "warps": ys::WARPS, "joins": ys::JOINS, "drifts": muser_engine::drift::DRIFTS, "explore": muser_engine::synth_explore::KINDS.iter().map(|k| k.0).collect::<Vec<_>>(), "filters": ys::FILTERS })
+        "live": cfg!(feature = "device"), "basic": ["sine", "triangle", "saw", "square"], "warps": ys::WARPS, "joins": ys::JOINS, "drifts": muser_engine::drift::DRIFTS, "paths": muser_engine::vector::PATHS, "explore": muser_engine::synth_explore::KINDS.iter().map(|k| k.0).collect::<Vec<_>>(), "filters": ys::FILTERS })
 }
 
 /// 各个库里的波表的写法（探索的时候拿来当材料）。
@@ -753,6 +753,7 @@ fn open_at(state: &State, spec: &str, rel: &str) -> Result<Value, String> {
     Ok(json!({ "spec": spec, "path": path.display().to_string(), "editable": mine(state, &path),
         "base": own["base"], "zh": own["zh"], "description": own["description"], "stack": stack, "common": common, "aux": aux, "kind": inst.kind,
         "splice": if own["layers"].is_array() { own["splice"].clone() } else { Value::Null },
+        "vector": if own["layers"].is_array() { own["vector"].clone() } else { Value::Null },
         "arp": if own["layers"].is_array() { own["arp"].clone() } else { Value::Null },
         "level_db": if own["layers"].is_array() { own["level_db"].as_f64().unwrap_or(0.0) } else { 0.0 },
         "range": inst.range, "summary": inst.summary() }))
@@ -972,8 +973,8 @@ fn stack_doc(body: &Value, name: &str, layer: impl Fn(usize, &Value, Option<&str
     if body["range"].is_array() {
         doc["range"] = body["range"].clone();
     }
-    if body["splice"].is_object() {
-        doc["splice"] = body["splice"].clone();
+    for k in ["splice", "vector"].into_iter().filter(|k| body[*k].is_object()) {
+        doc[k] = body[k].clone();
         // 0.10.1 只看层里的版本：两处都写，它才会说"更新 muser"，不会把几段叠在一起放
         doc["version"] = json!(ys::VERSION);
         doc["layers"][0]["version"] = json!(ys::VERSION);
@@ -1651,6 +1652,8 @@ mod tests {
         let layer = json!({ "patch": { "osc": [] } });
         let doc = stack_doc(&json!({ "stack": [layer, layer, layer], "splice": splice }), "x", |_, p, _| Ok(p.clone())).unwrap();
         assert_eq!((&doc["splice"], &doc["version"], &doc["layers"][0]["version"]), (&splice, &json!(ys::VERSION), &json!(ys::VERSION)));
+        let turning = stack_doc(&json!({ "stack": [layer, layer], "vector": { "path": "eight" } }), "x", |_, p, _| Ok(p.clone())).unwrap();
+        assert_eq!((&turning["vector"]["path"], &turning["layers"][0]["version"], &turning["splice"]), (&json!("eight"), &json!(ys::VERSION), &Value::Null));
         let mut s = splice;
         splice_without(&mut s, 1);
         assert_eq!(s["steps"], json!([{ "layer": 1, "seconds": 0.1 }, { "layer": 2 }]));

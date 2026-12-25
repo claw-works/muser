@@ -19,6 +19,8 @@ Write the next version's section here before tagging; the heading must be `## vX
   the FM, AM, ring and sync that were there. How much is a knob and a modulation target (`oscN.join`).
 - **Drift: wavetables stacked in one oscillator, the frame wandering between them** (`osc[].drift`, version 3). Up to eight tables, seven ways to move (wander, back and forth, faster and faster,
   a ripple through the harmonics, another table each cycle, within a cycle, chaos), in time or in beats, the unison voices together or each on its own. Modulation targets `oscN.layer`, `oscN.drift`.
+- **Vector: a layer in each corner, a point travelling between them** (`vector` in a layered instrument's file, version 3). Circle, figure eight, corner to corner, wandering or chaotic,
+  in seconds or locked to the song's beats. In the edit page ("Corners") and with `yinse set x vector=circle vector.beats=8`.
 - **Explore: find sounds nobody designed.** `muser yinse explore --kind strange` puts 240 instruments together at random, measures them and keeps the twelve least alike, each with a phrase
   to listen to; `--from` the ones you like makes the next generation near and between them. Only silent ones are thrown away; harsh or unpitched is said, not judged. In the edit page too ("Explore").
 - **The edit page has a timeline for `splice`**: drag the borders, set lengths in seconds or beats, cross-fades, loop.

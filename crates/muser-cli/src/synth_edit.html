@@ -134,6 +134,10 @@ const I18N = {
     mod: "调制", source: "谁", target: "管什么", macros: "宏", macroName: "名字", unsaved: "有没保存的改动。不要了吗？", dirty: "改过" },
 };
 // 振荡器之间的合并、探索
+Object.assign(I18N.en, { vcTitle: "Corners", vcOff: "Each layer in a corner, a point travelling between them: the nearer, the louder.", vcOn: "Let it travel", vcStop: "All together again", vcHint: "Drag the dot to move the middle of the path.", vcPath: "path", vcBeats: "beats a round", vcRate: "rounds a second", vcDepth: "how far",
+  vcPaths: { circle: "Circle", eight: "Figure eight", step: "Corner to corner", wander: "Wander", chaos: "Chaos" } });
+Object.assign(I18N.zh, { vcTitle: "四角转圈", vcOff: "每层占一个角，一个点在中间走，离哪层近就多听到哪层。", vcOn: "转起来", vcStop: "不转了，一起响", vcHint: "拖那个圆点，换个地方绕着走。", vcPath: "怎么走", vcBeats: "几拍一圈", vcRate: "一秒几圈", vcDepth: "走多远",
+  vcPaths: { circle: "转圈", eight: "八字", step: "一个角一个角地跳", wander: "漫步", chaos: "混沌" } });
 Object.assign(I18N.en, { driftHead: "Stacked wavetables", driftHint: "Stack more wavetables in this oscillator and let the sound drift between them.", driftAdd: "+ wavetable on top", driftLayer: "layer", driftOwn: "the table above", driftMode: "how it drifts", driftAt: "around layer", driftDepth: "how far", driftRate: "times a second", driftSpread: "voices apart", driftCount: (n) => `${n} tables`,
   drifts: { none: "Stays (move it by modulation)", wander: "Wander", orbit: "Back and forth", spin: "Faster and faster", ripple: "Ripple: each harmonic on its own", hop: "Another layer each cycle", inside: "Inside one cycle", chaos: "Chaos" } });
 Object.assign(I18N.zh, { driftHead: "叠着的波表", driftHint: "在这个振荡器里再叠几张波表，声音在层间飘。", driftAdd: "+ 往上叠一张", driftLayer: "层", driftOwn: "上面那张表", driftMode: "怎么飘", driftAt: "在哪层附近", driftDepth: "飘多远", driftRate: "一秒几趟", driftSpread: "声部各飘各的", driftCount: (n) => `叠了 ${n} 张`,
@@ -197,7 +201,7 @@ const stacked = () => !!(cur && cur.stack && (cur.stack.length > 1 || (cur.commo
 // 去掉了第 n 层：接起来的几段（splice）里用它的那几段也去掉，后面的层号往前挪（和 synth_edit.rs 的 splice_without 一个规矩）
 function spliceWithout(n) { if (!cur.splice) return; const steps = cur.splice.steps.filter((s) => s.layer !== n + 1).map((s) => ({ ...s, layer: s.layer > n + 1 ? s.layer - 1 : s.layer })); cur.splice = steps.length < 2 ? null : { ...cur.splice, steps }; }
 function setLayer(n) { LA = Math.min(Math.max(0, n), cur.stack.length - 1); const l = cur.stack[LA]; P = l.patch; if (!P.effects) P.effects = []; if (!P.play) P.play = {}; cur.shapes = l.shapes; cur.zoom = {}; cur.blending = {}; cur.prevTable = {}; cur.lastMine = {}; lfoTab = 0; envTab = "amp"; drawer = null; pick1 = null; selCable = -1; }
-const stackBody = () => ({ stack: cur.stack.map((l) => ({ patch: clean(l.patch), base: l.base || null, gain_db: l.gain_db, transpose: l.transpose, keys: l.keys, velocities: l.velocities, send: l.send || 0, send_pre: !!l.send_pre })), effects: cur.common || [], aux: cur.aux || [], splice: cur.splice || null, range: cur.range || null, level_db: cur.level_db || 0, kind: cur.kind || "", arp: cur.arp || cur.stack[0].patch.arp || null });
+const stackBody = () => ({ stack: cur.stack.map((l) => ({ patch: clean(l.patch), base: l.base || null, gain_db: l.gain_db, transpose: l.transpose, keys: l.keys, velocities: l.velocities, send: l.send || 0, send_pre: !!l.send_pre })), effects: cur.common || [], aux: cur.aux || [], splice: cur.splice || null, vector: cur.vector || null, range: cur.range || null, level_db: cur.level_db || 0, kind: cur.kind || "", arp: cur.arp || cur.stack[0].patch.arp || null });
 const withSound = (b) => { if (ro()) b.spec = cur.spec; else if (isDrum()) b.drum = D; else if (isRack()) b.rack = R; else if (stacked()) Object.assign(b, stackBody()); else b.patch = clean(); return b; };
 function touched(redraw = true) { if (ro()) return; dirty = true; paintHead(); if (redraw) { drawAll(); rots.forEach((f) => f()); } bankSoon(); }
 
@@ -598,7 +602,7 @@ function layerBar() {
   const tabs = el("span", { class: "tabs" }, st.map((x, n) => el("button", { class: n === LA ? "on" : "", title: x.base || "", onclick: () => { setLayer(n); paintEditor(); } }, "ABCD"[n])));
   const row = el("div", { class: "row rack-toolbar" }, el("b", {}, t("layerBar")), tabs, ed && st.length < 4 ? add : null,
     st.length > 1 ? el("span", { class: "muted small", style: "flex:1" }, `${l.base ? String(l.base).replace("yinse:synth/", "") + " · " : ""}${t("layerHint")}`) : null,
-    ed && st.length > 1 ? el("button", { class: "small", onclick: () => { st.splice(LA, 1); spliceWithout(LA); setLayer(Math.min(LA, st.length - 1)); touched(); paintEditor(); } }, t("removeLayer")) : null);
+    ed && st.length > 1 ? el("button", { class: "small", onclick: () => { st.splice(LA, 1); spliceWithout(LA); if (st.length < 2) cur.vector = null; setLayer(Math.min(LA, st.length - 1)); touched(); paintEditor(); } }, t("removeLayer")) : null);
   if (st.length < 2) return row;
   const strip = el("div", { class: "unit u", "data-id": "@layer" }, el("div", { class: "top" }, el("div", { class: "title" }, el("span", { class: "name" }, `${t("layer")} ${"ABCD"[LA]}`), el("span", { class: "badge mix" }, "LAYER")),
     el("div", { class: "mid" }, el("div", { class: "knobs" }, rot(l, "gain_db", t("lGain"), -36, 18, 0, { colour: "var(--dim)" }), rot(l, "transpose", t("lTranspose"), -36, 36, 0, { int: true, colour: "var(--dim)" }),
@@ -606,7 +610,30 @@ function layerBar() {
       rot(l.velocities, 0, t("lVelLo"), 0, 1, 0, { colour: "var(--dim)" }), rot(l.velocities, 1, t("lVelHi"), 0, 1, 1, { colour: "var(--dim)" }),
       rot(l, "send", t("lSend"), 0, 1, 0, { colour: "var(--warn)" }))),
     ed ? el("div", { class: "row" }, el("button", { class: "small", onclick: () => { l.send_pre = !l.send_pre; touched(); paintEditor(); } }, t(l.send_pre ? "sendPre" : "sendPost"))) : null));
-  return el("div", {}, row, el("div", { class: "rack" }, strip, spliceUnit()));
+  return el("div", {}, row, el("div", { class: "rack" }, strip, spliceUnit(), vectorUnit()));
+}
+// 几层各占一个角，一个点在中间走（vector）。画的是点走的路；拖一下，换个地方绕着走
+function vectorUnit() {
+  const n = cur.stack.length, ed = !ro(), V = cur.vector, done = () => { touched(); paintEditor(); };
+  const head = (hint, btn) => el("div", { class: "top" }, el("div", { class: "title" }, el("span", { class: "name" }, t("vcTitle")), el("span", { class: "badge lfo" }, "VECTOR")), el("span", { class: "muted small", style: "flex:1" }, hint), ed ? btn : null);
+  if (!V) return el("div", { class: "unit u", "data-id": "@vector" }, head(t("vcOff"), el("button", { class: "small", onclick: () => { cur.vector = { path: "circle", beats: 8, rate: 0.25, x: 0.5, y: 0.5, depth: 1 }; done(); } }, t("vcOn"))));
+  for (const [k, v] of [["path", "circle"], ["rate", 0.125], ["x", 0.5], ["y", 0.5], ["depth", 1]]) if (V[k] == null) V[k] = v;
+  const w = (ph) => 0.5 + 0.5 * Math.cos(2 * Math.PI * ph), in01 = (v) => Math.min(1, Math.max(0, v)), S = 150;
+  const corner = [[0, 0], [1, 0], n === 3 ? [0.5, 1] : [1, 1], [0, 1]].slice(0, n), left = (W) => (W - S) / 2;
+  const at = (raw) => [in01(V.x + V.depth * (raw[0] - 0.5)), n === 2 ? 0.5 : in01(V.y + V.depth * (raw[1] - 0.5))];
+  const pad = canvas(S + 20, (g, W) => {
+    const X = (p) => left(W) + p[0] * S, Y = (p) => 10 + p[1] * S, a = at([0, 0]), b = at([1, 1]);
+    g.strokeStyle = color("--line-hi"); g.lineWidth = 1; g.strokeRect(left(W), 10, S, S);
+    g.fillStyle = color("--accent-2", 0.14); g.fillRect(X(a), n === 2 ? Y(a) - 3 : Y(a), X(b) - X(a), n === 2 ? 6 : Y(b) - Y(a));
+    const road = V.path === "circle" ? (p) => [w(p), w(p - 0.25)] : V.path === "eight" ? (p) => [w(p), w(2 * p - 0.25)] : V.path === "step" ? (p) => (n === 3 ? [[0, 0], [1, 0], [1, 1]] : corner)[Math.floor(p * n) % n] : null;
+    if (road) { g.beginPath(); for (let i = 0; i <= 160; i++) { const p = at(road(i / 160)); i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p)); } g.strokeStyle = color("--accent-2"); g.lineWidth = 2; g.stroke(); }
+    g.fillStyle = color("--accent"); g.beginPath(); g.arc(X([V.x]), n === 2 ? 10 + S / 2 : Y([0, V.y]), 4, 0, 7); g.fill();
+    g.fillStyle = color("--text"); g.font = "13px sans-serif"; g.textAlign = "center"; corner.forEach((c, i) => g.fillText("ABCD"[i], X(c) + (c[0] === 0 ? -14 : c[0] === 1 ? 14 : 0), n === 2 ? 14 + S / 2 : c[0] === 0.5 ? Y(c) - 6 : Y(c) + (c[1] ? 2 : 8))); g.textAlign = "left";
+  }, ed ? { down: (x, y, W) => { const put = (px, py) => { V.x = Math.round(in01((px - left(W)) / S) * 100) / 100; if (n > 2) V.y = Math.round(in01((py - 10) / S) * 100) / 100; }; put(x, y); return put; }, up: paintEditor } : {});
+  const by = el("input", { type: "checkbox", checked: V.beats != null }); by.onchange = () => { if (by.checked) V.beats = 4; else delete V.beats; done(); };
+  return el("div", { class: "unit u edit", "data-id": "@vector" }, head(t("vcHint"), el("button", { class: "small", onclick: () => { cur.vector = null; done(); } }, t("vcStop"))), pad,
+    pick(V, "path", t("vcPath"), L.paths.map((p) => [p, t("vcPaths")[p] || p]), { after: paintEditor }), V.beats != null ? knob(V, "beats", t("vcBeats"), 0.25, 64, 0.25) : knob(V, "rate", t("vcRate"), 0.01, 20, 0.001, { log: true }),
+    el("div", { class: "row" }, el("label", { class: "muted" }, by, " ", t("inBeats"))), knob(V, "depth", t("vcDepth"), 0, 1, 0.01));
 }
 // 几层一层接一层（splice）：一条时间线，拖边界改长短；下面一段一行
 function spliceUnit() {

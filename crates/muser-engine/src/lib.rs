@@ -40,6 +40,7 @@ mod plugin_log;
 pub mod poly_library;
 pub mod poly_patch;
 pub mod profile;
+pub mod vector;
 pub mod vital;
 
 pub mod tuning;

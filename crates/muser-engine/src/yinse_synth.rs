@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex};
 use manguebyte::dsp::wavetable::Wavetable;
 
 use crate::drift::{Drift, DriftState, Sheet, Turn};
+use crate::vector::{Vector, VectorState};
 use manguebyte::midi::MidiMessage;
 use manguebyte::prelude::{AudioBuffer, NoteRef, ProcessSpec};
 use serde::{Deserialize, Serialize};
@@ -2541,6 +2542,8 @@ pub struct Instrument {
     pub layers: Vec<Layer>,
     /// 按时间接起来的几层（没写就是几层一起响）。
     pub splice: Option<Splice>,
+    /// 几层各占一个角，一个点在中间走（见 [`crate::vector`]）。
+    pub vector: Option<Vector>,
     /// 几层加在一起以后过的效果器。
     pub common: Vec<muser_core::EffectSlot>,
     /// 辅助效果器：各层照自己的 `send` 分一路过来，过完加回总的声音里（和公共效果器并排，不串着）。
@@ -2596,6 +2599,7 @@ fn instrument_from(mut doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>
         return Ok(Instrument {
             arp: p.arp.clone().filter(|a| a.on),
             splice: None,
+            vector: None,
             common: Vec::new(),
             aux: Vec::new(),
             level_db: 0.0,
@@ -2687,6 +2691,13 @@ fn instrument_from(mut doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>
     if let Some(s) = &splice {
         s.check(layers.len()).map_err(|e| format!("'{origin}': splice.{e}"))?;
     }
+    let vector: Option<Vector> = match doc.get("vector") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(serde_json::from_value(v.clone()).map_err(|e| format!("'{origin}': vector: {e}"))?),
+    };
+    if let Some(v) = &vector {
+        v.check(layers.len()).map_err(|e| format!("'{origin}': vector: {e}"))?;
+    }
     let common: Vec<muser_core::EffectSlot> = match doc.get("effects") {
         None | Some(Value::Null) => Vec::new(),
         Some(v) => serde_json::from_value(v.clone()).map_err(|e| format!("'{origin}': effects: {e}"))?,
@@ -2707,6 +2718,7 @@ fn instrument_from(mut doc: Value, path: &Path, mut deps: Vec<(PathBuf, String)>
     Ok(Instrument {
         arp: arp.filter(|a| a.on),
         splice,
+        vector,
         common,
         aux,
         level_db: overall,
@@ -2803,6 +2815,17 @@ struct FxMod {
     last: f64,
 }
 
+/// 一小段从多响走到多响。
+fn lean(buffer: &mut AudioBuffer<f32>, (from, to): (f32, f32)) {
+    if from == 1.0 && to == 1.0 {
+        return;
+    }
+    let step = (to - from) / buffer.num_frames().max(1) as f32;
+    for c in 0..buffer.num_channels().min(2) {
+        buffer.channel_mut(c).iter_mut().enumerate().for_each(|(i, v)| *v *= from + step * i as f32);
+    }
+}
+
 /// 演奏一件乐器：每层一台 [`YinseSynth`]，声音加在一起。
 pub struct Layered {
     inst: &'static Instrument,
@@ -2822,6 +2845,10 @@ pub struct Layered {
     piece: AudioBuffer<f32>,
     /// 接起来的几段：按着的音各走到哪了。
     walks: Vec<Walk>,
+    /// 四角转圈：点走到哪了，每层这一小段从多响走到多响（没有的一直是 1）。
+    vector: VectorState,
+    lean: [(f32, f32); MAX_LAYERS],
+    leaning: bool,
     /// 大旋钮"空间"用的厅（拧起来了才建）和它的那一路。
     hall: Vec<crate::effects::Fx>,
     hall_buf: AudioBuffer<f32>,
@@ -2847,6 +2874,9 @@ impl Layered {
             arp: inst.arp.clone().filter(|_| !params.no_arp).map(crate::arp::Arp::new),
             piece: AudioBuffer::new(2, 64),
             walks: Vec::new(),
+            vector: VectorState::default(),
+            lean: [(1.0, 1.0); MAX_LAYERS],
+            leaning: false,
             hall: Vec::new(),
             hall_buf: AudioBuffer::new(2, 1),
             spec: None,
@@ -2864,6 +2894,7 @@ impl Layered {
         }
         // 每层：合成 → 这一层的效果器 → 这一层的音量；加在一起 → 公共的效果器
         self.synths[0].process(buffer);
+        lean(buffer, self.lean[0]);
         if stereo {
             if let Some(fx) = self.fx.first_mut() {
                 fx.iter_mut().for_each(|f| f.process(buffer));
@@ -2880,6 +2911,7 @@ impl Layered {
             }
             for i in 1..self.synths.len() {
                 self.synths[i].process(&mut self.scratch);
+                lean(&mut self.scratch, self.lean[i]);
                 if let Some(fx) = self.fx.get_mut(i) {
                     fx.iter_mut().for_each(|f| f.process(&mut self.scratch));
                 }
@@ -2910,6 +2942,7 @@ impl Layered {
             let asked = self.synths[i].params.send;
             let (send, pre) = (if asked >= 0.0 { asked } else { self.inst.layers[i].send } as f32, self.inst.layers[i].send_pre);
             self.synths[i].process(&mut self.scratch);
+            lean(&mut self.scratch, self.lean[i]);
             let tap = |aux: &mut AudioBuffer<f32>, from: &AudioBuffer<f32>, k: f32| {
                 for c in 0..2 {
                     for (a, v) in aux.channel_mut(c).iter_mut().zip(from.channel(c)) {
@@ -3055,8 +3088,8 @@ impl Playable for Layered {
     }
 
     fn process(&mut self, buffer: &mut AudioBuffer<f32>) {
-        // 有琶音器、有接起来的几段：64 个样本一小段地算，每段开头把该弹、该放、该换的给各层（一毫秒多一格，够准了）
-        if (self.arp.is_some() || self.inst.splice.is_some()) && buffer.num_channels() >= 2 {
+        // 有琶音器、有接起来的几段、有四角转圈：64 个样本一小段地算，每段开头把该弹、该放、该换的给各层（一毫秒多一格，够准了）
+        if (self.arp.is_some() || self.inst.splice.is_some() || self.inst.vector.is_some()) && buffer.num_channels() >= 2 {
             let (frames, sr) = (buffer.num_frames(), self.spec.map_or(48_000.0, |s| s.sample_rate));
             let mut at = 0;
             while at < frames {
@@ -3072,6 +3105,13 @@ impl Playable for Layered {
                     }
                 }
                 self.walk(n as f64 / sr);
+                if let Some(v) = &self.inst.vector {
+                    let to = self.vector.step(v, self.synths.len(), self.bpm, n as f64 / sr);
+                    for (l, g) in self.lean.iter_mut().zip(to) {
+                        *l = (if at == 0 && !self.leaning { g } else { l.1 }, g);
+                    }
+                    self.leaning = true;
+                }
                 if self.piece.num_frames() != n {
                     self.piece = AudioBuffer::new(2, n);
                 }
@@ -3561,6 +3601,40 @@ mod tests {
             layer(24)
         );
         parse(&text, Path::new("/tmp/spliced.yinse.json"))
+    }
+
+    /// 四角转圈：跳着走的时候一刻只有一层（按拍子换）；转圈的时候几层轮着响、总的响度不变；不咔；写错的说清楚。
+    #[test]
+    fn a_point_travels_between_the_layers() {
+        let made = |vector: &str| spliced(&format!(r#"null, "vector": {vector}"#));
+        let play = |vector: &str| perform(made(vector).unwrap(), &[(0, 48, true)], 400);
+        let keys = [48u8, 60, 72];
+        // 三层、一圈三拍：120 拍的时候半秒一层
+        let y = play(r#"{ "path": "step", "beats": 3 }"#);
+        for n in 0..6 {
+            let at = 0.2 + 0.5 * n as f64;
+            let heard = keys.map(|k| heard(&y, k, at));
+            for (i, h) in heard.iter().enumerate() {
+                assert!(if i == n % 3 { *h > 0.1 } else { *h < 0.01 }, "step {n}: {heard:?}");
+            }
+        }
+        for path in ["circle", "eight", "wander", "chaos"] {
+            let y = play(&format!(r#"{{ "path": "{path}", "rate": 0.5 }}"#));
+            assert_eq!(y, play(&format!(r#"{{ "path": "{path}", "rate": 0.5 }}"#)), "{path}: the same every time");
+            let seen: Vec<[f64; 3]> = (2..38).map(|n| keys.map(|k| heard(&y, k, f64::from(n) * 0.1))).collect();
+            let power = |h: &[f64; 3]| h.iter().map(|v| v * v).sum::<f64>().sqrt();
+            let (low, high) = seen.iter().map(power).fold((f64::MAX, 0.0f64), |(a, b), v| (a.min(v), b.max(v)));
+            assert!(low > 0.85 * high, "{path}: as loud all the way: {low} {high}");
+            for i in 0..3 {
+                let (a, b) = seen.iter().map(|h| h[i]).fold((f64::MAX, 0.0f64), |(a, b), v| (a.min(v), b.max(v)));
+                assert!(b > 2.0 * a, "{path}: layer {} comes and goes: {a} {b}", i + 1);
+            }
+        }
+        // 停在角上：只有那一层
+        let y = play(r#"{ "x": 1, "y": 0, "depth": 0 }"#);
+        assert!(heard(&y, 60, 1.0) > 0.1 && heard(&y, 48, 1.0) < 0.001 && heard(&y, 72, 1.0) < 0.001);
+        let bad = |v: &str| made(v).err().unwrap_or_default();
+        assert!(bad(r#"{ "path": "square" }"#).contains("vector: path") && bad(r#"{ "depth": 2 }"#).contains("vector: depth"));
     }
 
     /// 弹一串（第几个 10 毫秒, 键, 按下还是松开），120 拍；返回左声道。

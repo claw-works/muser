@@ -171,6 +171,7 @@ pub(crate) fn body_of(cur: &Value) -> Value {
         body["effects"] = cur["common"].clone();
         body["aux"] = cur["aux"].clone();
         body["splice"] = cur["splice"].clone();
+        body["vector"] = cur["vector"].clone();
         body["range"] = cur["range"].clone();
         body["level_db"] = cur["level_db"].clone();
         body["kind"] = cur["kind"].clone();
@@ -475,6 +476,9 @@ pub fn show_text(cur: &Value) -> String {
         let _ = writeln!(out, "aux (fed by each layer's send): {}", effects_text(&cur["aux"]));
         if cur["splice"].is_object() {
             let _ = writeln!(out, "splice (layers one after another): {}", cur["splice"]);
+        }
+        if cur["vector"].is_object() {
+            let _ = writeln!(out, "vector (each layer in a corner, a point travels between them): {}", cur["vector"]);
         }
         let _ = writeln!(out, "level_db (the whole instrument): {}", num(&cur["level_db"]));
         if cur["arp"].is_object() {
@@ -897,6 +901,23 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
                 serde_json::from_str(rhs)
                     .map_err(|e| anyhow!("splice as JSON, {{\"steps\":[{{\"layer\":1,\"seconds\":0.1,\"fade\":0.1}},{{\"layer\":2}}]}}, or splice=off ({e})"))?
             };
+        } else if layer.is_none() && first == "vector" {
+            // 几层各占一个角，一个点在中间走
+            if count < 2 {
+                bail!("vector moves between layers: add a second layer first (layers+=<instrument>)");
+            }
+            if let Some(k) = path.strip_prefix("vector.") {
+                if !cur["vector"].is_object() {
+                    cur["vector"] = serde_json::to_value(muser_engine::vector::Vector::default())?;
+                }
+                cur["vector"][k] = value_of(rhs);
+            } else {
+                cur["vector"] = match rhs {
+                    "off" | "none" | "null" => Value::Null,
+                    r if r.starts_with('{') => serde_json::from_str(r).map_err(|e| anyhow!("vector as JSON, {{\"path\":\"circle\",\"beats\":4}} ({e})"))?,
+                    r => json!({ "path": r }),
+                };
+            }
         } else if layer.is_none() && path == "kind" {
             // 做什么用的：一层的写在那一层里，几层的写在最外面
             if !ys::KINDS.contains(&rhs) {
@@ -944,6 +965,9 @@ pub fn set(instrument: &str, sets: &[String], project: Option<&str>, no_check: b
                         .ok_or_else(|| anyhow!("layers-={rhs}: which layer (1 … {count}); the last one stays"))?;
                     cur["stack"].as_array_mut().expect("a stack").remove(n - 1);
                     ed::splice_without(&mut cur["splice"], n - 1);
+                    if count == 2 {
+                        cur["vector"] = Value::Null;
+                    }
                 }
                 _ => bail!("layers+=<instrument> adds a layer, layers-=<number> takes one away"),
             }

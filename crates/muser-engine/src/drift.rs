@@ -132,7 +132,7 @@ fn between(at: f64, n: usize) -> (usize, usize, f64) {
 
 /// 一个齐奏声部飘到哪了。
 #[derive(Clone)]
-struct Path {
+pub(crate) struct Path {
     rng: u64,
     /// 漫步：从哪到哪、走了几成。
     from: f64,
@@ -158,7 +158,7 @@ impl Path {
         self.rng ^= self.rng << 17;
         (self.rng >> 11) as f64 / (1u64 << 53) as f64
     }
-    fn new(seed: f64, u: usize) -> Self {
+    pub(crate) fn new(seed: f64, u: usize) -> Self {
         let mut p = Self {
             rng: ((seed * 1e15) as u64).wrapping_add(1 + u as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1,
             from: 0.0,
@@ -194,7 +194,7 @@ impl Path {
             near
         }
     }
-    fn wander(&mut self, step: f64) -> f64 {
+    pub(crate) fn wander(&mut self, step: f64) -> f64 {
         self.at += step;
         while self.at >= 1.0 {
             self.at -= 1.0;
@@ -203,7 +203,7 @@ impl Path {
         }
         lerp(self.from, self.to, self.at * self.at * (3.0 - 2.0 * self.at))
     }
-    fn whirl(&mut self, h: f64) -> f64 {
+    pub(crate) fn whirl(&mut self, h: f64) -> f64 {
         let [x, y, z] = self.lorenz;
         let (x1, y1) = (x + h * 10.0 * (y - x), y + h * (x * (28.0 - z) - y));
         self.lorenz = [x1, y1, z + h * (x1 * y1 - 8.0 / 3.0 * z)];

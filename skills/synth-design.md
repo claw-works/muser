@@ -170,6 +170,7 @@ What it keeps is the timbre at each moment, not the sound: breath, attack and vi
 | metallic, bell, gong | `ring` between two sines a fifth or more apart (see `ring-bell`); or `fm` with the other oscillator at an odd interval |
 | the tearing sweep of oscillator sync | `"sync": true` on oscillator 1, `env2` on `osc1.pitch` (12 – 24 semitones, decay 0.2 – 0.5); see `sync-sweep-bass` |
 | one new instrument out of two sounds (half trombone, half cello; a harp that becomes a voice) | `osc[].blend` (below) |
+| four sounds turning into each other in a circle, a pad that never stands still | `vector` (below) |
 | one sound that turns into another, a rhythm inside a held note | `splice` (below); [sound-design.md](sound-design.md) |
 | several instruments under one key | `layers` (below): a pad under a pluck, a sub under a lead |
 | glide between notes | `"voice": { "mono": true, "legato": true, "glide": 0.05 }` and notes that overlap |
@@ -340,6 +341,20 @@ bands), the parts are mixed, and one sound is made again: one set of harmonics, 
   `cycles` (4; 2 keeps a growl).
 - Table, position, warp and fm do nothing here; filter, envelopes, unison, layers, splice and effects work as always. `"play": false` keeps the blend in the file but plays the table.
 - Needs file `"version": 3`.
+
+## Vector: a layer in each corner, a point travelling between them
+
+```json
+"layers": [ { … }, { … }, { … }, { … } ],
+"vector": { "path": "circle", "beats": 8, "x": 0.5, "y": 0.5, "depth": 1 }
+```
+
+- Layers 1 … 4 sit at the top left, top right, bottom right, bottom left (three: the third is the whole bottom; two: left and right). The nearer the point, the louder the layer; the total stays even.
+- `path`: `circle` · `eight` · `step` (jumps corner to corner, one layer at a time: a rhythm) · `wander` (at random) · `chaos` (circles, then flips). `rate` rounds a second, or `beats` a round.
+- `x`, `y` are the middle of the path (0 … 1), `depth` how far it goes; `depth` 0 stands still there: a fixed mix.
+- The point belongs to the song, not to a key: all notes change together, and `beats` stays on the grid from the start of the piece (a splice is per key). Both can be used at once.
+- Match the layers' loudness first, or the circle pulses. Layers with a slow, even sustain work best; plucks die before the point comes round (for them use `step` with short `beats`, and play often).
+- `muser yinse set x vector=circle vector.beats=8`, `vector=off`. Not the same as an oscillator's `drift`: there one oscillator reads between wavetables, here whole instruments are mixed.
 
 ## Splice: layers one after another
 
