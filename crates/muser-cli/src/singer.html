@@ -112,10 +112,10 @@
     </div>
     <div>
       <div class="card">
-        <div class="row"><button id="mChant" data-i18n="mChant">Chant on one note</button><button id="mSing" data-i18n="mSing">Sing the melody (optional)</button>
-          <span class="grow" style="flex:1"></span><span class="muted small" id="bpmInfo"></span></div>
+        <div class="row"><button id="mChant" data-i18n="mChant">Chant on one note</button><button id="mSing" data-i18n="mSing">Sing the melody (optional)</button></div>
         <p class="muted small" id="how"></p>
         <div class="row" id="pitchRow"><span class="muted" data-i18n="chantOn">Chant on</span><span id="pitches" class="row" style="margin:0"></span><button class="small" id="addPitch" data-tip="addPitchTip">+</button></div>
+        <div class="row" id="bpmRow"><span class="muted" data-i18n="speed">Speed</span><button class="small" id="bDown">−</button><b id="bpmInfo" style="min-width:150px;text-align:center"></b><button class="small" id="bUp">+</button><button class="small" id="follow" data-i18n="follow" data-tip="followTip"></button></div>
         <div class="row" id="shiftRow" hidden><span class="muted" data-i18n="transpose">Transpose</span><button class="small" id="sDown">−</button><b id="shiftV" style="min-width:110px;text-align:center"></b><button class="small" id="sUp">+</button>
           <button class="small" id="gOn"></button></div>
         <div class="row"><button id="check" data-i18n="check">Check the microphone</button><div id="meter" data-tip="meterTip"><div class="zone"></div><div class="lv"></div><div class="pk"></div></div><span id="micmsg" class="muted small" data-i18n="micHint">Check first: two seconds of silence, then say a few words at the level you will chant at.</span></div>
@@ -194,7 +194,7 @@ const I18N = {
     mChant: "Chant on one note", mSing: "Sing the melody (optional)", chantOn: "Chant on", transpose: "Transpose", addPitchTip: "Add a note to chant on", addPitchAsk: "A note to chant on (C3 … C5):", pitchBad: "Not a note name between E1 and C6.",
     howChant: "Earphones on. Space starts: two count-in clicks, then say one syllable a beat, flat on the note you hear. A wrong take: Space again. Space or Esc while recording stops (nothing is saved). T rehearses without recording. ← → change lines.",
     howSing: "Earphones on. G plays the guide (a synthetic voice: only the tune and the timing). Space records: two count-in beats, then sing along; the guide plays softly meanwhile. Sing it your way; too high or low: transpose the line. Record only the lines you like.",
-    bpm: b => `${b} beats a minute`, check: "Check the microphone", micHint: "Check first: two seconds of silence, then say a few words at the level you will chant at.", meterTip: "While chanting the white line should stay in the darker zone (peaks between −24 and −3 dB). Quiet is fine, the program evens the level out; what matters is no clipping and the signal-to-noise ratio reported after each take.",
+    speed: "Speed", follow: "At the song's speed", followTip: "The metronome runs at the song's tempo; one, two or four even syllables a beat, whichever is nearest to the song. For fast songs.", pace: (b, k) => `${b} BPM, ${k === 1 ? "a syllable" : k + " syllables"} a beat`, lost: "The computer was too busy and part of the recording was lost.", check: "Check the microphone", micHint: "Check first: two seconds of silence, then say a few words at the level you will chant at.", meterTip: "While chanting the white line should stay in the darker zone (peaks between −24 and −3 dB). Quiet is fine, the program evens the level out; what matters is no clipping and the signal-to-noise ratio reported after each take.",
     micQuiet: "Keep quiet: measuring the room for two seconds…", micRes: (lab, db, v) => `Microphone: ${lab} · room ${db} dB: ${v}. Now say a few words as you will chant: the white line should land in the darker zone.`,
     roomBad: "too noisy (or the input gain is too high): find a quieter place", roomMid: "a little noisy; it works, closer to the microphone is better", roomOk: "quiet enough",
     go: "Record", try: "Rehearse", guide: "Hear the guide", play: "Play the take", autoOn: "Next line by itself: on", autoOff: "Next line by itself: off", guideOn: "Guide while recording: on", guideOff: "Guide while recording: off",
@@ -225,7 +225,7 @@ const I18N = {
     mChant: "基础：平着念", mSing: "升级：照旋律唱（可选）", chantOn: "念在", transpose: "移调", addPitchTip: "加一个念的音高", addPitchAsk: "要念的音高（C3 … C5）：", pitchBad: "不是 E1 到 C6 之间的音名。",
     howChant: "戴耳机。按空格开始：先响两下预备，然后跟着提示一拍念一个字，音高就平在耳机里那个音上。念错了再按空格重录；录到一半按空格或 Esc 停下（这一句不存）。T 是试念（不录）。← → 换句子。",
     howSing: "戴耳机。按 G 听导唱（电脑合成的声音，只是告诉你旋律和快慢）。按空格录：两下预备之后照着唱，耳机里小声放着导唱。用你自己的咬字唱；太高太低就移调。想录哪几句录哪几句。",
-    bpm: b => `每分钟 ${b} 拍`, check: "检查话筒", micHint: "先检查话筒：安静两秒量环境声，再照平时的音量念几个字看音量表。", meterTip: "念的时候白线落在深色那一段里就行（峰值 −24 到 −3 dB）。轻一点没关系，程序会调到一样响；要紧的是别录爆，和每句录完报的信噪比。",
+    speed: "速度", follow: "跟歌的速度", followTip: "节拍器照曲子的速度打，匀速地念；一拍念一个、两个还是四个字，看哪种最接近歌里的快慢。快歌用这个。", pace: (b, k) => `${b} 拍，一拍${k === 1 ? "一" : k === 2 ? "两" : "四"}字`, lost: "电脑太忙，这一条丢了一段声音。", check: "检查话筒", micHint: "先检查话筒：安静两秒量环境声，再照平时的音量念几个字看音量表。", meterTip: "念的时候白线落在深色那一段里就行（峰值 −24 到 −3 dB）。轻一点没关系，程序会调到一样响；要紧的是别录爆，和每句录完报的信噪比。",
     micQuiet: "别出声，量两秒环境声…", micRes: (lab, db, v) => `话筒：${lab} · 环境声 ${db} dB：${v}。现在照念歌词的音量念几个字：白线落在深色那一段里就行。`,
     roomBad: "环境太吵（或者话筒增益开得太大）：换个安静的地方", roomMid: "环境有点吵，能录，离话筒近一点会好些", roomOk: "环境够安静",
     go: "开始录", try: "试念", guide: "听导唱", play: "听这一句的录音", autoOn: "录完自动下一句：开", autoOff: "录完自动下一句：关", guideOn: "录的时候放导唱：开", guideOff: "录的时候放导唱：关",
@@ -269,6 +269,7 @@ async function api(path, body) {
   const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); return j;
 }
 
+let follow = !!localStorage.getItem("singerFollow");
 let S = null, tab = "rec", cur = 0, pitch = null, mode = "chant", shift = 0, guideOn = true, auto = true, scope = "here", busy = false;
 let ctx = null, stream = null, node = null, chunks = null, live = [], aborted = false, pending = null, an = null, anBuf = null, pkHold = 0, pkT = 0, guideCache = {};
 let detail = null, detailKey = null, miniDetail = null, audioCache = {}, playing = null;
@@ -320,7 +321,7 @@ function paintRec() {
   $("scopeRow").hidden = !hasHere; if (P) $("scopeHere").textContent = t("scopeHere", P.name);
   $("scopeHere").classList.toggle("on", scope === "here"); $("scopeAll").classList.toggle("on", scope !== "here");
   $("mChant").classList.toggle("on", mode === "chant"); $("mSing").classList.toggle("on", mode === "sing");
-  $("how").textContent = t(mode === "sing" ? "howSing" : "howChant"); $("bpmInfo").textContent = mode === "chant" ? t("bpm", ss.bpm || 76) : "";
+  $("how").textContent = t(mode === "sing" ? "howSing" : "howChant"); const Lb = ls[cur]; $("bpmRow").hidden = mode !== "chant"; $("bpmInfo").textContent = paceText(Lb); const own = !!(Lb && Lb.bpm); $("follow").classList.toggle("on", follow && !own); $("follow").disabled = own || !hasSong(Lb); $("bDown").disabled = $("bUp").disabled = own;
   $("pitchRow").hidden = mode !== "chant"; $("shiftRow").hidden = mode !== "sing"; $("guide").hidden = mode !== "sing"; $("auto").hidden = mode !== "chant";
   $("auto").textContent = t(auto ? "autoOn" : "autoOff"); $("gOn").textContent = t(guideOn ? "guideOn" : "guideOff");
   $("shiftV").textContent = shift === 0 ? t("original") : shift > 0 ? t("up", shift) : t("down", -shift);
@@ -333,7 +334,7 @@ function paintRec() {
   ls.forEach((l, i) => {
     const k = keyOf(l, mode === "sing" ? "sung" : pitch), tk = sg().takes[k], g = grade(k), r = document.createElement("div"); r.className = "ln" + (i === cur ? " sel" : "");
     const q = tk ? `<span class="q ${tk.snr < 30 || tk.peak < 0.03 || tk.peak > 0.98 ? "bad" : tk.snr < 38 ? "mid" : ""}">${tk.peak.toFixed(2)} · ${tk.snr.toFixed(0)} dB${g === "bad" || g === "warn" ? `<i class="flag ${g === "bad" ? "bad" : ""}"></i>` : ""}</span>` : "<span></span>";
-    r.innerHTML = `<span class="ok">${tk ? (tk.exclude ? "×" : "✓") : ""}</span><span class="n">${i + 1}</span><span>${esc(l.text || "")}<span class="py">${esc(l.syllables.join(" "))}</span></span>${q}`;
+    r.innerHTML = `<span class="ok">${tk ? (tk.exclude ? "×" : "✓") : ""}</span><span class="n">${i + 1}</span><span>${esc(l.text || "")}<span class="py">${esc(l.syllables.join(" ")) + (mode === "chant" && (l.bpm || follow) ? ` · <b>${esc(paceText(l))}</b>` : "")}</span></span>${q}`;
     r.onclick = () => { if (!busy) { cur = i; paint(); } }; box.appendChild(r);
   });
   const sel = box.querySelector(".sel"); if (sel) sel.scrollIntoView({ block: "nearest" });
@@ -414,13 +415,23 @@ window.addEventListener("mouseup", async e => {
 });
 
 const DB = x => 20 * Math.log10(Math.max(x, 1e-6)), POS = db => Math.max(0, Math.min(1, (db + 60) / 60));
+// 采音在声音线程里做（AudioWorklet）：以前用 ScriptProcessor，在页面的主线程上收，电脑一忙就整块整块地丢，
+// 录音里留下一个个断口（听着是滋滋、咔嗒）。每块带着自己的帧号，收齐以后对一遍，缺了就不要这一条。
+const TAP = `registerProcessor("tap", class extends AudioWorkletProcessor {
+  constructor() { super(); this.b = new Float32Array(2048); this.n = 0; this.f = 0; }
+  process(inputs) { const x = inputs[0][0]; if (!this.n) this.f = currentFrame; if (x) this.b.set(x, this.n); else this.b.fill(0, this.n, this.n + 128); this.n += 128;
+    if (this.n === 2048) { this.port.postMessage({ f: this.f, d: this.b }, [this.b.buffer]); this.b = new Float32Array(2048); this.n = 0; } return true; } });`;
+async function tap(ctx, src, on) {
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([TAP], { type: "application/javascript" })));
+  const node = new AudioWorkletNode(ctx, "tap", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit" }), mute = ctx.createGain();
+  node.port.onmessage = e => on(e.data); mute.gain.value = 0; src.connect(node).connect(mute).connect(ctx.destination); return node;
+}
 async function openMic() {
   if (!ctx) ctx = new AudioContext({ sampleRate: 48000 });
   if (stream) return;
   stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-  const src = ctx.createMediaStreamSource(stream); node = ctx.createScriptProcessor(4096, 1, 1);
-  node.onaudioprocess = e => { if (chunks) chunks.push({ t: e.playbackTime, d: new Float32Array(e.inputBuffer.getChannelData(0)) }); };
-  const mute = ctx.createGain(); mute.gain.value = 0; src.connect(node).connect(mute).connect(ctx.destination);
+  const src = ctx.createMediaStreamSource(stream);
+  node = await tap(ctx, src, b => { if (chunks) chunks.push({ t: b.f / ctx.sampleRate, f: b.f, d: b.d }); });
   an = ctx.createAnalyser(); an.fftSize = 2048; anBuf = new Float32Array(2048); src.connect(an);
   const z = document.querySelector("#meter .zone"); z.style.left = POS(-24) * 100 + "%"; z.style.width = (POS(-3) - POS(-24)) * 100 + "%";
   $("micmsg").textContent = stream.getAudioTracks()[0].label;
@@ -443,28 +454,40 @@ async function guideBuf(L) {
 function say(text, cls) { $("msg").textContent = text; $("msg").className = cls || ""; }
 function click(at, hz, g) { const o = ctx.createOscillator(), a = ctx.createGain(); o.frequency.value = hz; a.gain.setValueAtTime(g, at); a.gain.exponentialRampToValueAtTime(0.0001, at + 0.05); o.connect(a).connect(ctx.destination); o.start(at); o.stop(at + 0.06); live.push(a); }
 function stop() { if (pending) { clearTimeout(pending); pending = null; } if (!busy) return; aborted = true; live.forEach(a => { try { a.gain.cancelScheduledValues(0); a.gain.value = 0; a.disconnect(); } catch (e) {} }); live = []; say(t("stopped")); }
+// 念多快：都是匀速。平常一拍一个字，每分钟几拍看清单；"跟歌的速度"：节拍器打曲子的拍子，
+// 一拍念一个、两个还是四个字，看哪种和这一句在歌里的快慢（相邻两个字的间隔取中位数）最接近。这一句自己写了 bpm、per（一拍几个字）的照它的
+function songPer(L) { const g = L.melody.slice(1).map((x, i) => x.t - L.melody[i].t).sort((a, b) => a - b), m = g[Math.floor((g.length - 1) / 2)] || 1, b = 60 / L.tempo; return [1, 2, 4].reduce((p, k) => Math.abs(Math.log(b / k / m)) < Math.abs(Math.log(b / p / m)) ? k : p, 1); }
+const hasSong = L => !!(L && L.melody && L.melody.length > 1 && L.tempo);
+function paceOf(L) { return follow && hasSong(L) && !L.bpm ? { bpm: Math.round(L.tempo), per: songPer(L) } : { bpm: (L && L.bpm) || sg().session.bpm || 76, per: (L && L.per) || 1 }; }
+const paceText = L => { const p = paceOf(L); return t("pace", p.bpm, p.per); };
+async function setBpm(v) { if (busy) return; try { S = await api("/api/prep", { bpm: Math.min(220, Math.max(50, v)) }); follow = false; localStorage.setItem("singerFollow", ""); paint(); } catch (e) { say(e.message, "bad"); } }
+$("bDown").onclick = () => setBpm(paceOf(lines()[cur]).bpm - 8); $("bUp").onclick = () => setBpm(paceOf(lines()[cur]).bpm + 8);
+$("follow").onclick = () => { if (busy) return; follow = !follow; localStorage.setItem("singerFollow", follow ? "1" : ""); paint(); };
 // rec：true 录、false 试念、null 只听导唱
 async function run(rec) {
   if (busy || tab !== "rec") return; const L = lines()[cur]; if (!L) return;
   busy = true; aborted = false; live = []; say(rec ? "" : rec === null ? t("guiding") : t("rehearsing")); $("go").className = "stop big"; $("go").firstElementChild.textContent = t("trainStop");
   const end0 = () => { busy = false; $("go").className = "primary big"; $("go").firstElementChild.textContent = t("go"); };
   try { if (!ctx) ctx = new AudioContext({ sampleRate: 48000 }); if (rec) await openMic(); await ctx.resume(); } catch (e) { say(e.message, "bad"); return end0(); }
-  const n = L.syllables.length, sing = mode === "sing";
+  const n = L.syllables.length, sing = mode === "sing", pace = paceOf(L);
   if (sing && !L.melody) { say(t("noMelody"), "bad"); return end0(); }
-  const beat = sing ? 60 / L.tempo : 60 / (sg().session.bpm || 76); let gb = null;
+  const beat = sing ? 60 / L.tempo : 60 / pace.bpm / pace.per; let gb = null;
+  const cb = sing ? beat : 60 / pace.bpm;      // 节拍器多久响一下（一拍念两个字的时候，两个字响一下）
   if (sing && (guideOn || rec === null)) { gb = await guideBuf(L); if (!gb) return end0(); }
   const onset = sing ? L.melody.map(m => m.t) : L.syllables.map((_, i) => i * beat);
-  const tail = sing ? L.melody[n - 1].t + L.melody[n - 1].len + beat : (n + 1) * beat;
-  const t0 = ctx.currentTime + 0.25, first = t0 + COUNT * beat, end = first + tail, startT = ctx.currentTime, myPitch = pitch, myShift = shift;
+  const tail = sing ? L.melody[n - 1].t + L.melody[n - 1].len + beat : Math.max((n + 1) * beat, n * beat + 0.7);
+  const t0 = ctx.currentTime + 0.25, first = t0 + COUNT * cb, end = first + tail, startT = ctx.currentTime, myPitch = pitch, myShift = shift;
   chunks = rec ? [] : null;
-  for (let i = 0; i < COUNT; i++) click(t0 + i * beat, i === 0 ? 1600 : 1200, 0.25);
+  for (let i = 0; i < COUNT; i++) click(t0 + i * cb, i === 0 ? 1600 : 1200, 0.25);
   if (sing) { if (gb) { const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = gb; g.gain.value = rec === null ? 0.9 : 0.35; src.connect(g).connect(ctx.destination); src.start(t0); live.push(g); } }
-  else { for (let i = 0; i < n; i++) click(first + i * beat, 800, 0.07);
+  else { for (let i = 0; i * cb < n * beat - 1e-6; i++) click(first + i * cb, 800, pace.per > 1 ? 0.12 : 0.07);
     const o = ctx.createOscillator(), g = ctx.createGain(); o.type = "triangle"; o.frequency.value = 440 * Math.pow(2, (pitch - 69) / 12); g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.06, t0 + 0.2); g.gain.setValueAtTime(0.06, end - 0.2); g.gain.linearRampToValueAtTime(0.0001, end); o.connect(g).connect(ctx.destination); o.start(t0); o.stop(end); live.push(g); }
   const spans = [...$("now").children], clear = () => { $("dots").innerHTML = ""; spans.forEach(s => s.className = ""); };
   const finish = async () => {
     if (!rec) { clear(); end0(); say(""); return; }
-    const got = chunks; chunks = null; let len = 0; got.forEach(c => len += c.d.length); const all = new Float32Array(len); let o2 = 0; got.forEach(c => { all.set(c.d, o2); o2 += c.d.length; });
+    const got = chunks; chunks = null;
+    if (got.some((c, i) => i && c.f !== got[i - 1].f + 2048)) { clear(); end0(); say(t("lost") + t("redo"), "bad"); return; }
+    let len = 0; got.forEach(c => len += c.d.length); const all = new Float32Array(len); let o2 = 0; got.forEach(c => { all.set(c.d, o2); o2 += c.d.length; });
     const rec0 = got.length ? got[0].t : startT, lat = (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
     let r; try { const resp = await fetch(`/api/take?sr=${ctx.sampleRate}&line=${encodeURIComponent(L.id)}&first=${first - rec0}&beat=${beat}&latency=${lat}` + (sing ? `&sung=1&shift=${myShift}` : `&pitch=${myPitch}`), { method: "POST", body: all.buffer }); r = await resp.json(); if (!resp.ok) throw new Error(r.error); }
     catch (e) { clear(); end0(); say(e.message, "bad"); return; }
@@ -481,7 +504,7 @@ async function run(rec) {
   const tick = () => {
     if (aborted) { chunks = null; clear(); end0(); return; }
     const now = ctx.currentTime;
-    if (now < first) { const k = Math.floor((now - t0) / beat); $("dots").innerHTML = [...Array(COUNT).keys()].map(i => i <= k ? "<b>●</b>" : "○").join(""); }
+    if (now < first) { const k = Math.floor((now - t0) / cb); $("dots").innerHTML = [...Array(COUNT).keys()].map(i => i <= k ? "<b>●</b>" : "○").join(""); }
     else { $("dots").innerHTML = ""; let k = -1; onset.forEach((o, i) => { if (now - first >= o) k = i; }); spans.forEach((s, i) => s.className = i < k ? "past" : i === k ? "cur" : ""); }
     if (now < end + 0.15) requestAnimationFrame(tick); else finish();
   };

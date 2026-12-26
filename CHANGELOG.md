@@ -46,8 +46,15 @@ Write the next version's section here before tagging; the heading must be `## vX
 - **The edit page has a timeline for `splice`**: drag the borders, set lengths in seconds or beats, cross-fades, loop.
 - **Splice: layers one after another** (`splice` in a layered instrument's file, version 3). A held key plays the layers in turn, each for so many seconds or beats, cross-faded: a recorded attack on a synthetic body, a tone that changes from a voice to glass to strings, or steps looping in time with the song. Every note has its own timeline; layers not in the list sound throughout. Made with `muser yinse set <name> layers+=… 'splice={"steps":[…]}'`; the instrument page keeps it when it saves. New skill page for agents: [sound-design.md](skills/sound-design.md), how to design a sound this way.
 
+### Recording your voice
+
+- The Singer page has a speed control: slower / faster (50-220 beats a minute), or "At the song's speed" - the metronome runs at the song's tempo and you chant one, two or four even
+  syllables a beat, whichever is nearest to the song.
+
 ### Fixes
 
+- The Singer page and `muser voice record` no longer drop pieces of a take when the computer is busy (heard as crackle and clicks): sound is now collected on the audio thread.
+  On the Singer page a take that still has a piece missing is refused, with a request to record it again. Takes recorded before this can have such gaps.
 - **No more pop when an `amp` or `distortion` starts.** The bias that makes their clipping asymmetric leaked out as a short thump at the very start of the render, even on a track that comes in a minute later (about -18 dBFS with the lead amp), and again when gain or drive was automated. Silence in is now silence out.
 
 ## v0.10.1

@@ -675,7 +675,7 @@ fn handle(mut req: tiny_http::Request, port: u16, state: &Mutex<State>) {
             Ok(b) => {
                 let d = need_dir!();
                 let pitches: Option<Vec<i64>> = b["pitches"].as_array().map(|a| a.iter().filter_map(Value::as_i64).filter(|k| (28..=84).contains(k)).collect());
-                let bpm = b["bpm"].as_f64().filter(|v| (40.0..=160.0).contains(v));
+                let bpm = b["bpm"].as_f64().filter(|v| (40.0..=220.0).contains(v));
                 let project = state.lock().unwrap().project.clone();
                 let r = match (project, b["add"].as_bool()) {
                     (Some(p), Some(true)) => {

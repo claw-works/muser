@@ -376,17 +376,25 @@ function go(i) {
 }
 
 // ---------- 麦克风 ----------
+// 采音在声音线程里做（AudioWorklet）：以前用 ScriptProcessor，在页面的主线程上收，电脑一忙就整块整块地丢，
+// 录音里留下一个个断口（听着是滋滋、咔嗒）。每块带着自己的帧号。
+const TAP = `registerProcessor("tap", class extends AudioWorkletProcessor {
+  constructor() { super(); this.b = new Float32Array(2048); this.n = 0; this.f = 0; }
+  process(inputs) { const x = inputs[0][0]; if (!this.n) this.f = currentFrame; if (x) this.b.set(x, this.n); else this.b.fill(0, this.n, this.n + 128); this.n += 128;
+    if (this.n === 2048) { this.port.postMessage({ f: this.f, d: this.b }, [this.b.buffer]); this.b = new Float32Array(2048); this.n = 0; } return true; } });`;
+async function tap(ctx, src, on) {
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([TAP], { type: "application/javascript" })));
+  const node = new AudioWorkletNode(ctx, "tap", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit" }), mute = ctx.createGain();
+  node.port.onmessage = e => on(e.data); mute.gain.value = 0; src.connect(node).connect(mute).connect(ctx.destination); return node;
+}
 $("enable").onclick = async () => {
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     const src = ctx.createMediaStreamSource(stream);
     analyser = ctx.createAnalyser(); analyser.fftSize = 2048; src.connect(analyser);
-    const proc = ctx.createScriptProcessor(4096, 1, 1);
-    // 头一块是什么时候录的（连着录的时候要按时间把每个字切出来）：这一块刚录完，往回推一块的长度
-    proc.onaudioprocess = e => { if (capturing) { if (!chunks.length) capT0 = ctx.currentTime - e.inputBuffer.length / ctx.sampleRate; chunks.push(new Float32Array(e.inputBuffer.getChannelData(0))); } };
-    micNode = proc;
-    const mute = ctx.createGain(); mute.gain.value = 0; src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+    // 头一块是什么时候录的（连着录的时候要按时间把每个字切出来）：照它的帧号算
+    micNode = await tap(ctx, src, b => { if (capturing) { if (!chunks.length) capT0 = b.f / ctx.sampleRate; chunks.push(b.d); } });
     $("gate").hidden = true; $("stage").hidden = false;
     meterLoop(); measureRoom();
   } catch (e) { $("mic-error").textContent = t("noMic") + e.message; }
