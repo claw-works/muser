@@ -5,6 +5,8 @@ Write the next version's section here before tagging; the heading must be `## vX
 
 ## v0.10.2
 
+Sounds that move and change while a note is held: blending, joining, stacking and splicing inside one wavetable instrument, random movements, a sound-design page on one screen that shows where the note is, and exploring for sounds nobody designed. Drum cymbals now sound like cymbals.
+
 ### Drum kits from the library
 
 - **Cymbals that sound like cymbals.** An extracted open hi-hat, crash, china or splash is now measured band by band (a part's `shimmer`, `muser-yinse-kit` version 2): each third of an octave follows the level the recording had from moment to moment - the crash swelling after the stroke, the two hi-hat cymbals rattling against each other - filled with noise at first and the measured partials rising out of it. Before, a cymbal was up to 72 decaying sines plus band noise: hissy, a metallic knock at the start, no rattle. `muser yinse extract --kit` does this by itself for pieces named so; `"shimmer": true / false` per piece in `kit.json` decides otherwise. `tune`, `decay`, `tone`, `level`, `pan` and chokes work as before.

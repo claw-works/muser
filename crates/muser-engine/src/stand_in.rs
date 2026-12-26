@@ -154,6 +154,8 @@ mod tests {
         assert_eq!(kind("sfz:/nowhere/thing.sfz", "x"), Some(PLAIN));
     }
 
+    // 不带插件宿主时直接报 HostDisabled，不换替身
+    #[cfg(feature = "host")]
     #[test]
     fn a_plugin_that_is_not_installed_gets_one_too() {
         let mut p = project("plugin:/nowhere/Nothing Piano.vst3", "keys", false);
